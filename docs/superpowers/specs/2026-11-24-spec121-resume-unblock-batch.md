@@ -1,6 +1,11 @@
 # Spec #121 · 实弹续跑解堵批（resume-unblock-batch）r2.2：钩子面本章证据行豁免（ch49 停机真因）＋结算预算「不扩大弃面则保留本章声明审计」＋重派升检查点打标记收口
 
-**日期**：2026-11-24｜ **系列**：实现审计清偿批（expert-panel-implementation-audit · 2026-11-24 八席审计，协调者逐条亲验）｜ **状态**：Design（**r2.2，2026-11-29** · 阶段 2 事实核实＋阶段 3 设计审查修订；r2.1 2026-11-29 · 价值门 GO 约束回写；r2 2026-11-29 · REWRITE；r1 2026-11-24）｜ **优先级**：🔴 P0
+**日期**：2026-11-24｜ **系列**：实现审计清偿批（expert-panel-implementation-audit · 2026-11-24 八席审计，协调者逐条亲验）｜ **状态**：Design（**r2.3，2026-11-29** · 阶段 3 scoped 重审修订；r2.2 2026-11-29 · 阶段 2／3 修订；r2.1 2026-11-29 · 价值门 GO 约束回写；r2 2026-11-29 · REWRITE；r1 2026-11-24）｜ **优先级**：🔴 P0
+
+**r2.3 修订（2026-11-29 · 阶段 3 修复轮 1 的 scoped 重审：33 条 finding 全部 ADDRESSED，修订 diff 另报 3 条新破坏，协调者与审查员各自独立查出首条）**：
+- **删 T1 平尾守卫**：帕累托判据下它是不可达代码——保留结果的 prompt 必然比现状结果长，只要它需要平尾截断，`T1 ≤ T0` 就必然不成立而回退；被采纳的保留结果永不进入平尾截断（合成扫描 1,064 行超预算 prompt，守卫触发 0 次）。改为显式规则「带保留趟需要平尾即回退现状」，红测改写为回退断言。
+- 余量上界更正为 1.3–9.9K（首审表格一处笔误被沿用）；T1 回放夹具收敛为 00301 一条真实路径（一个完整读面世界约 750KB，三世界过重）；T3 首派不变性金样的夹具来源写明（只钉钩子文件面的门输出）。
+- 措辞瑕疵六处同步（既有调用零改动／三条断言／回放期望值的来源／净增字符数等）。
 
 **r2.2 修订（2026-11-29 · 阶段 2 事实核实［134 条引用：✓117／机械漂移 5／歧义漂移 6／失效 0］＋阶段 3 设计审查［FULL audit：1 Critical／6 Important／13 Minor，协调者逐条亲验］）**：
 - **T1 改为「不扩大弃面则保留」**（设计审查 C-1）：无条件保留会让 `name_registry`（背后有活门与合并键风险）在几章后被整面挤出预算，而被保留的审计没有任何门读。新判定＝先按现状降级序算弃面集 D0 与尾截量，再带保留算一次得 D1；仅当 D1 ⊆ D0 且尾截量不增时才保留，否则回退现状并告警。九次归档派发上 D1 ⊆ D0，验收一条不失。
@@ -30,7 +35,7 @@
   - 两种同名产物与两种路径前缀：首派读 `staging/audits/chapter-N-foreshadowing.md`（步 8 `shenbi-foreshadowing-lifecycle` 走暂存的 lifecycle 报告；暂存孪生读取 `dispatch_helper.py:870-883`）；重派时暂存已清，读 live `audits/…`（步 13 `shenbi-review-group-plan` 直写覆盖的评审报告）。
   - 部分缓解（不构成修复）：`hooks_audit_scoped`（`src/shenbi/pipeline/read_extractors.py:86-96` `_grounding_hook_ids` 读计划∪本章审计）按点名保留钩分节——审计点名的钩分节（含既往证据行）经 `pending_hooks` 可见，审计正文不可见。
   - 把「审计先弃」钉成预期的测试：`tests/unit/pipeline/test_settle_total_budget.py:170`（`test_same_tier_multi_face_drop_content_intact`）；同文件 `:56-85`（`test_priority_face_drop_before_tail_cut`）的断言对修法不可判别（修前修后皆绿）。
-  - **保留的代价**（归档读快照逐字节重建，过 HEAD 执法函数）：九次派发保留后都只再弃 `prop_registry`，余量 1.3–7.9K 字符——最薄处是首次结算的步内重试读面（00293：63.6K→70.7K，余量约 1.3K）。现行停滞条目（feedback 含 G4 注记）约 65.7K→67.8K，余量约 4.1–4.2K；首派 00291 约 60.6K→65.1K，余量约 6.9K。余量耗尽后，降级序第二层按 prompt 顺序先弃 `prop_registry` 再弃 `name_registry`（13K 整面出局）。
+  - **保留的代价**（归档读快照逐字节重建，过 HEAD 执法函数）：九次派发保留后都只再弃 `prop_registry`，余量 1.3–9.9K 字符——最薄处是首次结算的步内重试读面（00293：63.6K→70.6K，余量约 1.3K）。现行停滞条目（feedback 含 G4 注记）约 65.7K→67.8K，余量约 4.1–4.2K；首派 00291 约 60.6K→65.1K，余量约 6.9K。余量耗尽后，降级序第二层按 prompt 顺序先弃 `prop_registry` 再弃 `name_registry`（13K 整面出局）。
   - **`name_registry` 出局的后果不是推测**：合并键是首格（`SKILL.md:66`），同键旧行在合并时被整行丢弃（`truth_io.py:1822-1857`）——盲写的增量若撞键，live 的同键行会塌缩成一行；`G4.ss.identity_row_match` 依赖它（manifest 在 ch23／25／27／29 实报过），`G4.xc` 与 `shenbi-chapter-planning` 都读它。
 - **T2 面（重派升检查点漏打暂存标记）**
   - `cli.py:384-396`（重派 `shenbi-state-settling` 成功后 `set_checkpoint(STATE_SETTLE)`）与 `:397-409`（重派 `shenbi-chapter-planning` 后 `CHAPTER_MEMO`）均未调用 `_mark_staged_for_checkpoint`（`src/shenbi/pipeline/chapter_loop.py:1947`；全仓调用点仅 `:2706/:2742/:4654`）；退出清理 `src/shenbi/pipeline/crash_recovery.py:202-209` → `clear_staging(preserve_checkpointed=True)`（`checkpoint.py:264-322`）；退出钩子注册唯一点 `chapter_loop.py:4107-4109`（`step_idx == 0`）；队列排空唯一点 `cli.py:509-514`（编排循环顶）。
@@ -79,14 +84,14 @@
 - 豁免谓词：`_hooks_content_stream` 对「易变字段名＋全角括号标签」的 colon bullet，标签内捕获章号 N；N∈本次结算章号集则视同易变。章号集＝`_current_settle_chapter(pf)`（同目录 `state-settling-decisions.json` 的 `chapter`）经 `_bundle_exempt_chapters(project_dir, chapter)` 展开（sidecar 缺失或不可解析 → 不豁免，沿用保守语义）。`HOOKS_VOLATILE_FIELDS` 仍是字段名的单一来源、不改值。
 - 实现面：
   - 标签匹配用模块级两段式正则（字段名 alternation 由 `HOOKS_VOLATILE_FIELDS` 渲染＋括号内 `第\s*(\d+)\s*章` 捕获章号＋`[^）]*` 容忍后缀），命中后做 `int(N) in exempt_chapters` 的等值判定；不做每次调用插值编译。标签字面量放模块级 `#:` 注释，不进 docstring（RUF002）。
-  - 章号集经 `_check_hooks_structure(pf, project_dir=None)` → `_dropped_content_lines` → `_dropped_hook_section_lines` → `_hooks_content_stream` 穿透：下游三个函数加带默认值的关键字参数（既有单参调用零改动）；**`_check_hooks_structure` 新增 `project_dir` 形参，生产调用点 `state_settling.py:1223` 改传 `project_dir=project_dir`**（传法同 `:1138-1140` 的 matrix 面）——不穿这一层，bundle 豁免在生产路径上拿不到 `project_dir`，等于零接线。
+  - 章号集经 `_check_hooks_structure(pf, project_dir=None)` → `_dropped_content_lines` → `_dropped_hook_section_lines` → `_hooks_content_stream` 穿透：下游三个函数加带默认值的关键字参数（既有调用零改动）；**`_check_hooks_structure` 新增 `project_dir` 形参，生产调用点 `state_settling.py:1223` 改传 `project_dir=project_dir`**（传法同 `:1138-1140` 的 matrix 面）——不穿这一层，bundle 豁免在生产路径上拿不到 `project_dir`，等于零接线。
   - 门反馈文本 `_format_drops` 与重派提示词本批都不改：T3 落地后被报出的行才真正是基底行，「原样保留」此时是正确指令。
   - 教面本批不动（契约 frontmatter、钩子增量形态注入、SKILL 正文均不改——避免 `skill_contract_sha256` 漂移与钉死短语的连带面）。
 - 测试（全部经公开入口 `g4_state_settling(fps, rd, project_dir=…)`；红绿）：
   - 夹具照 `tests/fixtures/spec99/` 的做法（内容哈希命名＋`SHA256SUMS`；staged 不入库，由测试经真实写路径现场合并）：00301 的 dispatch 记录＋响应 blob＋`truth/pending_hooks.md` 的原始读快照（约 70K）。
   - 正例：00301（现判 content_dropped:3 → 修后过门）；无空格标签一则；bundle 孪生章标签一则（手写 `outline/volume_map.md`，经公开入口传 `project_dir`）；带后缀标签一则。
   - 负例三则：别章标签行被丢仍 FAIL；非易变字段带标签被改写仍 FAIL；无 sidecar 时不豁免。
-  - 首派不变性：复用 `tests/fixtures/spec99/` 的 00255 夹具并加 00291，期望值＝**在未改动的 HEAD 上采集**的 G4 输出金样（改前采集，防止自己给自己判卷）。
+  - 首派不变性（只钉钩子文件面的门输出——T3 只改这一面的比对流）：ch47 与 ch49 各一。staged＝该章 settle 首派读到的 `staging/truth/pending_hooks.md` 原始读快照（00255／00291），live＝同章 lifecycle 派发读到的 `truth/pending_hooks.md` 快照（00254／00290），sidecar 取自该次响应；期望值＝**在未改动的 HEAD 上采集**的 `g4_state_settling` 输出金样（去掉 `timestamp`、临时路径替换为占位符后入库；改前采集，防止自己给自己判卷）。
   - 结构型输入在物化后的 live／staged 上改一行构造（G0.9 允许）；既有钩子面测试零改动通过；回归红绿回撤验证。
 - 判据：`git grep` 可见豁免谓词与 `:1223` 的 `project_dir` 传参；00301、00266 重放的钩子项清零；正负例齐；首派金样逐字节一致；`just check` 全绿。
 
@@ -98,18 +103,18 @@
   3. 若 D1 ⊆ D0（按去前缀路径比较）且 T1 ≤ T0，采用保留结果；否则采用现状结果，并发 `settle_budget_pin_abandoned`（WARN；载荷 `pin_targets`／`extra_faces`／`extra_tail_chars`）。
   - 无论采用哪个结果，`settle_budget_degraded` 只对最终结果发一次（现有字段不变，增 `pinned_faces`）。
   - 短路：保留集为空，或在超预算 prompt 里命中零块（发 `settle_budget_pin_no_match` WARN——契约读声明将来改成 glob 或聚合形态时，`resolve_or_skip_ctx` 返回字面 pattern，保留会静默失效）→ 单趟现状执法。
-- 平尾守卫：仅当采用保留结果且弃尽各层仍超预算时，把保留块前置为 `## Input Files` 节内的第一个块再截断（不放在任务头之后——不可信数据不应压在指令头前）；移动等长，上界断言 `:1469` 与下界断言 `:1473` 原样成立。T1 ≤ T0 的比较保证守卫不会把切口挪到别的内容上。
-- 实现约束：纯核心函数（输入 prompt、保留集、预算 → 结果与指标）＋单次日志包装；两条断言只对最终结果各做一次；回退判定不得用异常控制流。
+- 平尾规则（取代 r2.2 的平尾守卫——那是不可达代码）：**带保留趟需要平尾截断，即回退现状**。保留结果的 prompt 必然比现状结果长（多了保留块，且少弃的面也留在 prompt 里），需要平尾时 `T1 > T0` 必然成立，判据自动回退；被采纳的保留结果永不进入平尾截断，保留块不可能被平尾切到，故不设守卫。上界断言 `:1469` 与下界断言 `:1473` 对最终结果原样成立。
+- 实现约束：纯核心函数（输入 prompt、保留集、预算 → 结果与指标）＋单次日志包装；三条断言（`:1469`、`:1473`、`:1476`）只对最终结果各做一次；回退判定不得用异常控制流。
 - 测试（**全部经公开缝 `build_skill_prompt`**，不直测执法函数——`_enforce_skill_total_budget` 等私有名不在 `tests/private_imports_baseline.txt` 内）：
   - 改写 `test_settle_total_budget.py:170`（先红后绿）；给 `:56-85` 加内容级断言（审计正文在场）。
   - 两种前缀等价，含一条 `uses_staging=True` 的组装级测试（暂存孪生前缀 `staging/audits/…`——现有预算测试全走 live 前缀）。
   - 别章审计仍可弃；条件回退（构造「保留会多弃一面」的输入 → 现状结果＋`settle_budget_pin_abandoned`）；零命中 WARN。
-  - 平尾守卫红测：bundle 两章逼近 32K 单文件帽加 `pending_hooks` 窗口，使切口落在审计块内 → 审计全文在场、`len(user_prompt) <= 72_400`、`## Input Files` 头仍先于它。今日真实分布够不着这条路径，这条红测是该机制唯一的执行证据。
+  - 平尾回退红测：bundle 两章逼近 32K 单文件帽加 `pending_hooks` 窗口，使弃尽各层后仍超预算 → 带保留趟需要平尾 → 发 `settle_budget_pin_abandoned`、最终 prompt 与现状结果逐字节一致、审计块不在场、`len(user_prompt) <= 72_400`。
   - 非 settle 技能零影响（预算仅 settle 有，差分断言）。
-- 哈希钉死的回放测试（先例 `tests/unit/pipeline/test_settle_budget_replay.py`＋`tests/fixtures/spec99/SHA256SUMS`）：三条路径各一代表——修订后重派 00301、首次结算的步内重试 00293、首派 00291；期望值在未改动的 HEAD 上采集后入库。facts 面不在归档读集，回放只比 prompt，不比 G4 的 facts 项；时钟行比较前归一化。
+- 哈希钉死的回放测试（先例 `tests/unit/pipeline/test_settle_budget_replay.py`＋`tests/fixtures/spec95/00189-reads/`；体量考虑只取一条真实路径——一个完整读面世界约 750KB）：修订后重派 00301 的十五个原始读快照入库，测试在 tmp 项目里物化该世界、经公开缝 `build_skill_prompt` 重组装。入库的期望值有两类：**改前采集的基线**（现状执法的最终 prompt＝归档最终 prompt，逐字节往返是重组装保真的证据）与**设计给定的保留结果**（审计块在场、只再弃 `prop_registry`、`pinned_faces` 点名审计块）。首次结算路径（暂存孪生前缀）与最薄余量由结构型测试覆盖；九次派发的保留结果入一次性报告。facts 面不在归档读集，回放只比 prompt；时钟行比较前归一化。
 - 一次性回放报告（九次派发：保留是否生效、final 字符数、余量、仍弃面清单）落 `reports/`，只作披露，不作判据。
 - 推导注释更正：`dispatch_helper.py:315-316` 的「0.80 tokens/char」改为 user-only 口径实测约 0.83，并注明整 prompt 口径不同。
-- 判据：`git grep -n "BUDGET_DROP_TIERS" src/` 可见保留判定；红测转绿；三条回放测试钉死；现行停滞条目上保留生效（D1 ⊆ D0）；`just check` 全绿。
+- 判据：`git grep -n "BUDGET_DROP_TIERS" src/` 可见保留判定；红测转绿；00301 回放测试钉死；现行停滞条目上保留生效（D1 ⊆ D0）；`just check` 全绿。
 
 ### T2 · 升暂存承载检查点＋打标记收口
 - 单一 helper `_raise_staging_checkpoint`（置于 `chapter_loop.py` 的 `_mark_staged_for_checkpoint` 旁；私有名，`cli.py` 侧函数内 import 加 `# pyright: ignore[reportPrivateUsage]`，沿用 `cli.py` 既有的同款先例）：`checkpoint_type` 缺省取 `step.checkpoint`，settle 显式传 `STATE_SETTLE`（settle 步的 `step.checkpoint` 为 `None`）；升检查点后立即 `_mark_staged_for_checkpoint`。五站点迁移：`chapter_loop.py:2699-2707`、`:2735-2743`（缺省取 `step.checkpoint`）、`:4639-4654`（两支 context 合并为一次调用）、`cli.py:388`、`:401`（step 按技能名自 `CHAPTER_STEPS` 解析）。
@@ -143,13 +148,13 @@
 ## 3. 风险
 - **T3 放宽面**：重做结算可替换或删除本章证据行而不报——与 matrix own-block 同一取舍（本章增量是合并拥有的 upsert 单元）；别章行与稳定字段的保护不变。豁免是逐行、跨全部钩分节的：未被本次重做选中的钩分节里，本章证据行同样可被删而不报。门语义变更随 PR 披露。
 - **T3 残留**：①伪造 sidecar 章号可使别章行取得豁免——全仓无任何位置校验 sidecar 章号与派发章一致（历史 31/31 一致），与 matrix 面同一信任边界；②重做时改写**别章**标签行（ch41 的三条记录）不在 T3 范围，仍判拒；③半角括号标签不覆盖（数据零出现）；④门侧容错而合并侧不归一：`证据（第49章）` 与 `证据（第 49 章）` 是两个合并名，重做时会插入重复行而非死锁。
-- **预算压力去向（T1）**：条件保留保证任何派发都不劣于现状。保留生效时每次 settle 多 1.9–7.1K 字符输入（约 1.6–5.9K token）。随 prompt 增长，保留会「生效→回退→生效」：宽裕时生效；紧时回退；极紧时现状本来也要弃 `name_registry`，保留反而免费——非单调但自洽，披露行与 `settle_budget_pin_abandoned` 如实给出。输出侧：`executor_config.toml` 的 settle `max_tokens = 49152`，近期完成量已到 68–83%（00291／00301／00266）；审计在场可能让证据行更长，方向不利——验收 4 记录 token 与 `finish_reason`。
-- **平尾与旧优先级路径（T1）**：72K 口径下弃尽所有弃层后剩余约 30–37K，平尾今日够不着保留块（预算 ≤47K 才切到）——守卫＋红测。raw 总量 >128K 时 `_budgeted_truncate`＋`_get_priority` 先于层级执法：live 审计判 LOW（0.2），而 `staging/audits/…` 判 HIGH（1.0）——同一路径族的前缀不对称；ch49 raw 约 76–86K，按增速约 ch118 后触发。本件不覆盖，交 #111 T3。
+- **预算压力去向（T1）**：条件保留保证任何派发都不劣于现状。保留生效时每次 settle 净增约 1.8–7.0K 字符输入（约 1.5–5.8K token）。随 prompt 增长，保留会「生效→回退→生效」：宽裕时生效；紧时回退；极紧时现状本来也要弃 `name_registry`，保留反而免费——非单调但自洽，披露行与 `settle_budget_pin_abandoned` 如实给出。输出侧：`executor_config.toml` 的 settle `max_tokens = 49152`，近期完成量已到 68–83%（00291／00301／00266）；审计在场可能让证据行更长，方向不利——验收 4 记录 token 与 `finish_reason`。
+- **平尾与旧优先级路径（T1）**：带保留趟需要平尾即回退现状（见 T1 平尾规则），保留块永不进平尾。72K 口径下弃尽所有弃层后剩余约 30–37K，今日真实分布离平尾很远。raw 总量 >128K 时 `_budgeted_truncate`＋`_get_priority` 先于层级执法：live 审计判 LOW（0.2），而 `staging/audits/…` 判 HIGH（1.0）——同一路径族的前缀不对称；ch49 raw 约 76–86K，按增速约 ch118 后触发。本件不覆盖，交 #111 T3。
 - **向 #111 T4 登记**（本批不做）：审计块抽取器；`name_registry` 在降级序中的位置（它背后有活门与合并键风险，不该与 `recall_registry` 同层）；`_get_priority` 的 `staging/` 前缀归一。
 - **同路径三写者（披露，不在本批）**：`audits/chapter-N-foreshadowing.md` 被 `shenbi-foreshadowing-lifecycle`（步 8，暂存）／`shenbi-review-group-plan`（步 13，live）／`shenbi-review-foreshadowing` 共用；重派时读到的是评审报告，而非 SKILL 所称的 step 7 lifecycle 报告——契约归属候选，另立项。
 - **T2 标记后的语义**：带标记产物在 reject 路径由 `_reject_staging_scoped` 清理（既有语义）；「标记集＝批准时会提交的集」这一 docstring 不变式在**单条目**下由整链测试守门，多条目下不成立（#125）。`--auto` 模式下重派成功后无条件升 STATE_SETTLE（`cli.py:384-396` 不看评审开关）——既有行为，修复后该模式下暂存不再被清，但多出的检查点本身不在本件范围。
 - **AST 守卫的盲区**：直接给 `state.pending_checkpoint` 赋值的写法不经 `set_checkpoint`（src 内仅 `machine.py` 与 `state.py` 的几处）；守卫不覆盖，登记。
-- **共享文件面**：`chapter_loop.py`（T2 helper 迁三处；#101／#112／#113／#122／#125 之后执行者 plan 首步 re-anchor）、`cli.py` 重派函数（#125、#94 T2）、`dispatch_helper.py` 预算函数（#113 T0 同函数的 `_UNTRUSTED_BLOCK_RE`——T1 的平尾守卫按块区间写，便于被其取代；#111 T4）、`gates/g4/state_settling.py`（T3 新触面；#101 动 `:273/:357` 的 bundle 成员集，不同函数面）——本件排在这些之前。
+- **共享文件面**：`chapter_loop.py`（T2 helper 迁三处；#101／#112／#113／#122／#125 之后执行者 plan 首步 re-anchor）、`cli.py` 重派函数（#125、#94 T2）、`dispatch_helper.py` 预算函数（#113 T0 同函数的 `_UNTRUSTED_BLOCK_RE`；#111 T4）、`gates/g4/state_settling.py`（T3 新触面；#101 动 `:273/:357` 的 bundle 成员集，不同函数面）——本件排在这些之前。
 - **在飞项目**：零迁移（不改任何运行工件格式）。vol1 的 11 个未标记残留目标在续跑时的处置见 plan（ch49 重试以它为合并基底）。
 
 ## 4. 立项预答（价值门 ④⑤ 前置）
@@ -166,7 +171,7 @@
 - T3-9 首派行为被改变 → 封：金样改前采集，逐字节一致。
 - T1-1 路径前缀变体（`staging/` 与否）→ 封：去前缀等值。
 - T1-2 通配过宽把全章审计报告一并保留 → 封：精确等值契约读路径。
-- T1-3 平尾切到保留块 → 封：守卫（置于 Input Files 节首）＋红测＋T1 ≤ T0 的比较。
+- T1-3 平尾切到保留块 → 封：`T1 ≤ T0` 的比较——带保留趟需要平尾即回退现状，被采纳的保留结果永不进入平尾截断（故不设守卫）。
 - T1-4 raw>128K 旧优先级路径截断 live 审计 → **通**：披露，交 #111 T3。
 - T1-5 审计改名／换形态 → 封：路径由契约解析派生。
 - T1-6 测试仍绿而保留失效 → 封：内容级断言＋`:170` 改写。
@@ -182,7 +187,7 @@
 
 **⑤ 候选机制清单**（buy-before-build）：
 - **T3**：`_current_settle_chapter`（`state_settling.py:312-330`）与 `_bundle_exempt_chapters`（`:346-357`，matrix 面已用）＝章号集单源直接复用；`HOOKS_VOLATILE_FIELDS`＝字段名单源不改；夹具与金样做法＝`tests/fixtures/spec99/` 与 `tests/unit/gates/g4/test_spec99_h4_redgreen.py` 先例。新建的只有标签匹配正则与 `project_dir` 穿参。
-- **T1**：`resolve_or_skip_ctx`（`contracts/paths.py:161`）＝路径单源；现状降级序＝D0 的现成计算；回放测试＝`test_settle_budget_replay.py` 先例。新建的只有「两趟比较」的纯核心与一条日志包装。去 `staging/` 前缀无共享 helper（仓内内联 12–16 行，按口径）——本件内联一处 `removeprefix`，不新建 helper。
+- **T1**：`resolve_or_skip_ctx`（`contracts/paths.py:161`）＝路径单源；现状降级序＝D0 的现成计算；回放测试＝`test_settle_budget_replay.py` 先例。新建的只有「两趟比较」的纯核心、单次日志包装与两条 WARN 事件。去 `staging/` 前缀无共享 helper（仓内内联 12–16 行，按口径）——本件内联一处 `removeprefix`，不新建 helper。
 - **T2**：`_mark_staged_for_checkpoint`（`chapter_loop.py:1947`）＝标记逻辑直接复用；step 解析 `next(s for s in CHAPTER_STEPS if s.skill == skill)`（`cli.py:217` 同款）；`per_chapter_no_staged_truth` WARN＝文案先例；AST lint 骨架＝`tools/lint_gate_status_comparisons.py`；打桩与极简暂存产物＝`tests/pipeline/test_checkpoint_chapter_mismatch_guard.py` 先例。新建的只有 helper 与守卫。
 - 回放先例：#119 的 review 预算回放与 #116 的 gate-power 回放（只读重组＋真产物输入）。
 
@@ -190,5 +195,5 @@
 - **L1 构念与口径**——弃面／截面以字符计，披露行与预算同单位。`dispatch_helper.py:315-316` 的「0.80 tokens/char」是 user-only 口径且与实测（约 0.83）不符；按该口径 72K 字符对应约 60K token，推导注释把 user-only 与整 prompt 两个口径混在一起（T1 更正）。「保留是否生效」以「弃面集是否扩大」判定，比较域是去前缀路径。T3 改的是「基底行」的定义，`content_dropped:N行` 的计数口径随之变小（仓内无以该计数为基线的 lint）。「单源」覆盖谓词与输入：T1 的路径来自契约读声明，T3 的章号集来自 sidecar 与 `bundle_chapters`。
 - **L2 闭环与污染——已触及**：台账 `vol1-ledger.md:471` 把 `settle_budget_degraded` 记为「按设计 WARN」，同条又记「无 content_dropped／own-block 假阳性」——WARN 被当按设计消费，载荷不区分「参考面」与「契约声明读面」。T3：门的三段式反馈文本（「以上行原样保留于输出……不要改写基底行」）与重派提示词方向相反，00265 正是照此把失真行号放回才过门——这是闭环里的污染源，T3 对本章标签行关掉了它。金样必须改前采集，否则是不变性测试的自证。
 - **L3 活性与负荷去路**——T1：raw >72K 自 ch43 起每章成立，每次 settle 都进执法支路；保留在九次归档上全部生效，最薄余量约 1.3K；预算再紧则回退现状。T3：每次「提交后重做结算」点火，负荷从「门重试→重派上限→escalation」转为「人审看到被替换的证据行」。
-- **L4 可判别性**——T2 四格互斥穷尽，但只有钩子已启动两格对修复可判；T1 的可判别性由内容级断言与 `:170` 承担；T3 由归档响应重放的正例与负例承担，首派不变性由改前采集的金样承担；平尾守卫由构造的红测承担。
+- **L4 可判别性**——T2 四格互斥穷尽，但只有钩子已启动两格对修复可判；T1 的可判别性由内容级断言与 `:170` 承担；T3 由归档响应重放的正例与负例承担，首派不变性由改前采集的金样承担；平尾回退由构造的红测承担。
 - **L5 时点保真**——回放只能用在线派发时刻的归档读快照：磁盘现状与首派、步内重试快照差异大（四个首派各仅 1/15 读逐字节相同），仅修订后重派 00301 为 13/15 读一致；九次派发的执行前 prompt 都能由读快照精确重建（逐字节往返）。facts 面无归档快照，回放须剔除或标注。
