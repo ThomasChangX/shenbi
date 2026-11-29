@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tools.lint_staging_checkpoint_sites import (
@@ -108,3 +110,31 @@ def test_real_source_mutation_is_caught_on_the_mutated_line() -> None:
 def test_lint_is_wired_into_justfile() -> None:
     justfile = (REPO_ROOT / "justfile").read_text(encoding="utf-8")
     assert "lint_staging_checkpoint_sites.py" in justfile
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "sc = set_checkpoint\n",  # alias
+        "import functools\nraise_later = functools.partial(set_checkpoint, s, t)\n",
+        "register_callback(set_checkpoint)\n",  # callback argument
+        "callee = machine.set_checkpoint\n",  # attribute read
+    ],
+)
+def test_red_set_checkpoint_referenced_as_a_value(src: str) -> None:
+    out = scan_file(src, "x.py")
+    assert len(out) == 1, out
+    assert "referenced as a value" in out[0]
+
+
+def test_green_plain_import_and_direct_call() -> None:
+    src = (
+        "from shenbi.pipeline.machine import set_checkpoint\n"
+        "set_checkpoint(state, CheckpointType.NONE)\n"
+    )
+    assert scan_file(src, "x.py") == []
+
+
+def test_scan_raises_on_a_missing_root_instead_of_passing_empty() -> None:
+    with pytest.raises(FileNotFoundError):
+        scan([Path("/nonexistent-root-for-lint-test")])

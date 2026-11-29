@@ -9,10 +9,17 @@ pairing structural: inside ``src/shenbi``, a ``set_checkpoint(...)`` call whose
 checkpoint type is staging-bearing — ``CheckpointType.STATE_SETTLE`` /
 ``CHAPTER_MEMO``, any member outside the explicit non-staging allowlist, or a
 non-literal argument — must sit inside the body of the single helper
-``shenbi.pipeline.chapter_loop._raise_staging_checkpoint``.
+``shenbi.pipeline.chapter_loop._raise_staging_checkpoint``. A reference to
+``set_checkpoint`` as a value (an alias, a ``partial``, a callback argument, an
+attribute read) is red as well: the call site it hides could never be
+classified.
 
 Fail-closed on purpose: a new CheckpointType member is red until it is
-classified into NON_STAGING_TYPES.
+classified into NON_STAGING_TYPES, and a scan root that does not exist raises
+instead of returning an empty (pass-reading) result. Out of reach and
+registered in the spec #121 risk list: a direct assignment to
+``state.pending_checkpoint`` and a string lookup such as
+``getattr(machine, "set_checkpoint")``.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ import argparse
 import ast
 import sys
 from pathlib import Path
+from typing import TypeGuard
 
 from shenbi.pipeline.state import CheckpointType
 
@@ -68,7 +76,7 @@ def _member_name(node: ast.AST) -> str | None:
     return None
 
 
-def _is_helper_def(node: ast.AST) -> bool:
+def _is_helper_def(node: ast.AST) -> TypeGuard[ast.FunctionDef]:
     """The sanctioned helper: right name, raising and marking as direct body statements.
 
     A mark living under an ``if`` (a future on/off switch) disqualifies the
@@ -86,8 +94,23 @@ def _is_helper_def(node: ast.AST) -> bool:
 
 def _inside_helper(node: ast.Call, helpers: list[ast.FunctionDef]) -> bool:
     return any(
-        h.lineno <= node.lineno and node.end_lineno is not None and node.end_lineno <= h.end_lineno
+        h.end_lineno is not None
+        and h.lineno <= node.lineno
+        and node.end_lineno is not None
+        and node.end_lineno <= h.end_lineno
         for h in helpers
+    )
+
+
+def _is_value_reference(node: ast.AST, call_funcs: set[int]) -> TypeGuard[ast.Name | ast.Attribute]:
+    """``set_checkpoint`` loaded as a value, i.e. anything but the callee of a call."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == CHECKPOINT_CALL and id(node) not in call_funcs
+    return (
+        isinstance(node, ast.Name)
+        and node.id == CHECKPOINT_CALL
+        and isinstance(node.ctx, ast.Load)
+        and id(node) not in call_funcs
     )
 
 
@@ -135,6 +158,7 @@ def scan_file(text: str, path: str, *, helper_module: bool = False) -> list[str]
         violations.append(
             f"{path}:{found[0].lineno}: helper `{HELPER_NAME}` must live only in {HELPER_MODULE}"
         )
+    call_funcs = {id(call.func) for call in ast.walk(tree) if isinstance(call, ast.Call)}
     exempted = 0
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
@@ -143,6 +167,12 @@ def scan_file(text: str, path: str, *, helper_module: bool = False) -> list[str]
                 "hides call sites from this lint"
                 for alias in node.names
                 if alias.name == CHECKPOINT_CALL and alias.asname
+            )
+        elif _is_value_reference(node, call_funcs):
+            violations.append(
+                f"{path}:{node.lineno}: `{CHECKPOINT_CALL}` referenced as a value "
+                "(alias / partial / callback / attribute read) — hides the call site "
+                f"from this lint; raise through {HELPER_MODULE}.{HELPER_NAME}"
             )
         elif isinstance(node, ast.Call) and _call_name(node) == CHECKPOINT_CALL:
             if _inside_helper(node, helpers):
@@ -159,14 +189,18 @@ def scan_file(text: str, path: str, *, helper_module: bool = False) -> list[str]
 
 
 def scan(roots: list[Path] | None = None) -> list[str]:
-    """Scan ``src/shenbi`` (or the given roots) and return every violation."""
+    """Scan ``src/shenbi`` (or the given roots) and return every violation.
+
+    A root that does not exist raises ``FileNotFoundError``: an empty scan would
+    read as a pass.
+    """
     targets = roots if roots is not None else DOMAIN
     violations: list[str] = []
     for root in targets:
+        if not root.exists():
+            raise FileNotFoundError(f"lint root does not exist: {root}")
         files = sorted(root.rglob("*.py")) if root.is_dir() else [root]
         for py in files:
-            if not py.exists():
-                continue
             violations.extend(
                 scan_file(
                     py.read_text(encoding="utf-8"),
@@ -180,7 +214,7 @@ def scan(roots: list[Path] | None = None) -> list[str]:
 def enum_partition_problems() -> list[str]:
     """The allowlist plus the staging pair must cover CheckpointType exactly."""
     members = {m.name for m in CheckpointType}
-    classified = NON_STAGING_TYPES | STAGING_TYPES
+    classified = set(NON_STAGING_TYPES | STAGING_TYPES)
     if members == classified:
         return []
     return [
