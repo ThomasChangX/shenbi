@@ -313,9 +313,11 @@ def _thinking_kwargs(thinking: str | None) -> dict[str, Any]:
 _INPUT_MAX_CHARS_PER_FILE = 32000  # hard cap per input file (~8K tokens)
 _INPUT_MAX_CHARS_TOTAL = 128000  # total input budget (~32K tokens)
 
-# spec #95 T3③ (r1.4): settle 专属字符总预算——user-only 口径实测 ≈0.83 tokens/char
-# （spec #121 阶段 2 实测；整 prompt 口径 95,835 tokens/119,928 chars ≈ 0.80——prompt_tokens
-# 含 system、分母含注入块，旧注释的 0.80 即此口径），72k chars ≈ 60k tokens 留 ~4% 余量
+# spec #95 T3③ (r1.4): settle 专属字符总预算——按 user prompt 字符计。换算口径（spec #121
+# 阶段 2 实测）＝prompt_tokens（含 system）÷ user prompt 字符数：预算落地前（ch41，seq 189/
+# 191/193）≈0.80（95,835 tokens／119,928 chars），落地后（ch43 起，九次归档）0.826–0.840——
+# 同口径、不同时代（旧注释的 0.80 即前者，不是「整 prompt 口径」；分母含 system 字符的真
+# 整 prompt 口径约 0.61–0.68，不是本常量的换算依据）。72k chars ≈ 60k tokens 留 ~4% 余量
 # （75k 贴线无余量）。两口径勿混用。
 # extractor 降级回全文路径同受此预算约束；超预算→披露式截断
 # ＋WARN（loud-degradation），仅低于硬地板（不足以承载增量契约）才 raise。
