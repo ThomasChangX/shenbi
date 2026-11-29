@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+ / pathlib / pytest / structlog / ruff ＋ basedpyright（strict）/ just（验证一律 `uv run`，与 CI 同构）。
 
-## Global Constraints（spec r2.5 逐字块——每 task 审查派发时注入）
+## Global Constraints（spec r2.6 逐字块——每 task 审查派发时注入）
 
 - 三个任务文件面互不依赖；执行顺序 T3 → T1 → T2（T3 是解堵项，先落）。
 - 测试纪律（T1–T3 通用）：测试不直接 import `shenbi.pipeline` 私有名，也不借模块属性访问（如 `cli_mod._x`）规避 `lint_private_imports`。
@@ -32,7 +32,7 @@
 
 | spec 验收 | task | test／证据 |
 |---|---|---|
-| 1. T1–T3 判据全绿 | Task 1–7 | 各 task 测试＋阶段 7 `just check` |
+| 1. T1–T3 判据全绿 | Task 1–7 | 各 task 测试＋Task 2 Step 6／6b 的 00301／00266 重放＋阶段 7 `just check` |
 | 2. vol1 只读重放：ch49 现存条目 dry-run，审计块完整在场、零派发、项目目录零新增文件 | Task 4 | Task 4 Step 11 的 dry-run 命令与输出（贴 progress.md） |
 | 3. 离线解堵判据：00301 重放由 FAIL 转过门并升起 `state-settle` | Task 1、Task 2 | `test_redispatch_own_chapter_evidence_exempt`＋Task 2 Step 6 的重放命令 |
 | 4. 实弹验收（随用户令） | — | 不在本 plan；届时记录 `prompt_tokens`／`completion_tokens`／`finish_reason` |
@@ -574,7 +574,39 @@ print("queue drained:", cli._execute_pending_re_dispatches(state, WORK), "| chec
 EOF
 find novel-xinghuo-vol1 -newer /tmp/sdd121-acc3 -type f | wc -l
 ```
-Expected: `G4 passed: True | must_fix: []`、`queue drained: True | checkpoint: state-settle`、`0`（真实项目目录零新增文件）。输出贴 progress.md「验收证据」。
+Expected: `G4 passed: True | must_fix: None`、`queue drained: True | checkpoint: state-settle`、`0`（真实项目目录零新增文件）。输出贴 progress.md「验收证据」。
+
+- [ ] **Step 6b: T3 判据第二腿——00266 重放的本章标签行清零（spec r2.6 判据；协调者已在 HEAD／补丁树各实跑一次钉住方向）**
+
+Run:
+```bash
+rm -rf /tmp/sdd121-acc3b && mkdir -p /tmp/sdd121-acc3b && cp -R novel-xinghuo-vol1 /tmp/sdd121-acc3b/vol1 && PYTHONPATH=. uv run --quiet python - <<'EOF'
+import json, shutil
+from pathlib import Path
+from shenbi.logging import configure_logging
+configure_logging()
+from shenbi.pipeline import cli
+from shenbi.pipeline.chapter_loop import resolve_g4_files, CHAPTER_STEPS
+from shenbi.pipeline.dispatch_helper import build_skill_prompt, write_parsed_outputs
+
+VOL1 = Path("novel-xinghuo-vol1"); WORK = Path("/tmp/sdd121-acc3b/vol1")
+d = json.loads(next(VOL1.glob("observability/dispatches/00266-*.json")).read_text(encoding="utf-8"))
+blob = lambda ref: (VOL1 / "observability/blobs" / ref.split(":", 1)[1]).read_text(encoding="utf-8")
+shutil.rmtree(WORK / "staging", ignore_errors=True)  # 00301 时代残留先清（00266 派发早于 00301）
+for r in d["reads"]:  # 00266 的 15 条读含 11 条 staging 孪生——按派发时刻读面物化
+    dest = WORK / r["path"]; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_text(blob(r["blob"]), encoding="utf-8")
+resp = blob(d["response_blob"]); parsed = {f["path"]: f["content"] for f in json.loads(resp)["files"]}
+up = blob(d["user_prompt_blob"]); task = up[up.index("## Task\n") + len("## Task\n") : up.index("\n\n## Output Format")]
+step = next(s for s in CHAPTER_STEPS if s.skill == "shenbi-state-settling")
+built = build_skill_prompt("shenbi-state-settling", WORK, task, 47, uses_staging=True, json_mode=True)
+write_parsed_outputs(resp, built.output_paths, WORK, create_truth_templates=True, skill="shenbi-state-settling", parsed=parsed, required_paths=None)
+g4 = cli.run_gate_g4("shenbi-state-settling", resolve_g4_files(WORK, step, 47), WORK, chapter=47, phase="chapter_loop")
+hooks = [m for m in (g4.get("must_fix") or []) if "hooks" in m]
+print("hooks items:", len(hooks), "| ch47 tagged lines reported:", sum("证据（第 47 章）" in m for m in hooks))
+EOF
+find novel-xinghuo-vol1 -newer /tmp/sdd121-acc3b -type f | wc -l
+```
+Expected: `hooks items: 2 | ch47 tagged lines reported: 0`、`0`。改前对照（HEAD 未打补丁跑同一腿）为 `hooks items: 2 | ch47 tagged lines reported: 1`（`content_dropped` 17 行含本章 1 条；改后 16 行、本章行清零）。别章（ch49）标签行与 CP-001 注册行**不在 T3 豁免面**（与 spec 负例「别章标签行被丢仍 FAIL」一致）——如实披露、不作判据。此处用到私有名（`resolve_g4_files` 等），一次性验收命令不入库、不受私有导入基线约束。输出贴 progress.md「验收证据」。
 
 - [ ] **Step 7: 提交**
 
@@ -872,7 +904,7 @@ def test_same_tier_multi_face_drop_content_intact(
     assert budget_events[0]["pinned_faces"] == []  # type: ignore[index]
 ```
 
-- [ ] **Step 2: 追加六个新用例**
+- [ ] **Step 2: 追加六个新用例（6 函数／7 参数化条目）**
 
 追加到 `tests/unit/pipeline/test_settle_total_budget.py` 末尾：
 
@@ -1066,8 +1098,9 @@ Expected: `1 failed, 2 passed`（`test_redispatch_world_keeps_declared_audit_whe
 
 ```python
 # spec #95 T3③ (r1.4): settle 专属字符总预算——user-only 口径实测 ≈0.83 tokens/char
-# （prompt_tokens 含 system prompt、分母只取 user 字符：95,835/119,928），72k chars ≈ 60k
-# tokens 留 ~4% 余量（75k 贴线无余量）。整 prompt 口径（含 system）不同，勿混用。
+# （spec #121 阶段 2 实测；整 prompt 口径 95,835 tokens/119,928 chars ≈ 0.80——prompt_tokens
+# 含 system、分母含注入块，旧注释的 0.80 即此口径），72k chars ≈ 60k tokens 留 ~4% 余量
+# （75k 贴线无余量）。两口径勿混用。
 ```
 
 5b. `:1380-1382` 调用点改为：
@@ -1100,6 +1133,7 @@ _BUDGET_DROP_TIERS: tuple[tuple[str, ...], ...] = (
 _UNTRUSTED_BLOCK_RE = re.compile(
     r'<untrusted-source path="([^"]+)">\n?(.*?)\n?</untrusted-source>', re.DOTALL
 )
+_BUDGET_RESERVE_CHARS = 400  # 披露块+断言余量（core keep 目标与 wrapper 上限断言共用）
 
 
 class _BudgetPass(NamedTuple):
@@ -1142,7 +1176,7 @@ def _degrade_to_budget(
     passes, and reports once.
     """
     floor = SKILL_TOTAL_CHAR_FLOOR.get(skill, 0)
-    reserve = 400  # 披露块+断言余量
+    reserve = _BUDGET_RESERVE_CHARS
     dropped_faces: list[tuple[str, int]] = []
 
     # audit-T9 r2 N1: 逐面重取（同层多弃时 stale offset 曾删无辜内容+保留该面——
@@ -1268,7 +1302,7 @@ def _enforce_skill_total_budget(
     )
     user_prompt = chosen.prompt
     # 组装内断言（audit-T9 I2：双向——上限+「未塌缩」下界；披露块必然在场）
-    assert len(user_prompt) <= budget + 400, (
+    assert len(user_prompt) <= budget + _BUDGET_RESERVE_CHARS, (
         f"{skill} budget enforcement failed: {len(user_prompt)} > {budget}"
     )
     # 下界容差=单个可弃面的粒度（面降级可过冲一个面；~32k per-file 帽+余量）
@@ -1341,7 +1375,9 @@ for seq in SEQS:
         dest.write_text(blob(r["blob"]), encoding="utf-8")
     up = blob(d["user_prompt_blob"])
     ch = d["chapter"]
-    task = up[up.index(f"[Chapter {ch}]") : up.index("\n\n## Output Format")]
+    # 任务段锚与标记无关：首派／步内重试的任务段是 "Execute shenbi-state-settling
+    # for chapter N."（实测 218/233/255/291/293 无 [Chapter N] 标签），只有重派带标签
+    task = up[up.index("## Task\n") + len("## Task\n") : up.index("\n\n## Output Format")]
     events: list[tuple[str, dict[str, object]]] = []
     real_warn = dh.log.warning
     dh.log.warning = lambda event, **kw: events.append((event, kw))
@@ -1422,7 +1458,7 @@ print("audit block present:", '<untrusted-source path="audits/chapter-49-foresha
 EOF
 find novel-xinghuo-vol1 -newer /tmp/sdd121-acc2 -type f | wc -l
 ```
-Expected: `pinned: ['audits/chapter-49-foreshadowing.md'] | dropped: ['truth/prop_registry.md']`、`audit block present: True`、`0`。输出贴 progress.md「验收证据」。
+Expected: `pinned: ['audits/chapter-49-foreshadowing.md'] | dropped: ['staging/truth/prop_registry.md']`、`audit block present: True`、`0`。输出贴 progress.md「验收证据」。（dropped 带 `staging/` 前缀：vol1 现存 11 个未标记 staging 残留（spec:59），`uses_staging=True` 经暂存孪生读取、块路径带前缀；`pinned_faces` 记去前缀路径。）
 
 ---
 
@@ -1435,7 +1471,7 @@ Expected: `pinned: ['audits/chapter-49-foreshadowing.md'] | dropped: ['truth/pro
 - Create: `tools/lint_staging_checkpoint_sites.py`
 - Modify: `justfile`（`lint` recipe 加一行）
 - Modify: `src/shenbi/pipeline/chapter_loop.py`（`:1982` 之后新增 helper；`:2693-2707`、`:2729-2743`、`:4632-4655` 三处站点迁移）
-- Modify: `src/shenbi/pipeline/cli.py`（`:199` 之前新增 `_redispatch_step`；`:383-409` 两处站点迁移；顶部 import 加 `ChapterStep`）
+- Modify: `src/shenbi/pipeline/cli.py`（`:201` 之前新增 `_redispatch_step`；`:388`／`:401` 两处站点迁移；顶部 import 加 `ChapterStep`）
 - Test: `tests/unit/tools/test_lint_staging_checkpoint_sites.py`
 
 **Interfaces:**
@@ -1873,7 +1909,7 @@ def _raise_staging_checkpoint(
     return True
 ```
 
-4e. `cli.py`：在 `_re_dispatch_g4_must_fix`（`:199`）之前新增：
+4e. `cli.py`：在 `_re_dispatch_g4_must_fix`（`:201`）之前新增：
 
 ```python
 def _redispatch_step(skill: str) -> ChapterStep:
@@ -1936,7 +1972,7 @@ Expected: lint 无输出、`exit=0`；测试 `24 passed`
 
 - [ ] **Step 6: 既有重派／暂存测试零改动通过**
 
-Run: `uv run pytest tests/pipeline/test_staging_lifecycle.py tests/unit/pipeline/test_audit_routed_settle_redispatch.py tests/pipeline/test_checkpoint_chapter_mismatch_guard.py tests/pipeline/test_queue_re_dispatch_gate.py tests/pipeline/test_review_reject.py -q --no-cov`
+Run: `uv run pytest tests/pipeline/test_staging_lifecycle.py tests/unit/pipeline/test_audit_routed_settle_redispatch.py tests/pipeline/test_checkpoint_chapter_mismatch_guard.py tests/unit/pipeline/test_queue_re_dispatch_gate.py tests/pipeline/test_review_reject.py -q --no-cov`
 Expected: 全 passed
 
 - [ ] **Step 7: 私有导入基线不变**
@@ -2100,6 +2136,8 @@ Expected: `2 failed, 2 passed`——红：`…without_staged_truth_warns`（无�
             log.warning("state_settle_no_staged_truth", chapter=cp.chapter)
 ```
 
+**该块之后，原分支内的 spec #80 T8 尾段（cli.py:775-786）原样保留**：`# spec #80 T8 settle 双写` 注释、`from shenbi.facts.settle_ops import apply_sidecar_ops`、`settle_sidecars = staged_decisions_targets(project_dir, "shenbi-state-settling", cp.chapter)`、`targets += settle_sidecars`、`apply_sidecar_ops(...)`。本块只替换 glob if/else 段并紧接其后新增 settle WARN——照块整支替换会静默丢掉 approve 时的 sidecar 提交与 facts_ops 落库（Task 6 Step 4 的既有测试可兜住，但不要依赖兜底）。
+
 2b. 同函数末尾的 `# Clear staging dir regardless …` 块改为：
 
 ```python
@@ -2136,7 +2174,7 @@ Expected: `4 passed`
 
 - [ ] **Step 4: 既有提交面测试零改动通过**
 
-Run: `uv run pytest tests/pipeline/test_staging_lifecycle.py tests/pipeline/test_checkpoint_scope_symmetry.py tests/pipeline/test_settle_ops.py tests/unit/pipeline/test_cli.py -q --no-cov`
+Run: `uv run pytest tests/pipeline/test_staging_lifecycle.py tests/unit/pipeline/test_checkpoint_scope_symmetry.py tests/unit/facts/test_settle_ops.py tests/unit/pipeline/test_cli.py -q --no-cov`
 Expected: 全 passed
 
 - [ ] **Step 5: 提交**
@@ -2380,7 +2418,7 @@ git commit -m "test(pipeline): spec #121 T2 重派→退出清理→批准整链
 
 - **T3**：`git checkout 7292b2d1 -- src/shenbi/gates/g4/state_settling.py` → `uv run pytest tests/unit/gates/g4/test_spec121_hooks_own_chapter.py -q --no-cov` → Expected `4 failed, 7 passed` → `git checkout HEAD -- src/shenbi/gates/g4/state_settling.py` → `11 passed`。
 - **T1**：`git checkout 7292b2d1 -- src/shenbi/pipeline/dispatch_helper.py` → `uv run pytest tests/unit/pipeline/test_settle_total_budget.py tests/unit/pipeline/test_settle_budget_pin_replay.py -q --no-cov` → Expected `9 failed, 6 passed` → 复原 → `15 passed`。
-- **T2**：把 `cli.py` 两处 `_raise_staging_checkpoint(` 调用名临时改回 `set_checkpoint(`（AST lint 同步报红——预期内）→ `uv run pytest tests/pipeline/test_redispatch_exit_cleanup_chain.py -q --no-cov` → Expected `2 failed, 2 passed`（钩子已启动两格红）→ 复原 → `4 passed`、lint `exit=0`。
+- **T2**：把 `cli.py` 两处 `_raise_staging_checkpoint(` 调用**整支还原为 Task 5 替换前的原形**（`set_checkpoint(state, CheckpointType.X, chapter=ch, context=…)`——两函数实参形状不同，只改函数名不改实参会使四格全 TypeError、控制格也红，无法判读必红性；AST lint 同步报红——预期内）→ `uv run pytest tests/pipeline/test_redispatch_exit_cleanup_chain.py -q --no-cov` → Expected `2 failed, 2 passed`（钩子已启动两格红）→ 复原 → `4 passed`、lint `exit=0`。
 
 ## Self-Review（writing-plans 自查）
 
@@ -2388,5 +2426,5 @@ git commit -m "test(pipeline): spec #121 T2 重派→退出清理→批准整链
 - **Placeholder scan**：无 TBD；两处带条件的步骤（Task 3 Step 3、Task 4 Step 6）给出了具体判别与具体处置。
 - **Type consistency**：`_raise_staging_checkpoint`、`_redispatch_step`、`_BudgetPass`、`_degrade_to_budget`、`_declared_pin_targets`、`_matching_pin_paths`、`_hooks_exempt_chapters`、lint 的 `scan`／`scan_file`／`enum_partition_problems` 在各 task 的 Interfaces 与代码块中签名一致。
 - **夹具算术**：T1 六个结构型用例的体量区间已在 HEAD 上用公开缝实测校准（`/tmp/sdd121-verify/t1_calib.py`）；平尾回退用例的现状结果哈希在未改动的执法上采集（三次试验一致、不含 tmp 路径）；T3 两个首派金样世界已在 HEAD 上预探为 `PASS`、钩子面零项。
-- **整份 plan 干跑**（`/tmp/sdd121-dryrun/run_dryrun.zsh`，仓库零改动）：从 plan 抽出 33 个代码块重建测试与补丁源树——T3 在 HEAD `4 failed, 7 passed` → 补丁后 `11 passed`；T1 `9 failed, 6 passed` → `15 passed`；T2 `4 failed, 4 passed` → `8 passed`；AST lint 在 HEAD 7 行 → 补丁后 0 行、把 `cli.py` 第一处 helper 调用改回裸 `set_checkpoint` 即被 lint 抓到。spec r2.5 同步（`extra_tail_chars` 钳非负＋事件挂载措辞）后干跑复跑一次，全部计数不变。
+- **整份 plan 干跑**（`/tmp/sdd121-dryrun/run_dryrun.zsh`，仓库零改动）：从 plan 抽出 33 个代码块重建测试与补丁源树——T3 在 HEAD `4 failed, 7 passed` → 补丁后 `11 passed`；T1 `9 failed, 6 passed` → `15 passed`；T2 `4 failed, 4 passed` → `8 passed`；AST lint 在 HEAD 7 行 → 补丁后 0 行、把 `cli.py` 第一处 helper 调用改回裸 `set_checkpoint` 即被 lint 抓到。spec r2.5 同步后、以及阶段 5 首审修复（00266 腿、`_BUDGET_RESERVE_CHARS` 单源、报告脚本任务段锚）后各复跑一次，全部计数不变。
 - **整仓门禁彩排**（`/tmp/sdd121-dryrun/lint_copy.zsh`：仓库副本叠加补丁源＋新文件＋夹具＋justfile 行）：`just lint` 的 34 条工具全部 `exit=0`（含章号单源 lint、私有导入基线 `169 current <= 170 baseline`、新 AST lint 对补丁树 0 行）；整仓 `ruff check`／`ruff format --check` 全过（含本 plan 的 Python 代码块——`ruff format` 会检查 Markdown 代码块，故代码块去缩进后须是规范形）；`tests/unit/tools` `365 passed`（新 lint 的 24 条含 clean-tree／wired／helper-lives）；basedpyright strict 全项目 `0 errors`、mypy strict `221 source files` 无问题；既有 `tests/pipeline`／`tests/unit/pipeline`／`tests/unit/tools`／`tests/unit/gates` 套件在补丁前后同为 `4063 passed, 7 skipped, 2 xfailed`。未彩排的面（测试两腿＋覆盖率、docs 站点构建、生成器漂移门）留给阶段 7 的 `just check`。
