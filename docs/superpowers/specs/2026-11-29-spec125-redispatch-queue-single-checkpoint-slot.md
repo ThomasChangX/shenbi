@@ -1,22 +1,22 @@
 # Spec #125 · 重派队列单检查点槽：升检查点后余下条目顺延（redispatch-queue-single-checkpoint-slot）
 
-**日期**：2026-11-29｜ **系列**：实现审计清偿批（#121 价值门 r2 轮实证拆出）｜ **状态**：Design（r1，2026-11-29）｜ **优先级**：🟠 P1
+**日期**：2026-11-29｜ **系列**：实现审计清偿批（#121 价值门 r2 轮实证拆出）｜ **状态**：Design（r1.1，2026-11-29 · #121 阶段 2 事实核实修订措辞；r1 同日）｜ **优先级**：🟠 P1
 
-**动机证据**（HEAD `d684d7a2`；实证＝离线重放，零派发）：
-- `src/shenbi/pipeline/cli.py:277-431`：`_execute_pending_re_dispatches` 的 for 循环逐条执行队列里的**全部**条目，任一条目成功即 `set_checkpoint`（settle 重派 `:384-396` → `STATE_SETTLE`；planning redo `:397-409` → `CHAPTER_MEMO`）；`src/shenbi/pipeline/machine.py:76-88`：`set_checkpoint` 只有一个待决槽，后写覆写先写。
-- **实证**（8 格；真实 `_execute_pending_re_dispatches` → 真实 `_emergency_cleanup` → 真实 `cmd_review(approve)`，仅打桩 LLM 调用〔归档响应 00301／00270〕与 G4；#121 价值门 r2 轮子 agent 首跑，协调者审脚本、封锁网络亲跑复核，逐格一致）：
+**动机证据**（HEAD `d684d7a2`，代码面与 `7292b2d1` 相同；实证＝离线重放，零派发）：
+- `src/shenbi/pipeline/cli.py:277-431`：`_execute_pending_re_dispatches` 的 for 循环逐条执行队列里的**全部**条目；其中 settle 重派（`:384-396` → `STATE_SETTLE`）与 planning redo（`:397-409` → `CHAPTER_MEMO`）两类条目成功（章号非空且过 G4）即 `set_checkpoint`；`src/shenbi/pipeline/machine.py:69-87`：`set_checkpoint` 只有一个待决槽，后写覆写先写。
+- **实证**（8 格；真实 `_execute_pending_re_dispatches` → 真实 `_emergency_cleanup` → 真实 `cmd_review(approve)`，仅打桩 LLM 调用〔归档响应 00301／00270〕与 G4；#121 价值门 r2 轮子 agent 首跑，协调者审脚本、封锁网络亲跑复核逐格一致，#121 阶段 2 事实核实再次复现）：
 
-  | 同批条目 | 打标记 | 批后待决 | 批准提交 | 静默丢失 |
-  |---|---|---|---|---|
-  | settle→memo | 无（HEAD） | chapter-memo | 无 | 两者 |
-  | settle→memo | 有（#121 T2 修后） | chapter-memo | 仅 plan | settle 的全部重做真相 |
-  | memo→settle | 无（HEAD） | state-settle | 无 | 两者 |
-  | memo→settle | 有（#121 T2 修后） | state-settle | 仅真相 | memo 的重做 plan |
+  | 同批条目 | 退出钩子 | 打标记 | 批后待决 | 批准提交 | 静默丢失 |
+  |---|---|---|---|---|---|
+  | settle→memo | 未启动 | 无（HEAD） | chapter-memo | 仅 memo | settle 的全部重做真相 |
+  | settle→memo | 已启动 | 无（HEAD） | chapter-memo | 无 | 两者 |
+  | settle→memo | 已启动 | 有（#121 T2 修后） | chapter-memo | 仅 memo | settle 的全部重做真相 |
+  | memo→settle | 已启动 | 有（#121 T2 修后） | state-settle | 仅 settle 真相 | memo 的重做 plan |
 
-  单条目四格在打标记后均正常提交。丢失时 `cmd_review(approve)` 返回 ok，队列已空（`queue_len=0`），此后没有任何检查点代表被丢的那一条。
+  **先入队条目的产物在每一格都丢失，与退出钩子、与打标记无关**；钩子未启动时只丢先入队者，钩子已启动且未打标记时两者皆丢。单条目四格在打标记后均正常提交。丢失时 `cmd_review(approve)` 返回 ok、队列已空，此后没有任何检查点代表被丢的那一条。
 - 机制三要素：①单待决检查点槽；②批内逐条升检查点；③批准提交末尾无条件 `clear_staging(project_dir)`（`cli.py:799-802`）——带标记的前一条产物活过退出清理，却在后者批准时被清掉。
-- **可达性（现行配置即可达）**：PER_CHAPTER 被拒入队的 settle 重派（`cli.py:166-178`，`DERIVED_TRUTH_MAP`）与旧章 CHAPTER_MEMO 被拒入队的 memo 重派（`cli.py:135-145`，`_REDO_RE_DISPATCH`，#53）都写在 `state.pending_re_dispatches`，同一进程首轮循环顶（`cli.py:509-514`）一并排空。与 #121 T2 的「钩子已启动」条件无关——两条目可以来自两个不同的评审进程。
-- 既有注释已表达相反意图而未实现：`cli.py:436-439`「Failures dominate a concurrent settle re-raise: the settle checkpoint re-fires once the queue drains clean」。
+- **可达性（现行配置即可达）**：PER_CHAPTER 被拒入队的 settle 重派（`_queue_re_dispatches`，`cli.py:158-182`，`DERIVED_TRUTH_MAP`）与旧章 CHAPTER_MEMO 被拒入队的 memo 重派（`_defer_redo_to_re_dispatch_queue`，`cli.py:127-155`，`_REDO_RE_DISPATCH`，#53）都写在 `state.pending_re_dispatches`，同一进程首轮循环顶（`cli.py:509-514`）一并排空。与 #121 T2 的「钩子已启动」条件无关——两条目可以来自两个不同的评审进程。
+- 既有注释已表达相反意图而未实现：`cli.py:435-439`「Failures dominate a concurrent settle re-raise: the settle checkpoint re-fires once the queue drains clean」。
 - 历史发生面未查：`pipeline-resume.log` 覆盖期内排空 9 次，是否出现过双条目同批未核（不结论）。
 
 **触及的不变量维度**：无（重派队列与检查点状态机基建——不触叙事维度槽）

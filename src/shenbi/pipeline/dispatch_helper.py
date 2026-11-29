@@ -58,6 +58,7 @@ from shenbi.cost.pricing import DEFAULT_PRICING_MODEL, LLM_MODEL_ENV_VAR
 from shenbi.logging import get_logger
 from shenbi.env_policy import build_child_env
 from shenbi.contracts.injection import wrap_untrusted_source
+from shenbi.contracts.loader import Contract
 from shenbi.exceptions import (
     DispatchWriteFailureError,
     IncrementShapeError,
@@ -312,8 +313,12 @@ def _thinking_kwargs(thinking: str | None) -> dict[str, Any]:
 _INPUT_MAX_CHARS_PER_FILE = 32000  # hard cap per input file (~8K tokens)
 _INPUT_MAX_CHARS_TOTAL = 128000  # total input budget (~32K tokens)
 
-# spec #95 T3③ (r1.4): settle 专属字符总预算——实测配比 ≈0.80 tokens/char
-# （95,835/119,928），60k tokens 目标对应 72k chars 留 ~4% 余量（75k 贴线无余量）。
+# spec #95 T3③ (r1.4): settle 专属字符总预算——按 user prompt 字符计。换算口径（spec #121
+# 阶段 2 实测）＝prompt_tokens（含 system）÷ user prompt 字符数：预算落地前（ch41，seq 189/
+# 191/193）≈0.80（95,835 tokens／119,928 chars），落地后（ch43 起，九次归档）0.826–0.840——
+# 同口径、不同时代（旧注释的 0.80 即前者，不是「整 prompt 口径」；分母含 system 字符的真
+# 整 prompt 口径约 0.61–0.68，不是本常量的换算依据）。72k chars ≈ 60k tokens 留 ~4% 余量
+# （75k 贴线无余量）。两口径勿混用。
 # extractor 降级回全文路径同受此预算约束；超预算→披露式截断
 # ＋WARN（loud-degradation），仅低于硬地板（不足以承载增量契约）才 raise。
 SKILL_TOTAL_CHAR_BUDGET: dict[str, int] = {"shenbi-state-settling": 72_000}
@@ -1379,16 +1384,19 @@ def build_skill_prompt(
     # 出现（非断言永不超）。
     budget = SKILL_TOTAL_CHAR_BUDGET.get(skill)
     if budget is not None:
-        user_prompt = _enforce_skill_total_budget(skill, user_prompt, budget)
+        pin_paths = _declared_pin_targets(contract, chapter, path_context)
+        user_prompt = _enforce_skill_total_budget(skill, user_prompt, budget, pin_paths)
 
     return BuiltPrompt(system_prompt, user_prompt, output_paths, reads_manifest, raw_disk_reads)
 
 
 # spec #95 T3③ (r1.4/r1.5): 超预算降级序——①按面优先级整块弃（audits→registries
-# →volume_summaries→次级 truth 窗面；chapters/pending_hooks/current_state 恒保）
-# ②仍超→平尾披露式截断（保头=发射契约与前置数据；正确公式：保留界=budget-预留）。
+# →volume_summaries→次级 truth 窗面；chapters/pending_hooks/current_state 不在任何
+# 弃层）②仍超→平尾披露式截断（保头=发射契约与前置数据；正确公式：保留界=budget-预留）。
 # 硬地板仅限执法支路内（截断后仍 <floor=执法造出的塌缩才 raise；健康窗口化小组装
 # 不入支路——audit-T9 C2：窗口化本职即无界→有界，raw≥地板的 20-45k 组装是常态）。
+# spec #121 T1：降级拆成纯核心（_degrade_to_budget，两趟复用）＋单次日志包装；本技能
+# 契约声明的 audits/ 读面「不扩大弃面才保留」（帕累托条件）。
 _BUDGET_DROP_TIERS: tuple[tuple[str, ...], ...] = (
     ("audits/",),  # 先弃：审计参考面
     ("prop_registry", "name_registry", "recall_registry"),
@@ -1400,13 +1408,52 @@ _BUDGET_DROP_TIERS: tuple[tuple[str, ...], ...] = (
 _UNTRUSTED_BLOCK_RE = re.compile(
     r'<untrusted-source path="([^"]+)">\n?(.*?)\n?</untrusted-source>', re.DOTALL
 )
+_BUDGET_RESERVE_CHARS = 400  # 披露块+断言余量（core keep 目标与 wrapper 上限断言共用）
 
 
-def _enforce_skill_total_budget(skill: str, user_prompt: str, budget: int) -> str:
+class _BudgetPass(NamedTuple):
+    """One degradation pass over an over-budget prompt (spec #121 T1)."""
+
+    prompt: str
+    dropped_faces: tuple[str, ...]
+    dropped_face_chars: int
+    tail_dropped: int
+
+
+def _declared_pin_targets(
+    contract: Contract, chapter: int | None, path_context: PathContext | None
+) -> frozenset[str]:
+    """De-prefixed paths of the skill's declared ``audits/`` reads (spec #121 T1).
+
+    The pin never names a path by hand: it is whatever the contract declares
+    under ``audits/`` for this chapter, resolved by the same
+    ``resolve_or_skip_ctx`` the read loop uses. A glob or aggregate
+    declaration resolves to a literal pattern no block can equal — the
+    zero-match WARN downstream makes that silence loud.
+    """
+    targets: set[str] = set()
+    for read_path in contract.get("reads", []):
+        if not read_path.startswith("audits/"):
+            continue
+        resolved = resolve_or_skip_ctx(read_path, chapter, path_context)
+        if resolved is not None:
+            # glob 声明原样进集：pattern 永不等于具体块路径 → zero-match WARN 兜底
+            # （audit-T4 I1：过滤会让 glob-only 声明静默跳过——spec :112 括注的 loud 承诺）
+            targets.add(resolved.removeprefix("staging/"))
+    return frozenset(targets)
+
+
+def _degrade_to_budget(
+    skill: str, user_prompt: str, budget: int, pin_paths: frozenset[str]
+) -> _BudgetPass:
+    """Tiered face drops, then the flat tail cut — pure: no logging, no asserts.
+
+    Blocks whose de-prefixed path is in *pin_paths* are never selected by a
+    drop tier. The caller runs this with and without pins, compares the two
+    passes, and reports once.
+    """
     floor = SKILL_TOTAL_CHAR_FLOOR.get(skill, 0)
-    reserve = 400  # 披露块+断言余量
-    if len(user_prompt) <= budget:
-        return user_prompt
+    reserve = _BUDGET_RESERVE_CHARS
     dropped_faces: list[tuple[str, int]] = []
 
     # audit-T9 r2 N1: 逐面重取（同层多弃时 stale offset 曾删无辜内容+保留该面——
@@ -1420,7 +1467,12 @@ def _enforce_skill_total_budget(skill: str, user_prompt: str, budget: int) -> st
                 break
             blocks = list(_UNTRUSTED_BLOCK_RE.finditer(user_prompt))
             target = next(
-                (m for m in blocks if any(key in m.group(1) for key in tier)),
+                (
+                    m
+                    for m in blocks
+                    if any(key in m.group(1) for key in tier)
+                    and m.group(1).removeprefix("staging/") not in pin_paths
+                ),
                 None,
             )
             if target is None:
@@ -1456,25 +1508,87 @@ def _enforce_skill_total_budget(skill: str, user_prompt: str, budget: int) -> st
             f"被省略面的增量以你在上文可见的行集为基底，未见行不得臆造。\n" + user_prompt
         )
 
+    return _BudgetPass(
+        user_prompt,
+        tuple(p for p, _ in dropped_faces),
+        sum(n for _, n in dropped_faces),
+        tail_dropped,
+    )
+
+
+def _matching_pin_paths(user_prompt: str, pin_paths: frozenset[str]) -> list[str]:
+    """Pin targets that are actually present as untrusted blocks (de-prefixed)."""
+    present = {
+        m.group(1).removeprefix("staging/") for m in _UNTRUSTED_BLOCK_RE.finditer(user_prompt)
+    }
+    return sorted(p for p in pin_paths if p in present)
+
+
+def _enforce_skill_total_budget(
+    skill: str, user_prompt: str, budget: int, pin_paths: frozenset[str] = frozenset()
+) -> str:
+    """Enforce the per-skill char budget; keep declared audit reads when free.
+
+    spec #95 T3③ degradation order, run twice (spec #121 T1): ``base`` is the
+    status-quo pass, ``cand`` keeps the contract's declared ``audits/`` blocks.
+    The pinned pass is adopted only when both passes need no tail cut and it
+    drops no face the base pass keeps — a kept block never enters a tail cut.
+    Otherwise the result is the base pass; the abandonment is logged unless
+    the two passes are byte-identical.
+    """
+    if len(user_prompt) <= budget:
+        return user_prompt
+
+    base = _degrade_to_budget(skill, user_prompt, budget, frozenset())
+    chosen = base
+    pinned: list[str] = []
+    if pin_paths:
+        hit = _matching_pin_paths(user_prompt, pin_paths)
+        if not hit:
+            log.warning("settle_budget_pin_no_match", skill=skill, pin_targets=sorted(pin_paths))
+        else:
+            cand = _degrade_to_budget(skill, user_prompt, budget, frozenset(hit))
+            # N3 地板窗口：现状趟因地板检查没弃审计，两趟逐字节相同——无事可采纳、无事件可发
+            differs = cand.prompt != base.prompt
+            if (
+                differs
+                and cand.tail_dropped == 0
+                and base.tail_dropped == 0
+                and set(cand.dropped_faces) <= set(base.dropped_faces)
+            ):
+                chosen, pinned = cand, hit
+            elif differs:
+                log.warning(
+                    "settle_budget_pin_abandoned",
+                    skill=skill,
+                    pin_targets=hit,
+                    extra_faces=sorted(set(cand.dropped_faces) - set(base.dropped_faces)),
+                    # 裸差在跨面地板形态下可为负（重审 S2/S4 实测 −411／−33）——载荷钳到非负
+                    extra_tail_chars=max(0, cand.tail_dropped - base.tail_dropped),
+                )
+
     log.warning(
         "settle_budget_degraded",
         skill=skill,
         budget=budget,
-        dropped_faces=[p for p, _ in dropped_faces],
-        dropped_face_chars=sum(n for _, n in dropped_faces),
-        tail_dropped_chars=tail_dropped,
-        final_chars=len(user_prompt),
+        dropped_faces=list(chosen.dropped_faces),
+        dropped_face_chars=chosen.dropped_face_chars,
+        tail_dropped_chars=chosen.tail_dropped,
+        final_chars=len(chosen.prompt),
+        pinned_faces=pinned,
     )
+    user_prompt = chosen.prompt
     # 组装内断言（audit-T9 I2：双向——上限+「未塌缩」下界；披露块必然在场）
-    assert len(user_prompt) <= budget + reserve, (
+    assert len(user_prompt) <= budget + _BUDGET_RESERVE_CHARS, (
         f"{skill} budget enforcement failed: {len(user_prompt)} > {budget}"
     )
     # 下界容差=单个可弃面的粒度（面降级可过冲一个面；~32k per-file 帽+余量）
     assert len(user_prompt) >= budget - 33_000, (
         f"{skill} budget enforcement gutted the prompt: {len(user_prompt)} << {budget}"
     )
-    assert "【截断告知】" in user_prompt or dropped_faces, "disclosure missing"
+    assert "【截断告知】" in user_prompt or chosen.dropped_faces, "disclosure missing"
     # 硬地板（仅执法支路内）：截断把契约面切没了才 raise——健康小组装不进此函数此支
+    floor = SKILL_TOTAL_CHAR_FLOOR.get(skill, 0)
     if len(user_prompt) < floor:
         raise ValueError(
             f"{skill}: post-enforcement prompt {len(user_prompt)} chars < hard floor "

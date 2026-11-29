@@ -1,0 +1,11 @@
+{
+ "checks": [
+  {
+   "file": "staging/truth/pending_hooks.md",
+   "id": "G4.ss.pending_hooks",
+   "s": "PASS"
+  }
+ ],
+ "gate": "G4-state-settling",
+ "status": "PASS"
+}
