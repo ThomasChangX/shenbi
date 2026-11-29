@@ -133,3 +133,93 @@ def test_first_dispatch_hooks_gate_output_unchanged(tmp_path: Path, golden: str)
     entry = next(e for e in _manifest()["sources"]["first_dispatch"] if e["golden"] == golden)
     out = _gate(_first_dispatch_world(tmp_path, entry))
     assert out == json.loads((FIX / golden).read_text(encoding="utf-8"))
+
+
+_FIRST_HOOK_HEADING = re.compile(r"^### MH\d+[^\n]*$", re.M)
+_TWIN_OLD = "- 证据（第 50 章）: 构造孪生章证据（旧）"
+_TWIN_NEW = "- 证据（第 50 章）: 构造孪生章证据（新）"
+
+
+def _insert_after_first_hook_heading(text: str, line: str) -> str:
+    m = _FIRST_HOOK_HEADING.search(text)
+    assert m, "fixture regression: no ### MH heading in live pending_hooks"
+    return text[: m.end()] + "\n" + line + text[m.end() :]
+
+
+def _rewrite_pair(project: Path, old: str, new: str) -> None:
+    """Put *old* in live and *new* at the same spot in staging: an own-chapter rewrite."""
+    live_p = project / "truth" / "pending_hooks.md"
+    staged_p = project / "staging" / "truth" / "pending_hooks.md"
+    live_p.write_text(
+        _insert_after_first_hook_heading(live_p.read_text(encoding="utf-8"), old), encoding="utf-8"
+    )
+    staged_p.write_text(
+        _insert_after_first_hook_heading(staged_p.read_text(encoding="utf-8"), new),
+        encoding="utf-8",
+    )
+
+
+def test_redispatch_own_chapter_evidence_exempt(tmp_path: Path) -> None:
+    """The ch49 stall: the re-dispatch rewrote its own tagged ch49 evidence lines
+    and the gate judged them dropped base mass. On the unmodified gate this is
+    the archived content_dropped:3 finding, byte-identical to the stall feedback.
+    """
+    project = _redispatch_world(tmp_path)
+    drops = _content_drops(_gate(project))
+    assert drops == [], drops[0].splitlines()[0] if drops else "no drop"
+
+
+def test_other_chapter_tagged_line_dropped_still_fails(tmp_path: Path) -> None:
+    project = _redispatch_world(tmp_path)
+    staged_p = project / "staging" / "truth" / "pending_hooks.md"
+    staged = staged_p.read_text(encoding="utf-8")
+    m = re.search(r"^- 证据（第 47 章）:.*$", staged, re.M)
+    assert m, "fixture regression: no ch47 tagged evidence line in the 00301 staging"
+    staged_p.write_text(staged.replace(m.group(0), "", 1), encoding="utf-8")
+    assert any(m.group(0) in d for d in _content_drops(_gate(project)))
+
+
+def test_non_volatile_tagged_line_stays_base_mass(tmp_path: Path) -> None:
+    project = _redispatch_world(tmp_path)
+    line = "- 自陈补全（第 49 章）: 「构造旧句-非易变字段」"
+    live_p = project / "truth" / "pending_hooks.md"
+    live_p.write_text(
+        _insert_after_first_hook_heading(live_p.read_text(encoding="utf-8"), line), encoding="utf-8"
+    )
+    assert any("构造旧句-非易变字段" in d for d in _content_drops(_gate(project)))
+
+
+def test_no_sidecar_exempts_nothing(tmp_path: Path) -> None:
+    drops = _content_drops(_gate(_redispatch_world(tmp_path, chapter=None)))
+    assert any("content_dropped:3行" in d for d in drops)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("- 证据（第49章）: 构造无空格形（旧）", "- 证据（第49章）: 构造无空格形（新）"),
+        (
+            "- 证据（第 49 章·第二例）: 构造带后缀形（旧）",
+            "- 证据（第 49 章·第二例）: 构造带后缀形（新）",
+        ),
+    ],
+)
+def test_unspaced_and_suffixed_tags_exempt(tmp_path: Path, old: str, new: str) -> None:
+    project = _redispatch_world(tmp_path)
+    _rewrite_pair(project, old, new)
+    assert _content_drops(_gate(project)) == []
+
+
+def test_bundle_twin_tagged_line_exempt_only_with_project_dir(tmp_path: Path) -> None:
+    """The twin (chapter 50) tag is exempt once the gate is given the project dir
+    (bundle members — the same set the matrix face exempts); without it the twin
+    line stays base mass. This pins the threading the production call site does.
+    """
+    project = _redispatch_world(tmp_path)
+    (project / "outline").mkdir()
+    (project / "outline" / "volume_map.md").write_text(
+        "## 第二卷：利息与图章（第 37–86 章）\n#### KR1: 渡 3 债务征服\n", encoding="utf-8"
+    )
+    _rewrite_pair(project, _TWIN_OLD, _TWIN_NEW)
+    assert _content_drops(_gate(project)) == []
+    assert any(_TWIN_OLD in d for d in _content_drops(_gate(project, thread_project_dir=False)))
