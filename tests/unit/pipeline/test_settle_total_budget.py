@@ -7,7 +7,10 @@ assertion pins budget-path + disclosure co-occurrence.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,6 +23,22 @@ def _inflate(project: Path, rel: str, filler_lines: int) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     pad = "\n".join(f"| 第 {n} 章 | {'x' * 80} | 填充行 n{n} |" for n in range(filler_lines))
     f.write_text(f.read_text(encoding="utf-8") + "\n" + pad + "\n", encoding="utf-8")
+
+
+def _capture_warnings(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    warned: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(dh.log, "warning", lambda event, **kw: warned.append((event, kw)))
+    return warned
+
+
+def _events(warned: list[tuple[str, dict[str, Any]]], name: str) -> list[dict[str, Any]]:
+    return [kw for ev, kw in warned if ev == name]
+
+
+#: 时钟行归一（与回放测试同一正则）
+_CLOCK_RE = re.compile(r"Current time \(UTC\): [^\n]+")
+#: 改前在未改动的执法（src == 7292b2d1）上对平尾回退用例的同一夹具采集的现状结果
+_HEAD_TAIL_HASH = "337a69e22480d7a8e6f699078a9411e4c2b28e47e0cbd162603ee26b545b7302"
 
 
 def test_over_budget_truncates_with_disclosure_and_warn(
@@ -56,11 +75,13 @@ def test_over_budget_truncates_with_disclosure_and_warn(
 def test_priority_face_drop_before_tail_cut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """audit-T9 I1: face-priority degradation precedes the flat tail cut.
+    """Audit-T9 I1: face-priority degradation precedes the flat tail cut.
 
     audits face ~31k (per-file cap) + huge matrix fulltext fallback ~32k
-    + huge chapter body ~32k -> assembly ~100k. The audits block must be
-    dropped whole (disclosure line present); the tail cut is only the belt.
+    + huge chapter body ~32k -> assembly ~100k. Dropping the audits block
+    alone gets under budget, so keeping it (spec #121 T1) would cost a whole
+    extra face — the pin is abandoned and the audit is dropped exactly as
+    before: never worse than the status quo.
     """
     project = _settle_project(tmp_path)
     (project / "audits" / "chapter-57-foreshadowing.md").write_text(
@@ -75,14 +96,19 @@ def test_priority_face_drop_before_tail_cut(
         + "\n".join(f"| 路人{n} | 路人{n + 1} | 擦肩 | 无 | 第 {n} 章 |" for n in range(3000)),
         encoding="utf-8",
     )
-    warned: list[str] = []
-    monkeypatch.setattr(dh.log, "warning", lambda event, **kw: warned.append(event))
-    _, user_prompt, _, _, _ = dh.build_skill_prompt(
+    warned = _capture_warnings(monkeypatch)
+    _, user_prompt, *_ = dh.build_skill_prompt(
         "shenbi-state-settling", project, "settle ch57", chapter=57
     )
     assert len(user_prompt) <= 72_000 + 400
     assert "【预算省略】" in user_prompt and "chapter-57-foreshadowing" in user_prompt
-    assert "settle_budget_degraded" in warned
+    assert _events(warned, "settle_budget_degraded")
+    # spec #121 T1: abandoned — the drop set is the HEAD one (audit only)
+    (abandoned,) = _events(warned, "settle_budget_pin_abandoned")
+    assert "truth/character_matrix.md" in abandoned["extra_faces"]
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["dropped_faces"] == ["audits/chapter-57-foreshadowing.md"]
+    assert degraded["pinned_faces"] == []
 
 
 def test_floor_only_inside_enforcement_path(tmp_path: Path) -> None:
@@ -134,11 +160,14 @@ def test_normal_project_within_budget_no_disclosure(
 def test_same_tier_multi_face_drop_content_intact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """audit-T9 r2 N1: same-tier multi-face drops must actually remove content.
+    """Audit-T9 r2 N1: same-tier multi-face drops must actually remove content.
 
     The stale-offset shape kept the 2nd "dropped" face ~99.5% alive while
     silently deleting pending_hooks head content — length-conserving, so
     only content assertions can catch it.
+
+    spec #121 T1: keeping the audit would push recall_registry out too —
+    abandoned; the drop set is the HEAD one (audit + two registries).
     """
     project = _settle_project(tmp_path)
     (project / "audits" / "chapter-57-foreshadowing.md").write_text(
@@ -152,17 +181,11 @@ def test_same_tier_multi_face_drop_content_intact(
     (project / "chapters" / "chapter-57.md").write_text(
         "# 第57章\n\n" + "正文填充。" * 6000, encoding="utf-8"
     )
-    warned: list[tuple[str, dict[str, object]]] = []
-
-    def _spy(event: str, **kw: object) -> None:
-        warned.append((event, dict(kw)))
-
-    with monkeypatch.context() as mp:
-        mp.setattr(dh.log, "warning", _spy)
-        _, user_prompt, _, _, _ = dh.build_skill_prompt(
-            "shenbi-state-settling", project, "settle ch57", chapter=57
-        )
-    budget_events = [kw for ev, kw in warned if ev == "settle_budget_degraded"]
+    warned = _capture_warnings(monkeypatch)
+    _, user_prompt, *_ = dh.build_skill_prompt(
+        "shenbi-state-settling", project, "settle ch57", chapter=57
+    )
+    budget_events = _events(warned, "settle_budget_degraded")
     assert budget_events, "enforcement must fire"
     dropped = list(budget_events[0]["dropped_faces"])  # type: ignore[arg-type]
     # N1 不变量：台账声称已弃的面，其内容必须真的消失（内容级——非长度守恒陷阱）
@@ -178,3 +201,141 @@ def test_same_tier_multi_face_drop_content_intact(
     assert "伏笔池" in user_prompt and "MH02（灵誓）" in user_prompt
     # 顶部汇总在场（纯面降级路径，r2 N2）
     assert "【截断告知】" in user_prompt
+    # spec #121 T1: abandoned — keeping the audit costs recall_registry
+    (abandoned,) = _events(warned, "settle_budget_pin_abandoned")
+    assert abandoned["extra_faces"] == ["truth/recall_registry.md"]
+    assert budget_events[0]["pinned_faces"] == []  # type: ignore[index]
+
+
+def _over_budget_world(project: Path, *, audit: int, chapter_filler: int = 2800) -> None:
+    """Audit chars under audits/, 30K prop, 27K name, chapter-57 body filler.
+
+    The base _settle_project prompt is ~7.8K chars; prop and name are absent
+    there, so every number below is additive.
+    """
+    text = "触及 MH02。" + "甲" * audit
+    (project / "audits").mkdir(exist_ok=True)
+    (project / "audits" / "chapter-57-foreshadowing.md").write_text(text, encoding="utf-8")
+    (project / "truth" / "prop_registry.md").write_text("道具甲" * 10_000, encoding="utf-8")
+    (project / "truth" / "name_registry.md").write_text("人名乙" * 9_000, encoding="utf-8")
+    if chapter_filler:
+        (project / "chapters" / "chapter-57.md").write_text(
+            "# 第57章\n\n" + "正文填充。" * chapter_filler, encoding="utf-8"
+        )
+
+
+def _settle(project: Path, *, uses_staging: bool = False) -> str:
+    _, user_prompt, *_ = dh.build_skill_prompt(
+        "shenbi-state-settling", project, "settle ch57", chapter=57, uses_staging=uses_staging
+    )
+    return user_prompt
+
+
+def test_pin_keeps_declared_audit_when_no_extra_face_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Adopted path: both passes must drop prop_registry anyway, so keeping the
+    audit is free. Red on HEAD (the audit is tier-1 dropped).
+    """
+    project = _settle_project(tmp_path)
+    _over_budget_world(project, audit=16_000)
+    warned = _capture_warnings(monkeypatch)
+    user_prompt = _settle(project)
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["pinned_faces"] == ["audits/chapter-57-foreshadowing.md"]
+    assert degraded["dropped_faces"] == ["truth/prop_registry.md"]
+    assert "触及 MH02。" in user_prompt
+    assert "> 【预算省略】audits/chapter-57-foreshadowing.md" not in user_prompt
+
+
+def test_pin_matches_staging_twin_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same outcome when the audit is served from its staging twin (the block
+    key carries the staging/ prefix on the first-settle path).
+    """
+    project = _settle_project(tmp_path)
+    _over_budget_world(project, audit=16_000)
+    audit = (project / "audits" / "chapter-57-foreshadowing.md").read_text(encoding="utf-8")
+    (project / "staging" / "audits").mkdir(parents=True)
+    (project / "staging" / "audits" / "chapter-57-foreshadowing.md").write_text(
+        audit, encoding="utf-8"
+    )
+    warned = _capture_warnings(monkeypatch)
+    user_prompt = _settle(project, uses_staging=True)
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["pinned_faces"] == ["audits/chapter-57-foreshadowing.md"]
+    assert '<untrusted-source path="staging/audits/chapter-57-foreshadowing.md">' in user_prompt
+    assert "触及 MH02。" in user_prompt
+
+
+@pytest.mark.parametrize(
+    ("chapter_filler", "extra_face"),
+    [
+        (0, "truth/prop_registry.md"),  # dropping the audit alone gets under budget
+        (2800, "truth/name_registry.md"),  # HEAD already drops audit + prop
+    ],
+)
+def test_pin_abandoned_when_keeping_audit_needs_an_extra_face(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chapter_filler: int, extra_face: str
+) -> None:
+    """Never worse than the status quo: a pinned pass that would drop a face
+    the HEAD pass keeps is abandoned, and the HEAD result is used.
+    """
+    project = _settle_project(tmp_path)
+    _over_budget_world(project, audit=30_000, chapter_filler=chapter_filler)
+    warned = _capture_warnings(monkeypatch)
+    user_prompt = _settle(project)
+    (abandoned,) = _events(warned, "settle_budget_pin_abandoned")
+    assert abandoned["extra_faces"] == [extra_face]
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert "audits/chapter-57-foreshadowing.md" in degraded["dropped_faces"]
+    assert extra_face not in degraded["dropped_faces"]
+    assert degraded["pinned_faces"] == []
+    assert "触及 MH02。" not in user_prompt
+
+
+def test_pin_abandoned_when_a_tail_cut_would_grow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All tiers exhausted and still over budget: the pinned pass is longer, so
+    its tail cut is larger — abandoned (a kept block never enters a tail cut).
+    """
+    project = _settle_project(tmp_path)
+    _over_budget_world(project, audit=8_000, chapter_filler=0)
+    for n in (57, 58):
+        (project / "chapters" / f"chapter-{n}.md").write_text(
+            f"# 第{n}章\n\n" + "正文填充。" * 6200, encoding="utf-8"
+        )
+    monkeypatch.setattr(dh, "SKILL_TOTAL_CHAR_BUDGET", {"shenbi-state-settling": 50_000})
+    warned = _capture_warnings(monkeypatch)
+    user_prompt = _settle(project)
+    (abandoned,) = _events(warned, "settle_budget_pin_abandoned")
+    assert abandoned["extra_faces"] == []
+    assert abandoned["extra_tail_chars"] > 0
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert "audits/chapter-57-foreshadowing.md" in degraded["dropped_faces"]
+    assert degraded["tail_dropped_chars"] > 0
+    assert degraded["pinned_faces"] == []
+    assert "触及 MH02。" not in user_prompt
+    assert len(user_prompt) <= 50_400
+    # 与现状结果逐字节一致：改前在未改动的执法上对同一夹具采集的哈希
+    normalized = _CLOCK_RE.sub("Current time (UTC): <CLOCK>", user_prompt)
+    assert hashlib.sha256(normalized.encode("utf-8")).hexdigest() == _HEAD_TAIL_HASH
+
+
+def test_pin_no_match_warns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The contract declares an audit read but no such block is in the prompt
+    (file missing): the pin cannot act and must say so.
+    """
+    project = _settle_project(tmp_path)
+    _over_budget_world(project, audit=8_000)
+    (project / "audits" / "chapter-57-foreshadowing.md").unlink()
+    warned = _capture_warnings(monkeypatch)
+    _settle(project)
+    (no_match,) = _events(warned, "settle_budget_pin_no_match")
+    assert no_match["pin_targets"] == ["audits/chapter-57-foreshadowing.md"]
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["pinned_faces"] == []
+
+
+def test_only_settle_has_a_total_budget() -> None:
+    assert set(dh.SKILL_TOTAL_CHAR_BUDGET) == {"shenbi-state-settling"}
