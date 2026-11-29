@@ -779,7 +779,7 @@ def _commit_staging_for_checkpoint(project_dir: Path, cp: CheckpointData) -> Non
         staging_truth = project_dir / STAGING_DIR / "truth"
         if staging_truth.is_dir():
             targets = [f"truth/{p.name}" for p in sorted(staging_truth.glob("*.md"))]
-            if cp.type == CheckpointType.PER_CHAPTER and not targets:
+            if not targets and cp.type == CheckpointType.PER_CHAPTER:
                 # #39 observability: a per-chapter approve normally commits
                 # staged truth; finding none after a settle ran is the smoke
                 # of a silent-loss wipe.
@@ -788,6 +788,11 @@ def _commit_staging_for_checkpoint(project_dir: Path, cp: CheckpointData) -> Non
             targets = []
             if cp.type == CheckpointType.PER_CHAPTER:
                 log.warning("per_chapter_no_staged_truth", chapter=cp.chapter)
+        if not targets and cp.type == CheckpointType.STATE_SETTLE:
+            # spec #121 T2: the same smoke on the settle approve — the loss
+            # this batch fixes (unmarked redo products wiped by an exit
+            # cleanup) used to commit an empty set with no signal.
+            log.warning("state_settle_no_staged_truth", chapter=cp.chapter)
         # spec #80 T8 settle 双写：facts_ops 在写循环之前应用——拒收 ⇒
         # FactsOpRejectedError 上抛，approve 失败（零写入、staging 保留，
         # 人工 reject 后重派修正 sidecar ops）。单次调用跨 sidecar 两阶段
@@ -811,6 +816,26 @@ def _commit_staging_for_checkpoint(project_dir: Path, cp: CheckpointData) -> Non
             # raised — but stay observable (C30 audit-T1 M3): a checkpointed
             # survivor wiped elsewhere surfaces here as a silent loss.
             log.warning("staging_commit_target_missing", target=target, checkpoint=cp.type.value)
+
+    # spec #121 T2: marked products owned by no pending checkpoint (a
+    # multi-entry re-dispatch batch lets the later checkpoint overwrite the
+    # earlier one — spec #125) used to vanish silently with this clear. The
+    # file-exists clause matters: commit_staging raises on a missing target
+    # before its own unmark runs, so a stale mark alone is not an orphan.
+    from shenbi.pipeline.checkpoint import STAGING_DIR, staging_checkpointed_targets
+
+    orphans = sorted(
+        t
+        for t in staging_checkpointed_targets(project_dir).difference(targets)
+        if (project_dir / STAGING_DIR / t).is_file()
+    )
+    if orphans:
+        log.error(
+            "staging_marked_orphans_cleared",
+            checkpoint=cp.type.value,
+            chapter=cp.chapter,
+            orphans=orphans,
+        )
 
     # Clear staging dir regardless (remove any remaining staged files).
     from shenbi.pipeline.checkpoint import clear_staging
