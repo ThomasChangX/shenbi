@@ -95,3 +95,17 @@ def test_no_orphan_no_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     seen = _spy(monkeypatch)
     assert _approve(tmp_path) == 0
     assert _events(seen, "staging_marked_orphans_cleared") == []
+
+
+def test_stale_mark_without_file_is_not_an_orphan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mark whose product was wiped before the approve is a missing-target event,
+    not an "orphan cleared" ERROR (the file-exists clause is load bearing).
+    """
+    _pending(tmp_path, CheckpointType.STATE_SETTLE)
+    _staged(tmp_path, "truth/current_state.md", "# state\n")
+    mark_staging_checkpointed(tmp_path, ["truth/current_state.md", "truth/prop_registry.md"])
+    seen = _spy(monkeypatch)
+    assert _approve(tmp_path) == 0
+    assert _events(seen, "staging_marked_orphans_cleared") == []

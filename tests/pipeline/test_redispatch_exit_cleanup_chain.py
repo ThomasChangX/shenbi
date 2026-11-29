@@ -22,6 +22,9 @@ from shenbi.pipeline.state import CheckpointData, CheckpointType, PipelinePhase,
 
 DRIVER = Path(__file__).resolve().parents[1] / "support" / "redispatch_exit_driver.py"
 MARKER = "spec121-redo-marker"
+# The checkpoint_type values are the queue entry's serialized form (cp.type.value as
+# cli.py writes it to disk) -- pinned as literals on purpose: a rename of the enum
+# value must surface here, in the round trip, not hide behind a derived constant.
 ENTRIES: dict[str, tuple[dict[str, Any], CheckpointType, str, str]] = {
     "settle": (
         {
