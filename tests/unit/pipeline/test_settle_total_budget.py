@@ -339,3 +339,35 @@ def test_pin_no_match_warns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_only_settle_has_a_total_budget() -> None:
     assert set(dh.SKILL_TOTAL_CHAR_BUDGET) == {"shenbi-state-settling"}
+
+
+def test_glob_declared_audit_still_warns_when_no_block_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A glob-form audits/ read expands in the read loop but reaches the pin
+    set as a literal pattern — it can never equal a block path, so the pin
+    must stay loud (zero-match WARN), not skip silently (audit-T4 I1; spec
+    :112 的 glob/聚合括注).
+    """
+    from shenbi.contracts.loader import load_contract
+
+    real_loader = load_contract
+    real = real_loader("shenbi-state-settling")
+    globbed = {**real, "reads": ["audits/chapter-*-foreshadowing.md"]}
+    monkeypatch.setattr(
+        "shenbi.contracts.loader.load_contract",
+        lambda skill: globbed if skill == "shenbi-state-settling" else real_loader(skill),
+    )
+    project = _settle_project(tmp_path)
+    (project / "audits").mkdir(exist_ok=True)
+    for n in (55, 56, 57):  # glob 展开 3 块 ×25K ≈ 75K——仅靠 glob 读即超预算
+        (project / "audits" / f"chapter-{n}-foreshadowing.md").write_text(
+            "触及 MH02。" + "甲" * 25_000, encoding="utf-8"
+        )
+    warned = _capture_warnings(monkeypatch)
+    user_prompt = _settle(project)
+    (no_match,) = _events(warned, "settle_budget_pin_no_match")
+    assert no_match["pin_targets"] == ["audits/chapter-*-foreshadowing.md"]
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["pinned_faces"] == []
+    assert len(user_prompt) <= 72_400

@@ -1434,7 +1434,9 @@ def _declared_pin_targets(
         if not read_path.startswith("audits/"):
             continue
         resolved = resolve_or_skip_ctx(read_path, chapter, path_context)
-        if resolved is not None and "*" not in resolved:
+        if resolved is not None:
+            # glob 声明原样进集：pattern 永不等于具体块路径 → zero-match WARN 兜底
+            # （audit-T4 I1：过滤会让 glob-only 声明静默跳过——spec :112 括注的 loud 承诺）
             targets.add(resolved.removeprefix("staging/"))
     return frozenset(targets)
 
