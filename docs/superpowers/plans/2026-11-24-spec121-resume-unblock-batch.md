@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+ / pathlib / pytest / structlog / ruff ＋ basedpyright（strict）/ just（验证一律 `uv run`，与 CI 同构）。
 
-## Global Constraints（spec r2.7 逐字块——每 task 审查派发时注入）
+## Global Constraints（spec r2.7 约束摘要——每 task 审查派发时整块逐字注入）
 
 - 三个任务文件面互不依赖；执行顺序 T3 → T1 → T2（T3 是解堵项，先落）。
 - 测试纪律（T1–T3 通用）：测试不直接 import `shenbi.pipeline` 私有名，也不借模块属性访问（如 `cli_mod._x`）规避 `lint_private_imports`。
@@ -1295,7 +1295,7 @@ def _enforce_skill_total_budget(
 Run: `uv run pytest tests/unit/pipeline/test_settle_total_budget.py tests/unit/pipeline/test_settle_budget_pin_replay.py -q --no-cov`
 Expected: `15 passed`（12＋3）
 
-若 `test_pin_abandoned_when_a_tail_cut_would_grow` 报 `settle_budget_pin_abandoned` 缺失，或哈希断言失败：停下核对，不要调夹具——两章填充 `6200` 已由改前哈希钉死（干跑已在该取值下实测带保留趟进平尾、现状趟不进）。先确认 `dispatch_helper.py` 的组装面前序 task 没有改动；确需重采哈希时，只能在未改动的执法实现上采，并把新值、采集命令与输出记入 progress.md。
+若 `test_pin_abandoned_when_a_tail_cut_would_grow` 报 `settle_budget_pin_abandoned` 缺失，或哈希断言失败：停下核对，不要调夹具——两章填充 `6200` 已由改前哈希钉死（干跑已在该取值下实测带保留趟进平尾、现状趟不进）。先确认 `dispatch_helper.py` 的组装面前序 task 没有改动；确需重采哈希时，只能在未改动的执法实现上采，并把新值、采集命令与输出记入 progress.md。（**执行后回写**：已提交的用例是 50K 预算、两趟都进平尾；终审后填充改为 `5800` 并按本条规程重钉哈希——见文末「执行后回写」。）
 
 - [ ] **Step 7: 既有多文件帽／平尾行为不变**
 
@@ -2396,3 +2396,17 @@ git commit -m "test(pipeline): spec #121 T2 重派→退出清理→批准整链
 - **夹具算术**：T1 六个结构型用例的体量区间已在 HEAD 上用公开缝实测校准（`/tmp/sdd121-verify/t1_calib.py`）；平尾回退用例的现状结果哈希在未改动的执法上采集（三次试验一致、不含 tmp 路径）；T3 两个首派金样世界已在 HEAD 上预探为 `PASS`、钩子面零项。
 - **整份 plan 干跑**（`/tmp/sdd121-dryrun/run_dryrun.zsh`，仓库零改动）：从 plan 抽出 33 个代码块重建测试与补丁源树——T3 在 HEAD `4 failed, 7 passed` → 补丁后 `11 passed`；T1 `9 failed, 6 passed` → `15 passed`；T2 `4 failed, 4 passed` → `8 passed`；AST lint 在 HEAD 7 行 → 补丁后 0 行、把 `cli.py` 第一处 helper 调用改回裸 `set_checkpoint` 即被 lint 抓到。spec r2.5 同步后、以及阶段 5 首审修复（报告脚本任务段锚、`_BUDGET_RESERVE_CHARS` 单源）后各复跑一次，全部计数不变。
 - **整仓门禁彩排**（`/tmp/sdd121-dryrun/lint_copy.zsh`：仓库副本叠加补丁源＋新文件＋夹具＋justfile 行）：`just lint` 的 34 条工具全部 `exit=0`（含章号单源 lint、私有导入基线 `169 current <= 170 baseline`、新 AST lint 对补丁树 0 行）；整仓 `ruff check`／`ruff format --check` 全过（含本 plan 的 Python 代码块——`ruff format` 会检查 Markdown 代码块，故代码块去缩进后须是规范形）；`tests/unit/tools` `365 passed`（新 lint 的 24 条含 clean-tree／wired／helper-lives）；basedpyright strict 全项目 `0 errors`、mypy strict `221 source files` 无问题；既有 `tests/pipeline`／`tests/unit/pipeline`／`tests/unit/tools`／`tests/unit/gates` 套件在补丁前后同为 `4063 passed, 7 skipped, 2 xfailed`。未彩排的面（测试两腿＋覆盖率、docs 站点构建、生成器漂移门）留给阶段 7 的 `just check`。
+
+## 执行后回写（修复轮与终审补记 · 2026-11-29）
+
+本节在执行结束后补记；正文各 task 的代码块与 Expected 保持提交时原貌（历史记录），与下文冲突时以本节为准。
+
+- **Task 1（提交 `2add16a3`）**：pre-commit 的 `end-of-file-fixer` 会给 4 个 blob＋2 个 JSON 补尾换行，破坏内容哈希命名与逐字节往返 → `.pre-commit-config.yaml` 的 `trailing-whitespace`／`end-of-file-fixer` 两 hook 的 `exclude` 由 `spec(95/00189-reads|99|100)` 扩为 `spec(95/00189-reads|99|100|121)`（spec #95 T3／#99 T2 同形先例）；Step 5 的 pathspec 因此多一个文件。
+- **Task 4 修复轮 1（提交 `9cfc0353`，audit-T4 I-1）**：Task 4 Step 5 代码块里的 `"*" not in resolved` 过滤已删——实现为 `if resolved is not None:`，glob 声明原样进 pin 集、由 zero-match WARN 兜底（spec T1 的 glob／聚合括注）。连带计数：Step 2 的「6 函数／7 参数化条目」→ 7 函数／8 条目（新增 `test_glob_declared_audit_still_warns_when_no_block_matches`）；Step 3 的 `8 failed, 4 passed` → `9 failed, 4 passed`；Step 6 的 `15 passed（12＋3）` → `16 passed`；「阶段 7 的回撤验证」T1 腿的 `9 failed, 6 passed`／`15 passed` → `10 failed, 6 passed`／`16 passed`。
+- **Task 4 Step 6 括注更正**：已提交的平尾回退用例把预算改到 50K，**两趟都进平尾**（「现状趟不进」是 72K 干跑下的读数）。终审后两章填充由 `6200` 改为 `5800`：`6200` 使 raw 总量 130,160 > 128K，旧 `_budgeted_truncate` 先把审计由 8,008 截到 5,839——那条路径归 spec #111 T3，不钉进哈希。新哈希 `40a0a581222fc074879231fde1501afb863bc6f30296c93e6bb1570ac705bfaf` 在未改动的执法（`dispatch_helper.py == 7292b2d1`）上采——同一采集程序在 `6200` 上复现原钉值 `337a69e2…`，三次一致、不含临时路径；采集命令与输出记 progress.md 阶段 8。
+- **spec §3「在飞项目」所指的处置**：本 plan **没有**清理步骤——有意不改运行工件。续跑时 ch49 重试经 `uses_staging=True` 读暂存孪生，seq 00301 的 G4 败产物（vol1 现存 11 个未标记 staging 残留）即合并基底，STATE_SETTLE 批准时随暂存真相一并提交；属既有语义，验收 4 实弹时观察。
+- **阶段 8 终审补记**（13 条 Minor，无 Critical／Important；下列为顺手修的部分）：
+  - T1 子句级钉死测试三条：带保留趟独需平尾→回退（`cand.tail_dropped == 0` 子句）；`extra_tail_chars` 钳非负（跨面地板形态，裸差为负）；N3 地板窗两趟逐字节相同→不发 `settle_budget_pin_abandoned`（`differs` 守卫）。`base.tail_dropped == 0` 子句按两趟的构造单独不可达（推理，未另立测试）：带保留趟无平尾时，现状趟要么更短而无平尾、要么被地板挡住而弃面集不同（已被 `D1 ⊆ D0` 拦下）；它是 spec 点名的显式条款，保留。
+  - T2：孤儿判定的「文件存在」子句钉死测试（陈旧标记＋文件已失→不报孤儿 ERROR）。
+  - AST 守卫：`set_checkpoint` 的值引用（别名赋值／`functools.partial`／当回调传入／属性取值）判红；`scan()` 对不存在的 root 抛 `FileNotFoundError`（空扫描＝假绿）；工具单检 basedpyright 5 errors → 0。
+  - 预算注释口径更正：归档数据亲验，0.80 与 0.83 同为 `prompt_tokens`÷user prompt 字符，分属预算落地前后（spec T1「推导注释更正」条终审补正）。
