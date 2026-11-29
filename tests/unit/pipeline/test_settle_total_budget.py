@@ -1,6 +1,6 @@
 """Spec #95 T3③: settle-exclusive total char budget at the assembly exit.
 
-72k chars (≈60k tokens @0.80) with disclosed truncation + WARN above budget;
+72k chars (≈60k tokens @0.83 measured) with disclosed truncation + WARN above budget;
 hard floor 40k raises (cannot carry the incremental contract); the in-function
 assertion pins budget-path + disclosure co-occurrence.
 """
@@ -38,7 +38,9 @@ def _events(warned: list[tuple[str, dict[str, Any]]], name: str) -> list[dict[st
 #: 时钟行归一（与回放测试同一正则）
 _CLOCK_RE = re.compile(r"Current time \(UTC\): [^\n]+")
 #: 改前在未改动的执法（src == 7292b2d1）上对平尾回退用例的同一夹具采集的现状结果
-_HEAD_TAIL_HASH = "337a69e22480d7a8e6f699078a9411e4c2b28e47e0cbd162603ee26b545b7302"
+#: （两章填充 5800——6200 会让 raw 总量 130,160 > 128K，旧 `_budgeted_truncate` 先截审计；
+#: 那条路径归 spec #111 T3，不钉进本哈希）
+_HEAD_TAIL_HASH = "40a0a581222fc074879231fde1501afb863bc6f30296c93e6bb1570ac705bfaf"
 
 
 def test_over_budget_truncates_with_disclosure_and_warn(
@@ -301,9 +303,12 @@ def test_pin_abandoned_when_a_tail_cut_would_grow(
     """
     project = _settle_project(tmp_path)
     _over_budget_world(project, audit=8_000, chapter_filler=0)
+    # 5800 per chapter keeps the raw total under the legacy 128K cap, so the pinned
+    # hash below covers the layered enforcement alone (6200 reaches 130,160 and lets
+    # _budgeted_truncate trim the audit first — a path owned by spec #111 T3).
     for n in (57, 58):
         (project / "chapters" / f"chapter-{n}.md").write_text(
-            f"# 第{n}章\n\n" + "正文填充。" * 6200, encoding="utf-8"
+            f"# 第{n}章\n\n" + "正文填充。" * 5800, encoding="utf-8"
         )
     monkeypatch.setattr(dh, "SKILL_TOTAL_CHAR_BUDGET", {"shenbi-state-settling": 50_000})
     warned = _capture_warnings(monkeypatch)
@@ -320,6 +325,100 @@ def test_pin_abandoned_when_a_tail_cut_would_grow(
     # 与现状结果逐字节一致：改前在未改动的执法上对同一夹具采集的哈希
     normalized = _CLOCK_RE.sub("Current time (UTC): <CLOCK>", user_prompt)
     assert hashlib.sha256(normalized.encode("utf-8")).hexdigest() == _HEAD_TAIL_HASH
+
+
+_DROPPABLE_TRUTH_FACES = (
+    "volume_summaries.md",
+    "particle_ledger.md",
+    "emotional_arcs.md",
+    "subplot_board.md",
+    "chapter_summaries.md",
+    "character_matrix.md",
+)
+
+
+def _leave_audit_the_only_droppable_face(project: Path) -> None:
+    """Remove every tier-3..6 truth face: the audit is then the one droppable block."""
+    for name in _DROPPABLE_TRUTH_FACES:
+        (project / "truth" / name).unlink()
+
+
+def test_pin_abandoned_when_only_the_pinned_pass_needs_a_tail_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default budget: the base pass drops the audit alone and lands under budget
+    with no tail cut; the pinned pass has nothing else to drop and is still over
+    budget, so it needs a tail cut — abandoned by the "both passes need no tail"
+    clause (a kept block never enters a tail cut).
+    """
+    project = _settle_project(tmp_path)
+    _leave_audit_the_only_droppable_face(project)
+    (project / "audits" / "chapter-57-foreshadowing.md").write_text(
+        "触及 MH02。" + "甲" * 8_000, encoding="utf-8"
+    )
+    for n, filler in ((57, 6400), (58, 11800)):
+        (project / "chapters" / f"chapter-{n}.md").write_text(
+            f"# 第{n}章\n\n" + "正文填充。" * filler, encoding="utf-8"
+        )
+    warned = _capture_warnings(monkeypatch)
+    user_prompt = _settle(project)
+    (abandoned,) = _events(warned, "settle_budget_pin_abandoned")
+    assert abandoned["extra_faces"] == []
+    assert abandoned["extra_tail_chars"] > 0
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["dropped_faces"] == ["audits/chapter-57-foreshadowing.md"]
+    assert degraded["tail_dropped_chars"] == 0  # base pass: face drop only, no tail
+    assert degraded["pinned_faces"] == []
+    assert "触及 MH02。" not in user_prompt
+
+
+def test_abandoned_extra_tail_chars_clamped_at_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cross-face floor shape: keeping the audit lets the pinned pass drop the big
+    prop registry and land under budget with no tail cut, while the base pass
+    (audit dropped first) is stopped by the hard floor and needs one — the raw
+    T1 - T0 is negative, the payload is clamped at 0 (spec r2.5).
+    """
+    monkeypatch.setattr(dh, "SKILL_TOTAL_CHAR_BUDGET", {"shenbi-state-settling": 50_000})
+    project = _settle_project(tmp_path)
+    _over_budget_world(project, audit=16_000, chapter_filler=0)
+    (project / "truth" / "name_registry.md").unlink()
+    (project / "chapters" / "chapter-58.md").write_text(
+        "# 第58章\n\n" + "正文填充。" * 3300, encoding="utf-8"
+    )
+    warned = _capture_warnings(monkeypatch)
+    _settle(project)
+    (abandoned,) = _events(warned, "settle_budget_pin_abandoned")
+    assert abandoned["extra_tail_chars"] == 0
+    assert abandoned["extra_faces"] == ["truth/prop_registry.md"]
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["tail_dropped_chars"] > 0
+
+
+def test_no_abandonment_event_in_the_floor_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """N3 floor window: the base pass cannot drop the audit without breaking the
+    hard floor, so both passes come out byte-identical — nothing to adopt and
+    nothing to abandon (degraded once, no abandoned event, no pinned faces).
+    """
+    monkeypatch.setattr(dh, "SKILL_TOTAL_CHAR_BUDGET", {"shenbi-state-settling": 50_000})
+    project = _settle_project(tmp_path)
+    _leave_audit_the_only_droppable_face(project)
+    (project / "audits" / "chapter-57-foreshadowing.md").write_text(
+        "触及 MH02。" + "甲" * 16_000, encoding="utf-8"
+    )
+    (project / "chapters" / "chapter-57.md").write_text(
+        "# 第57章\n\n" + "正文填充。" * 6200, encoding="utf-8"
+    )
+    warned = _capture_warnings(monkeypatch)
+    _settle(project)
+    assert _events(warned, "settle_budget_pin_abandoned") == []
+    (degraded,) = _events(warned, "settle_budget_degraded")
+    assert degraded["dropped_faces"] == []
+    assert degraded["pinned_faces"] == []
+    assert degraded["tail_dropped_chars"] > 0
 
 
 def test_pin_no_match_warns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
