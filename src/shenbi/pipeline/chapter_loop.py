@@ -1982,6 +1982,33 @@ def _mark_staged_for_checkpoint(project_dir: Path, step: ChapterStep, chapter: i
         mark_staging_checkpointed(project_dir, staged)
 
 
+def _raise_staging_checkpoint(
+    state: PipelineState,
+    step: ChapterStep,
+    chapter: int,
+    project_dir: Path | str,
+    *,
+    checkpoint_type: CheckpointType | None = None,
+    artifact: str | None = None,
+    context: str | None = None,
+) -> None:
+    """Raise a checkpoint over a staging-bearing step AND mark its staged products.
+
+    spec #121 T2: the only sanctioned way to raise STATE_SETTLE / CHAPTER_MEMO
+    (or any ``step.checkpoint`` of a staging step). Pairing the raise with
+    ``_mark_staged_for_checkpoint`` here makes the C30 R1 marking obligation
+    structural — the two re-dispatch sites in cli.py used to raise without
+    marking, so an exit cleanup wiped the redo products before the approve
+    could commit them. ``tools/lint_staging_checkpoint_sites.py`` rejects
+    bare ``set_checkpoint`` calls for these types.
+    """
+    cp_type = checkpoint_type if checkpoint_type is not None else step.checkpoint
+    if cp_type is None:
+        return
+    set_checkpoint(state, cp_type, chapter=chapter, artifact=artifact, context=context)
+    _mark_staged_for_checkpoint(Path(project_dir), step, chapter)
+
+
 def _handle_failure(
     state: PipelineState,
     step: ChapterStep,
@@ -2691,19 +2718,18 @@ def _advance(
                 # spec #83 §11 清除点 2（摄取点二：串行 settle 自动提交路径成功后）
                 _get_chapter_state(state, chapter).declarations_stale = False
             if _rejection is not None:
-                artifact = (
-                    resolve_chapter_path(step.output_path, chapter)
-                    if step.output_path
-                    else f"chapter-{chapter}/{step.name}"
-                )
-                set_checkpoint(
+                _raise_staging_checkpoint(
                     state,
-                    step.checkpoint,
-                    chapter=chapter,
-                    artifact=artifact,
+                    step,
+                    chapter,
+                    project_dir,
+                    artifact=(
+                        resolve_chapter_path(step.output_path, chapter)
+                        if step.output_path
+                        else f"chapter-{chapter}/{step.name}"
+                    ),
                     context=f"settle 双写 facts_ops 拒收：{_rejection}",
                 )
-                _mark_staged_for_checkpoint(project_dir, step, chapter)
                 return True
             from shenbi.pipeline.checkpoint import STAGING_DIR, clear_staging
 
@@ -2727,19 +2753,18 @@ def _advance(
             clear_staging(project_dir)  # Fix: clean staging after auto-commit
             # Fall through to chapter-completion check (no checkpoint raised)
         else:
-            artifact = (
-                resolve_chapter_path(step.output_path, chapter)
-                if step.output_path
-                else f"chapter-{chapter}/{step.name}"
-            )
-            set_checkpoint(
+            _raise_staging_checkpoint(
                 state,
-                step.checkpoint,
-                chapter=chapter,
-                artifact=artifact,
+                step,
+                chapter,
+                project_dir,
+                artifact=(
+                    resolve_chapter_path(step.output_path, chapter)
+                    if step.output_path
+                    else f"chapter-{chapter}/{step.name}"
+                ),
                 context=f"Review {step.name} for chapter {chapter}",
             )
-            _mark_staged_for_checkpoint(project_dir, step, chapter)
             return True
 
     if state.chapter_loop.step_index >= len(CHAPTER_STEPS):
@@ -4634,24 +4659,20 @@ def _run_post_draft_pair_step(
         if settling_step.output_path
         else f"chapter-{chapter}/{settling_step.name}"
     )
-    if isinstance(_settle_outcome, str):
-        # facts_ops rejection: same checkpoint, pointed context (audit-T8 M11)
-        set_checkpoint(
-            state,
-            CheckpointType.STATE_SETTLE,
-            chapter=chapter,
-            artifact=settling_artifact,
-            context=f"settle 双写 facts_ops 拒收：{_settle_outcome}",
-        )
-    else:
-        set_checkpoint(
-            state,
-            CheckpointType.STATE_SETTLE,
-            chapter=chapter,
-            artifact=settling_artifact,
-            context=f"Review {settling_step.name} for chapter {chapter}",
-        )
-    _mark_staged_for_checkpoint(project_dir, settling_step, chapter)
+    _ctx = (
+        f"settle 双写 facts_ops 拒收：{_settle_outcome}"
+        if isinstance(_settle_outcome, str)
+        else f"Review {settling_step.name} for chapter {chapter}"
+    )
+    _raise_staging_checkpoint(
+        state,
+        settling_step,
+        chapter,
+        project_dir,
+        checkpoint_type=CheckpointType.STATE_SETTLE,
+        artifact=settling_artifact,
+        context=_ctx,
+    )
     return True
 
 

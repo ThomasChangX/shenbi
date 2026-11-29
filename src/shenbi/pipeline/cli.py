@@ -31,7 +31,7 @@ from shenbi.cli_utils import echo, emit_json
 from shenbi.status import gate_passed
 from shenbi.logging import configure_logging, get_logger
 from shenbi.pipeline.filelock_utils import ReadLock, WriteLock
-from shenbi.pipeline.chapter_loop import chapter_sort_key
+from shenbi.pipeline.chapter_loop import ChapterStep, chapter_sort_key
 from shenbi.pipeline.dispatch_helper import run_gate_g4
 from shenbi.pipeline.machine import (
     clear_checkpoint,
@@ -196,6 +196,13 @@ RE_DISPATCH_RETRY_CAP = 3
 _DRAFT_CONSUMING_RE_DISPATCH_SKILLS = frozenset(
     {"shenbi-state-settling", "shenbi-foreshadowing-lifecycle", "shenbi-chapter-revision"}
 )
+
+
+def _redispatch_step(skill: str) -> ChapterStep:
+    """The CHAPTER_STEPS entry a re-dispatch re-runs (for the staging-checkpoint helper)."""
+    from shenbi.pipeline.chapter_loop import CHAPTER_STEPS
+
+    return next(s for s in CHAPTER_STEPS if s.skill == skill)
 
 
 def _re_dispatch_g4_must_fix(
@@ -385,10 +392,16 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                 # The re-settled increments ride staging — re-raise the
                 # settle checkpoint so the human reviews them (approve
                 # commits; the orchestrate loop returns on the checkpoint).
-                set_checkpoint(
+                # spec #121 T2: raise through the helper so the staged
+                # products are marked and survive the exit cleanup.
+                from shenbi.pipeline.chapter_loop import _raise_staging_checkpoint  # pyright: ignore[reportPrivateUsage]
+
+                _raise_staging_checkpoint(
                     state,
-                    CheckpointType.STATE_SETTLE,
-                    chapter=ch,
+                    _redispatch_step(skill),
+                    ch,
+                    project_dir,
+                    checkpoint_type=CheckpointType.STATE_SETTLE,
                     context=(
                         f"Re-settlement after chapter {ch} revision — review "
                         "the staged truth increments before the chapter closes"
@@ -398,10 +411,13 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                 # #53 mismatch-deferred memo redo: the re-planned memo rides
                 # staging — without re-raising CHAPTER_MEMO it would be
                 # orphaned with no commit gate.
-                set_checkpoint(
+                from shenbi.pipeline.chapter_loop import _raise_staging_checkpoint  # pyright: ignore[reportPrivateUsage]
+
+                _raise_staging_checkpoint(
                     state,
-                    CheckpointType.CHAPTER_MEMO,
-                    chapter=ch,
+                    _redispatch_step(skill),
+                    ch,
+                    project_dir,
                     context=(
                         f"Re-planned chapter {ch} after a review redo — review "
                         "the staged chapter plan before the chapter resumes"
