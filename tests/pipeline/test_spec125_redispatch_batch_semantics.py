@@ -252,7 +252,7 @@ def test_deferred_only_batch_never_raises_escalation(
         tmp_path,
         [
             _entry("state-settling", 1, "state-settle"),
-            _entry("chapter-planning", 2),
+            _entry("chapter-planning", 2, "chapter-memo"),
             _entry("pacing-design", None, "chapter-memo"),
         ],
     )
@@ -272,7 +272,7 @@ def test_three_entries_advance_one_checkpoint_per_round(
         tmp_path,
         [
             _entry("state-settling", 1, "state-settle"),
-            _entry("chapter-planning", 2),
+            _entry("chapter-planning", 2, "chapter-memo"),
             _entry("pacing-design", None, "chapter-memo"),
         ],
     )
@@ -297,7 +297,11 @@ def test_deferred_reason_cleared_when_entry_executes(
 ) -> None:
     """A deferred raiser that fails on its own round must not keep a stale deferred_reason."""
     project = _project(
-        tmp_path, [_entry("state-settling", 1, "state-settle"), _entry("chapter-planning", 2)]
+        tmp_path,
+        [
+            _entry("state-settling", 1, "state-settle"),
+            _entry("chapter-planning", 2, "chapter-memo"),
+        ],
     )
     _World(monkeypatch, fail={("shenbi-chapter-planning", 2): ["FAIL"]})
     assert _next(project) == 0 and _pending(project) == "state-settle"
@@ -398,7 +402,11 @@ def test_every_failure_kind_stops_the_batch(
         expect_queue = ["chapter-revision@1", "state-settling@2[prior_failure]"]
     elif kind == "g4-must-fix":
         project = _project(
-            tmp_path, [_entry("state-settling", 1, "state-settle"), _entry("chapter-planning", 2)]
+            tmp_path,
+            [
+                _entry("state-settling", 1, "state-settle"),
+                _entry("chapter-planning", 2, "chapter-memo"),
+            ],
         )
         world = _World(monkeypatch)
         world.g4 = [{"status": "FAIL", "must_fix": ["G4.ss.missing_evidence: x"]}]
@@ -495,7 +503,8 @@ def test_per_chapter_decision_puts_revision_before_queued_settle(
         "shenbi-chapter-revision@1",
         "shenbi-state-settling@1",
     ]  # HEAD: settle first
-    assert len(_events(seen, "re_dispatch_causal_reordered")) == 1
+    reordered = _events(seen, "re_dispatch_causal_reordered")
+    assert len(reordered) == 1 and reordered[0]["groups"] == ["per-chapter@ch1"]
     assert _review(project, "approve") == 0
     assert (
         _read(project, "truth/current_state.md") == "SETTLE ch1 base=T2 ch1"
@@ -540,7 +549,8 @@ def test_in_flight_inverted_queue_is_normalised_at_drain(
         "shenbi-chapter-revision@1",
         "shenbi-state-settling@1",
     ]  # HEAD: settle first
-    assert len(_events(seen, "re_dispatch_causal_reordered")) == 1
+    reordered = _events(seen, "re_dispatch_causal_reordered")
+    assert len(reordered) == 1 and reordered[0]["groups"] == ["per-chapter@ch1"]
     assert _review(project, "approve") == 0
     assert _read(project, "truth/current_state.md") == "SETTLE ch1 base=T2 ch1"
 
@@ -645,7 +655,10 @@ def test_reject_ping_pong_never_duplicates_entries(
 ) -> None:
     project = _project(
         tmp_path,
-        [_entry("state-settling", 1, "state-settle"), _entry("chapter-planning", 2)],
+        [
+            _entry("state-settling", 1, "state-settle"),
+            _entry("chapter-planning", 2, "chapter-memo"),
+        ],
         current_chapter=5,
     )
     world = _World(monkeypatch)
@@ -689,7 +702,11 @@ def test_stale_rejected_settle_stops_the_batch(
 ) -> None:
     """Rule 2 counts the pre-settle stale rejection as a failure too (the fifth failure branch)."""
     project = _project(
-        tmp_path, [_entry("state-settling", 1, "state-settle"), _entry("chapter-planning", 2)]
+        tmp_path,
+        [
+            _entry("state-settling", 1, "state-settle"),
+            _entry("chapter-planning", 2, "chapter-memo"),
+        ],
     )
     st = load_state(project)
     st.chapter_loop.chapter_states["1"] = ChapterState(declarations_stale=True)

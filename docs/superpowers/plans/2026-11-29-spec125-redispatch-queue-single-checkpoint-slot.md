@@ -1087,6 +1087,8 @@ Expected: 合计 `31 failed, 3 passed`——进程内文件 25 红／2 绿（绿
 
 - [ ] **Step 6: 实现**（`src/shenbi/pipeline/cli.py`）
 
+> 执行期偏离（终审 M7 注记）：落盘后的实现去掉了下面代码块里「按下标重建」遗留的 `(idx, entry)` 元组层——`remaining`／`dropped`／`deferred` 为裸 dict 列表、循环为 `for entry in state.pending_re_dispatches`，队列重建仍走 id 集合（spec r3.5：二者等价）；Step 3 的 driver 取 `captured[-1]`（非 `captured[0]`）。
+
 在 `:267`（`_re_dispatch_g4_must_fix` 之后、`_execute_pending_re_dispatches` 之前）插入：
 
 ```python

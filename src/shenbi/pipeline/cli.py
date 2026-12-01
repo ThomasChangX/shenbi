@@ -548,8 +548,9 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
         # #46 (probe20): a queue that cannot drain BLOCKS chapter advancement
         # by raising a human checkpoint — the orchestrate loop used to roll
         # into the next chapter while failures rode along (ch2 planned on
-        # empty templates). Failures dominate a concurrent settle re-raise:
-        # the settle checkpoint re-fires once the queue drains clean.
+        # empty templates). A raise and a failure never share a batch (spec
+        # #125 rules 1-2: the first event stops the batch), so this ESCALATION
+        # never overwrites a checkpoint raised in the same drain.
         stuck = [
             f"{e.get('skill')}@ch{e.get('chapter')}(attempts={e.get('attempts')})"
             for e in [*remaining, *dropped]
@@ -634,6 +635,8 @@ def _orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
 
         while True:
             # Execute any pending re-dispatches queued by modify decisions (G4).
+            # A pending checkpoint holds the queue (spec #125 rule 4 slot
+            # guard): True → save → the is_at_checkpoint return below.
             if _execute_pending_re_dispatches(state, project_dir):
                 save_state(project_dir, state)
                 if is_at_checkpoint(state):

@@ -97,14 +97,18 @@ def test_first_raiser_survives_the_exit_cleanup_and_gets_its_review(
     assert MARKER in staged.read_text(encoding="utf-8")
     assert not (tmp_path / second_staged).exists()  # the second entry has not run yet
 
-    assert _driver("review", str(tmp_path)).returncode == 0
+    review = _driver("review", str(tmp_path))
+    assert review.returncode == 0, review.stderr
+    assert "staging_marked_orphans_cleared" not in review.stderr  # (j): zero orphan-sentinel fires
     assert MARKER in (tmp_path / first_live).read_text(encoding="utf-8")
     assert (
         _driver("run2", str(tmp_path), first, second, "hook:off", "unsaved:off", MARKER).returncode
         == 0
     )
     assert load_state(tmp_path).pending_checkpoint.type == second_cp
-    assert _driver("review", str(tmp_path)).returncode == 0
+    review = _driver("review", str(tmp_path))
+    assert review.returncode == 0, review.stderr
+    assert "staging_marked_orphans_cleared" not in review.stderr  # (j): zero orphan-sentinel fires
     assert MARKER in (tmp_path / second_live).read_text(encoding="utf-8")
 
 
@@ -119,7 +123,9 @@ def test_exit_hook_persists_the_executors_in_memory_result(tmp_path: Path) -> No
     assert st.pending_checkpoint.type == first_cp  # persisted by the hook, not by cmd_next
     assert [e.get("deferred_reason") for e in st.pending_re_dispatches] == ["checkpoint_raised"]
     assert (tmp_path / first_staged).exists()
-    assert _driver("review", str(tmp_path)).returncode == 0
+    review = _driver("review", str(tmp_path))
+    assert review.returncode == 0, review.stderr
+    assert "staging_marked_orphans_cleared" not in review.stderr  # (j): zero orphan-sentinel fires
     assert MARKER in (tmp_path / first_live).read_text(encoding="utf-8")
     assert (
         _driver(
@@ -128,5 +134,7 @@ def test_exit_hook_persists_the_executors_in_memory_result(tmp_path: Path) -> No
         == 0
     )
     assert load_state(tmp_path).pending_checkpoint.type == CheckpointType.CHAPTER_MEMO
-    assert _driver("review", str(tmp_path)).returncode == 0
+    review = _driver("review", str(tmp_path))
+    assert review.returncode == 0, review.stderr
+    assert "staging_marked_orphans_cleared" not in review.stderr  # (j): zero orphan-sentinel fires
     assert MARKER in (tmp_path / "plans" / "chapter-2-plan.md").read_text(encoding="utf-8")
