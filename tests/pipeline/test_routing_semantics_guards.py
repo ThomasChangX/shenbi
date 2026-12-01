@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,29 @@ PENDING_REPORT = """# 共鸣评估
 
 硬门无法评估：chapter-2.md 与 chapter-2-plan.md 均未传入。
 """
+
+
+class _RecordingLog:
+    """Record structlog calls without patching the module's lazy logger proxy.
+
+    ``monkeypatch.setattr(cl.log, "info", ...)`` is a cross-test leak: the
+    structlog ``BoundLoggerLazyProxy`` resolves attributes through
+    ``__getattr__``, so monkeypatch's restore writes the *bound method* back
+    as an instance attribute — permanently shadowing the proxy and routing
+    later tests' log output to a dead capture stream (spec #126 post-merge
+    CI flake: ``test_parallel_wave_resonance`` failed deterministically
+    whenever this file ran first in the same xdist worker). Replacing the
+    module-level ``log`` object itself restores cleanly.
+    """
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str, dict[str, object]]] = []
+
+    def __getattr__(self, level: str) -> Callable[..., None]:
+        def _record(event: str, **kw: object) -> None:
+            self.seen.append((level, event, kw))
+
+        return _record
 
 
 def test_blocking_flag_forces_a_revision_route():
@@ -64,11 +88,8 @@ def test_resonance_pending_blocks_chapter_completion(
     unevaluatable hard gate — routing raises ESCALATION for adjudication,
     and chapter completion must retain it (spec #126).
     """
-    seen: list[tuple[str, str, dict[str, object]]] = []
-    for level in ("info", "warning", "error"):
-        monkeypatch.setattr(
-            cl.log, level, lambda event, _l=level, _s=seen, **kw: _s.append((_l, event, kw))
-        )
+    recorder = _RecordingLog()
+    monkeypatch.setattr(cl, "log", recorder)  # module attr, not proxy methods (see class doc)
 
     report = tmp_path / "audits" / "chapter-2-resonance.md"
     report.parent.mkdir(parents=True)
@@ -95,7 +116,9 @@ def test_resonance_pending_blocks_chapter_completion(
     assert state.chapter_loop.current_chapter == 3
     assert state.chapter_loop.step_index == 0
 
-    deferred = [(lvl, kw) for lvl, ev, kw in seen if ev == "per_chapter_deferred_by_checkpoint"]
+    deferred = [
+        (lvl, kw) for lvl, ev, kw in recorder.seen if ev == "per_chapter_deferred_by_checkpoint"
+    ]
     assert len(deferred) == 1
     assert deferred[0][0] == "warning"  # spec T1 pins log.warning，info 不算
     assert deferred[0][1]["chapter"] == 2
