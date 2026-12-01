@@ -45,7 +45,7 @@
   - `--auto` 的自动提交路径静默清除带标记产物（#125 实证 D 第二条下游）。
   - bundle 两成员同时 pending：第二次 `set_checkpoint(ESCALATION)` 在 `_complete_chapter` 之前覆写第一次（`chapter_loop.py:4479-4481` 逐成员 close）——单槽既定，用户裁定不做多槽/排队。
   - 人审 reject 被保留的 ESCALATION 只 `_reset_retry_budget`（`cli.py:1323-1324`）：不回卷、不重评硬门、不重做，resume 直接进下一章（既有 ESCALATION 语义，非本修法引入；本修法使其成为硬门唯一出口而更可见）。
-  - 决议面随本修法可见化（既有 ESCALATION-at-completion 语义，另立项跟进）：人审选 MODIFY 时 feedback 无按章 redo 可落（`DERIVED_TRUTH_MAP` 无 escalation 键，`cli.py:62-100`），只写 one-shot `modify_feedback`（`cli.py:1551-1552`）并被下一章首个 serial dispatch 消费（`chapter_loop.py:1366-1371`）——第 N 章意见注入第 N+1 章；reject 的 feedback 落 `ch{N}-pipeline-volume-align` 死键（`cli.py:1497-1520`；`ESCALATION_PIPELINE_TARGET` `chapter_loop.py:158-160` 无该映射）。本份不修，实弹验收以 approve/reject 为主。
+  - 决议面随本修法可见化（既有 ESCALATION-at-completion 语义，另立项跟进）：人审选 MODIFY 时 feedback 无按章 redo 可落（`DERIVED_TRUTH_MAP` 无 escalation 键，`cli.py:62-93`），同时写 one-shot `modify_feedback`（`cli.py:1551-1552`）与死键 `ch{N}-pipeline-volume-align`（feedback 存储块 `cli.py:1465-1520` 无 decision 门，MODIFY 与 reject 均写；`ESCALATION_PIPELINE_TARGET` `chapter_loop.py:158-160` 无该映射）；one-shot 被下一章首个 serial dispatch 消费（`chapter_loop.py:1366-1371`）——第 N 章意见注入第 N+1 章。本份不修，实弹验收以 approve/reject 为主。
 
 ## 4. 立项预答（价值门 ④⑤ 前置）
 
