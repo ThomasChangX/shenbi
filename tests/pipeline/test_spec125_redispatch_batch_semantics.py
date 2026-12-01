@@ -415,6 +415,13 @@ def test_every_failure_kind_stops_the_batch(
     assert _next(project) == 0
     assert _pending(project) == "escalation"
     assert _queue(project) == expect_queue
+    if kind == "draft-missing":
+        # the "阻断原因" clause carries no terminal period: the appended sentence must still start clean
+        assert (
+            "。 已顺延的升检查点条目 shenbi-state-settling@ch2 将在队列排空后各自提请人审。"
+            in _context(project)
+        )
+        assert "。。" not in _context(project)
     assert (
         "shenbi-state-settling@2" not in world.calls
         and "shenbi-chapter-planning@2" not in world.calls

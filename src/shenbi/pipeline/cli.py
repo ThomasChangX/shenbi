@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, assert_never
 
 from shenbi.cli_utils import echo, emit_json
+from shenbi.contracts.enums import RedispatchDeferredReason
 from shenbi.status import gate_passed
 from shenbi.logging import configure_logging, get_logger
 from shenbi.pipeline.filelock_utils import ReadLock, WriteLock
@@ -268,8 +269,8 @@ def _re_dispatch_g4_must_fix(
 #: spec #125: the two queue skills whose success raises a checkpoint (chapter-tagged).
 _RE_DISPATCH_RAISER_SKILLS = frozenset({"shenbi-state-settling", "shenbi-chapter-planning"})
 #: Queue-entry annotation written when rule 1 (a raise ahead) / rule 2 (a failure ahead) holds it back.
-DEFERRED_BY_RAISE = "checkpoint_raised"
-DEFERRED_BY_FAILURE = "prior_failure"
+DEFERRED_BY_RAISE: RedispatchDeferredReason = "checkpoint_raised"
+DEFERRED_BY_FAILURE: RedispatchDeferredReason = "prior_failure"
 
 
 def _re_dispatch_tag(entry: dict[str, Any]) -> str:
@@ -348,12 +349,12 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
 
     from shenbi.pipeline.dispatch_helper import dispatch_skill
 
-    remaining: list[tuple[int, dict[str, Any]]] = []
-    dropped: list[tuple[int, dict[str, Any]]] = []
-    deferred: list[tuple[int, dict[str, Any]]] = []
+    remaining: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
     raised = False
     failed = False
-    for idx, entry in enumerate(state.pending_re_dispatches):
+    for entry in state.pending_re_dispatches:
         skill = entry.get("skill", "")
         ch = entry.get("chapter")
         # Skip entries for checkpoint types no longer in DERIVED_TRUTH_MAP
@@ -369,11 +370,11 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
             continue
         if raised:  # rule 1: one raise per drain, the rest keeps its turn
             entry["deferred_reason"] = DEFERRED_BY_RAISE
-            deferred.append((idx, entry))
+            deferred.append(entry)
             continue
         if failed:  # rule 2: nothing runs behind a failure in the same batch
             entry["deferred_reason"] = DEFERRED_BY_FAILURE
-            deferred.append((idx, entry))
+            deferred.append(entry)
             continue
         entry.pop("deferred_reason", None)  # executed this round: the deferral is spent
         prompt_suffix = ""
@@ -411,7 +412,7 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                     f"{skill}@ch{ch}: chapters/chapter-{ch}.md 不存在——"
                     "禁止对未起草章节重派（幽灵链防护 #51），需人工回卷游标后重试"
                 )
-                dropped.append((idx, entry))
+                dropped.append(entry)
                 failed = True
                 continue
 
@@ -441,9 +442,9 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                     log.error(
                         "re_dispatch_dropped", skill=skill, chapter=ch, attempts=entry["attempts"]
                     )
-                    dropped.append((idx, entry))
+                    dropped.append(entry)
                 else:
-                    remaining.append((idx, entry))
+                    remaining.append(entry)
                 failed = True
                 continue
 
@@ -466,9 +467,9 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                     must_fix=str(g4_must_fix)[:300],
                 )
                 if entry["attempts"] >= RE_DISPATCH_RETRY_CAP:
-                    dropped.append((idx, entry))
+                    dropped.append(entry)
                 else:
-                    remaining.append((idx, entry))
+                    remaining.append(entry)
                 failed = True
                 continue
             log.info("re_dispatch_ok", skill=skill)
@@ -527,21 +528,21 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                     attempts=entry["attempts"],
                     last_error=result.stderr[:200],
                 )
-                dropped.append((idx, entry))  # checkpoint trail keeps the feedback
+                dropped.append(entry)  # checkpoint trail keeps the feedback
                 failed = True
                 continue
             log.warning("re_dispatch_failed", skill=skill, stderr=result.stderr[:200])
-            remaining.append((idx, entry))
+            remaining.append(entry)
             failed = True
 
     # spec #125 rule 1: the queue keeps its order (equivalent to remaining + deferred
     # under rules 1-2 — at most one failing entry per drain, always ahead of the deferred ones).
-    keep = {id(e) for _, e in remaining} | {id(e) for _, e in deferred}
+    keep = {id(e) for e in remaining} | {id(e) for e in deferred}
     state.pending_re_dispatches = [e for e in state.pending_re_dispatches if id(e) in keep]
     if deferred:
         log.info(
             "re_dispatch_deferred",
-            entries=[f"{_re_dispatch_tag(e)}[{e['deferred_reason']}]" for _, e in deferred],
+            entries=[f"{_re_dispatch_tag(e)}[{e['deferred_reason']}]" for e in deferred],
         )
     if remaining or dropped:
         # #46 (probe20): a queue that cannot drain BLOCKS chapter advancement
@@ -551,12 +552,10 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
         # the settle checkpoint re-fires once the queue drains clean.
         stuck = [
             f"{e.get('skill')}@ch{e.get('chapter')}(attempts={e.get('attempts')})"
-            for _, e in [*remaining, *dropped]
+            for e in [*remaining, *dropped]
         ]
         reasons = [
-            str(e.get("blocked_reason"))
-            for _, e in [*remaining, *dropped]
-            if e.get("blocked_reason")
+            str(e.get("blocked_reason")) for e in [*remaining, *dropped] if e.get("blocked_reason")
         ]
         context = (
             "重派队列未能排空——仍失败或已达重试上限："
@@ -569,8 +568,8 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
         if deferred:
             # spec #125: name EVERY held entry — the raisers will get their review,
             # the rest simply runs; without this the human cannot see them waiting.
-            held = [_re_dispatch_tag(e) for _, e in deferred if _is_re_dispatch_raiser(e)]
-            others = [_re_dispatch_tag(e) for _, e in deferred if not _is_re_dispatch_raiser(e)]
+            held = [_re_dispatch_tag(e) for e in deferred if _is_re_dispatch_raiser(e)]
+            others = [_re_dispatch_tag(e) for e in deferred if not _is_re_dispatch_raiser(e)]
             parts: list[str] = []
             if held:
                 parts.append(
@@ -578,11 +577,11 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                 )
             if others:
                 parts.append("已顺延条目 " + "、".join(others) + " 将在队列排空后执行")
-            context += " " + "；".join(parts) + "。"
+            context += ("" if context.endswith("。") else "。") + " " + "；".join(parts) + "。"
         set_checkpoint(
             state,
             CheckpointType.ESCALATION,
-            chapter=dropped[0][1].get("chapter") if dropped else remaining[0][1].get("chapter"),
+            chapter=dropped[0].get("chapter") if dropped else remaining[0].get("chapter"),
             context=context,
         )
     return True
@@ -1147,6 +1146,16 @@ def cmd_status(args: argparse.Namespace) -> int:
             "pending_checkpoint": cp.type.value if cp.type != CheckpointType.NONE else None,
             "checkpoint_chapter": cp.chapter,
             "checkpoint_artifact": cp.artifact,
+            "checkpoint_context": cp.context,
+            "pending_re_dispatches": [
+                {
+                    "skill": e.get("skill"),
+                    "chapter": e.get("chapter"),
+                    "attempts": e.get("attempts"),
+                    "deferred_reason": e.get("deferred_reason"),
+                }
+                for e in state.pending_re_dispatches
+            ],
         }
     )
     return 0

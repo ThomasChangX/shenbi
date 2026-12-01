@@ -50,6 +50,10 @@ RevisionStatus = Literal[
 ]
 # spec #34 T909: genre-config approval 值域（与 pipeline ReviewDecision 命令域分立）
 ApprovalDecision = Literal["approved", "rejected"]
+
+# spec #125: re-dispatch queue entry annotation (serialized in pipeline-state.json) —
+# why an entry was held back in a drain. Single source for the value set.
+RedispatchDeferredReason = Literal["checkpoint_raised", "prior_failure"]
 # spec #34 T204: write-semantics mode 值域（G0.16 此前只查存在性不查合法性）
 # spec #95 T6a: merge_prose 载体=场景级替换清单（`场景n: <全文>`；applier 见
 # pipeline/prose_patch.py——确定性整体替换，未匹配场景键 fail-loud 拒收）

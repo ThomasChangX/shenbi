@@ -23,6 +23,7 @@ from shenbi.pipeline.cli import main
 from shenbi.pipeline.dispatch_helper import DispatchResult
 from shenbi.pipeline.machine import load_state, save_state, set_checkpoint
 from shenbi.pipeline.state import (
+    CheckpointData,
     CheckpointType,
     ClosureState,
     GenesisState,
@@ -173,6 +174,47 @@ class TestStatusCommand:
 
         assert rc != 0
         assert result["status"] == "error"
+
+    def test_status_exposes_checkpoint_context_and_queue(
+        self, tmp_path: Path, sample_seed_content: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Spec #125 T2: the human sees the pending checkpoint's text and the queue with deferral reasons."""
+        project_dir = _init_project(tmp_path, monkeypatch, sample_seed_content)
+        state = load_state(project_dir)
+        state.pending_checkpoint = CheckpointData(
+            type=CheckpointType.ESCALATION, chapter=1, context="重派队列未能排空"
+        )
+        state.pending_re_dispatches = [
+            {
+                "skill": "shenbi-state-settling",
+                "checkpoint_type": "per-chapter",
+                "chapter": 1,
+                "attempts": 1,
+                "deferred_reason": "prior_failure",
+            },
+            {"skill": "shenbi-chapter-revision", "checkpoint_type": "per-chapter", "chapter": 2},
+        ]
+        save_state(project_dir, state)
+
+        rc, out = _run(["status", str(project_dir)], monkeypatch)
+        result = json.loads(out)
+
+        assert rc == 0
+        assert result["checkpoint_context"] == "重派队列未能排空"
+        assert result["pending_re_dispatches"] == [
+            {
+                "skill": "shenbi-state-settling",
+                "chapter": 1,
+                "attempts": 1,
+                "deferred_reason": "prior_failure",
+            },
+            {
+                "skill": "shenbi-chapter-revision",
+                "chapter": 2,
+                "attempts": None,
+                "deferred_reason": None,
+            },
+        ]
 
 
 class TestReviewCommand:

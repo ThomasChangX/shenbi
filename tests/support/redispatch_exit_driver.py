@@ -103,7 +103,7 @@ def _run2(args: argparse.Namespace) -> int:
     rc = cli.cmd_next(argparse.Namespace(project_dir=str(project)))
     if args.hook == "hook:on":
         crash_recovery.register_emergency_handlers(
-            project, captured[0] if captured else load_state(project)
+            project, captured[-1] if captured else load_state(project)
         )
     return rc
 
