@@ -40,6 +40,7 @@
 
 - 步调：多一次人审（与 #125 规则 4 同族）。
 - PER_CHAPTER 被保留的 ESCALATION 挤掉后不再补升：该章的逐章评审面由人审 ESCALATION 时一并完成（已知取舍；检查点 context 不会提示「逐章评审已并入」，执行期记 spec-deviations 提醒人审动作）。
+- 阶段 8 终审 F1 修复（本次纳入）：PER_CHAPTER approve 原本还承担「settle redo 后 staged truth 的提交」责任（`cli.py` 的 `_commit_staging_for_checkpoint` 文档）；守卫让 ESCALATION 成为唯一出口后，该提交点必须随迁——游标已过章（`_chapter_mismatch`）的 ESCALATION approve 现携带 `commit_pending_truth=True`，与 PER_CHAPTER 同法提交 `staging/truth/*.md`＋settle sidecar 并清 staging（无 staged truth 时保持 no-op 且不清 staging）。
 - 范围外（既有、不动）：
   - 步骤内升 ESCALATION 后循环继续跑下一步（队列空时）；`per_chapter_review_enabled=False` 配置下该形态可静默过关（#125 规则 4 只护非空队列）。
   - `--auto` 的自动提交路径静默清除带标记产物（#125 实证 D 第二条下游）。

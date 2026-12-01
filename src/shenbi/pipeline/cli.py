@@ -857,7 +857,9 @@ def _reject_staging_scoped(project_dir: Path, cp: CheckpointData) -> None:
     discard_staging_targets(project_dir, targets, reason=f"reject:{cp.type.value}")
 
 
-def _commit_staging_for_checkpoint(project_dir: Path, cp: CheckpointData) -> None:
+def _commit_staging_for_checkpoint(
+    project_dir: Path, cp: CheckpointData, *, commit_pending_truth: bool = False
+) -> None:
     """Commit staging files for checkpoint-gated skills (spec section 2.7).
 
     CHAPTER_MEMO and STATE_SETTLE checkpoints own their staging files
@@ -869,6 +871,13 @@ def _commit_staging_for_checkpoint(project_dir: Path, cp: CheckpointData) -> Non
     approve. Each target is committed individually so a missing file for one
     type does not block the other. The staging directory is cleared
     afterwards.
+
+    spec #126 F1: when the per-chapter checkpoint was deferred in favour of a
+    retained ESCALATION (chapter completed, cursor moved past ``cp.chapter``),
+    that ESCALATION approve is the only commit point left for the same
+    pending truth staging — the caller signals it with
+    ``commit_pending_truth=True``. With no staged truth the call stays a
+    no-op and staging is NOT cleared (a mid-chapter escalation owns nothing).
     """
     from shenbi.pipeline.checkpoint import commit_staging
     from shenbi.pipeline.chapter_loop import staged_decisions_targets
@@ -918,6 +927,31 @@ def _commit_staging_for_checkpoint(project_dir: Path, cp: CheckpointData) -> Non
         apply_sidecar_ops(
             project_dir, *(project_dir / STAGING_DIR / rel for rel in settle_sidecars)
         )
+    elif cp.type == CheckpointType.ESCALATION and commit_pending_truth:
+        # spec #126 F1: the retained ESCALATION of a COMPLETED chapter is the
+        # only commit point left for a settle redo's staged truth (the
+        # per-chapter review it used to ride to is deferred). Commit exactly
+        # like PER_CHAPTER; with no staged truth keep the old no-op including
+        # NOT clearing staging (mid-chapter escalations own nothing).
+        from shenbi.pipeline.checkpoint import STAGING_DIR
+
+        staging_truth = project_dir / STAGING_DIR / "truth"
+        targets = (
+            [f"truth/{p.name}" for p in sorted(staging_truth.glob("*.md"))]
+            if staging_truth.is_dir()
+            else []
+        )
+        if not targets:
+            return
+        from shenbi.facts.settle_ops import apply_sidecar_ops
+        from shenbi.pipeline.chapter_loop import staged_decisions_targets
+
+        settle_sidecars = staged_decisions_targets(project_dir, "shenbi-state-settling", cp.chapter)
+        targets += settle_sidecars
+        apply_sidecar_ops(
+            project_dir, *(project_dir / STAGING_DIR / rel for rel in settle_sidecars)
+        )
+        log.info("escalation_committed_staged_truth", chapter=cp.chapter, files=len(targets))
     else:
         return
 
@@ -1403,7 +1437,13 @@ def cmd_review(args: argparse.Namespace) -> int:
                 from shenbi.exceptions import FactsOpRejectedError
 
                 try:
-                    _commit_staging_for_checkpoint(project_dir, cp)
+                    _commit_staging_for_checkpoint(
+                        project_dir,
+                        cp,
+                        commit_pending_truth=(
+                            cp.type == CheckpointType.ESCALATION and _chapter_mismatch(state, cp)
+                        ),
+                    )
                 except FactsOpRejectedError as exc:
                     # spec #80 T8：零写入、staging 保留——检查点未消费，
                     # 人工 reject 后重派修正 sidecar ops。
