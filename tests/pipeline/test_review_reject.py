@@ -1,8 +1,8 @@
 """F340/F341/F304: REJECT redo semantics + parallel staging commit + budget-capture checkpoint."""
 
 from shenbi.exceptions import RetryExhaustedError
-from shenbi.pipeline.machine import set_checkpoint
-from shenbi.pipeline.state import CheckpointType, PipelineState
+from shenbi.pipeline.machine import clear_checkpoint, set_checkpoint
+from shenbi.pipeline.state import CheckpointType, PipelineState, ReviewDecision
 
 
 def _state() -> PipelineState:
@@ -309,6 +309,7 @@ def test_per_chapter_reject_queues_settle_redispatch_with_staging(tmp_path, monk
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)
 
+    clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
     ran = cli_mod._execute_pending_re_dispatches(state, tmp_path)
     assert ran is True
     assert calls == [

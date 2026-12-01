@@ -13,8 +13,8 @@ import argparse
 import pytest
 
 from shenbi.pipeline import cli as cli_mod
-from shenbi.pipeline.machine import set_checkpoint
-from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState
+from shenbi.pipeline.machine import clear_checkpoint, set_checkpoint
+from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
 
 
 def _chapter_state(current: int, step: int) -> PipelineState:
@@ -124,6 +124,7 @@ def test_mismatch_settle_redo_entry_carries_prompt_and_re_raises(tmp_path, monke
     state = _chapter_state(current=2, step=0)
     set_checkpoint(state, CheckpointType.STATE_SETTLE, chapter=1)
     cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="塌缩须修复")
+    clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
 
     # #51 preconditions: the redo targets a DRAFTED chapter and stages truth
     (tmp_path / "chapters").mkdir(exist_ok=True)
@@ -166,6 +167,7 @@ def test_mismatch_memo_redo_re_raises_chapter_memo(tmp_path, monkeypatch):
     state = _chapter_state(current=2, step=4)
     set_checkpoint(state, CheckpointType.CHAPTER_MEMO, chapter=1)
     cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="重排第1章")
+    clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
 
     # the SUT is the mismatch-queue mechanics — the staged plan's structural
     # gate is faked green (its real behavior is owned by the G4 suites)
