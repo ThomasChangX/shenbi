@@ -1,6 +1,6 @@
 # Spec #125 重派队列单检查点槽 实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. **本仓 §Profile·infra 分流：三个 task 全部触及 `src/shenbi/pipeline/`（infra 模块），由协调者亲自实现（TDD），不分派 implementer；每个 task commit 后仍走 fresh-context 审查（audit-T<N>.md）。**
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. **本仓 §Profile·infra 分流：两个 task 全部触及 `src/shenbi/pipeline/`（infra 模块），由协调者亲自实现（TDD），不分派 implementer；每个 task commit 后仍走 fresh-context 审查（audit-T<N>.md）。**
 
 **Goal:** 让重派队列的一次排空至多处理到一个「事件」（升检查点或失败），使每条升检查点条目各得一次人审、settle 永不在其因果前驱落地之前重算、步骤内升起的 ESCALATION 不被重派重升覆写；并让人审经 `pipeline status` 看到待决文案与队列。
 
@@ -1023,7 +1023,7 @@ def _run2(args: argparse.Namespace) -> int:
     run2_p.add_argument("marker")
 ```
 
-`main()` 的末行 `return rc` 分发改为：
+`main()` 末尾的分发行改为：
 
 ```python
     if args.mode == "run2":
@@ -1033,7 +1033,7 @@ def _run2(args: argparse.Namespace) -> int:
 
 - [ ] **Step 4: 写槽守卫直调用例**（`tests/unit/pipeline/test_queue_re_dispatch_gate.py`）
 
-在 `:20` 的 `from shenbi.pipeline import cli`……实际文件 `:19-24` 的导入块里，`from shenbi.pipeline.machine import set_checkpoint` 加在 `from shenbi.pipeline.dispatch_helper import DispatchResult` 之后、`from shenbi.pipeline.state import …` 之前（isort 次序）；`from shenbi.pipeline import cli` 加在 `from shenbi.pipeline.cli import _execute_pending_re_dispatches` 之前：
+`tests/unit/pipeline/test_queue_re_dispatch_gate.py` 的导入块（`:19-24`）改为（`cli` 与 `set_checkpoint` 为新增，其余保持 isort 次序）：
 
 ```python
 from shenbi.pipeline import cli
@@ -1083,7 +1083,7 @@ class TestSlotGuard:
 uv run pytest tests/pipeline/test_spec125_redispatch_batch_semantics.py tests/pipeline/test_spec125_redispatch_defer_exit_chain.py tests/unit/pipeline/test_queue_re_dispatch_gate.py::TestSlotGuard -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
-Expected: 进程内文件 26 红／3 绿（绿＝回归钉 `test_unknown_entry_never_survives_a_drain` 两格，HEAD 上本就绿）；子进程文件 5 格全红（HEAD 一批派发两条、第二个检查点胜出）；`TestSlotGuard::test_pending_checkpoint_holds_a_non_empty_queue` 红、`::test_pending_checkpoint_with_empty_queue_returns_false` 绿（回归钉）。
+Expected: 合计 `31 failed, 3 passed`——进程内文件 25 红／2 绿（绿＝回归钉 `test_unknown_entry_never_survives_a_drain` 两格，HEAD 上本就绿）；子进程文件 5 格全红（HEAD 一批派发两条、第二个检查点胜出）；`TestSlotGuard::test_pending_checkpoint_holds_a_non_empty_queue` 红、`::test_pending_checkpoint_with_empty_queue_returns_false` 绿（回归钉）。
 
 - [ ] **Step 6: 实现**（`src/shenbi/pipeline/cli.py`）
 
@@ -1422,7 +1422,7 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
 uv run pytest tests/pipeline/test_spec125_redispatch_batch_semantics.py tests/pipeline/test_spec125_redispatch_defer_exit_chain.py tests/unit/pipeline/test_queue_re_dispatch_gate.py tests/pipeline/test_redispatch_exit_cleanup_chain.py -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
-Expected: 全部 PASS（进程内 29 例、子进程 9 例（新 5＋既有 #121 的 4）、`test_queue_re_dispatch_gate.py` 全部含 `TestSlotGuard` 两格）。
+Expected: `44 passed`——进程内 27 例、子进程 9 例（新 5＋既有 #121 的 4）、`test_queue_re_dispatch_gate.py` 8 例（含 `TestSlotGuard` 两格）。
 
 - [ ] **Step 8: 调整 4 个在「待决＋直调」态下断言派发的既有用例**（规则 4 的契约变更；清槽后断言不变）
 
@@ -1433,7 +1433,7 @@ from shenbi.pipeline.machine import clear_checkpoint, set_checkpoint
 from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
 ```
 
-`test_mismatch_settle_redo_entry_carries_prompt_and_re_raises`（`:125` 的 `_apply_reject_redo` 之后）与 `test_mismatch_memo_redo_re_raises_chapter_memo`（`:167` 的 `_apply_reject_redo` 之后）各加一行（第三个调用点 `test_mismatch_modify_freezes_cursor_and_queues_redo` 不直调执行器，不动）：
+`test_mismatch_settle_redo_entry_carries_prompt_and_re_raises`（`:126` 的 `_apply_reject_redo` 之后）与 `test_mismatch_memo_redo_re_raises_chapter_memo`（`:168` 的 `_apply_reject_redo` 之后）各加一行（第三个调用点 `test_mismatch_modify_freezes_cursor_and_queues_redo` 不直调执行器，不动）：
 
 ```python
     cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="…")
@@ -1488,7 +1488,7 @@ uv run pytest tests/unit/pipeline/test_cli.py tests/unit/pipeline/test_queue_re_
   tests/pipeline/test_spec125_redispatch_defer_exit_chain.py -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
-Expected: 全部 PASS（`test_private_imports_lint.py` 过＝未新增私有导入）。
+Expected: `258 passed, 1 skipped`（既有跳过；`test_private_imports_lint.py` 过＝未新增私有导入）。
 
 - [ ] **Step 10: Commit**
 
@@ -1525,7 +1525,7 @@ from shenbi.pipeline.state import (
 )
 ```
 
-`TestStatusCommand` 末尾（`test_status_missing_project` 之后）追加：
+作为 `TestStatusCommand` 的新方法追加在 `test_status_missing_project` 之后（下面的代码块被格式化工具脱去了类体缩进——落盘时整体缩进 4 空格放入类体，`self` 参数保留）：
 
 ```python
 def test_status_exposes_checkpoint_context_and_queue(
@@ -1599,7 +1599,7 @@ Expected: `test_status_exposes_checkpoint_context_and_queue` FAIL with `KeyError
 uv run pytest "tests/unit/pipeline/test_cli.py::TestStatusCommand" tests/unit/pipeline/test_e2e.py -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
-Expected: 全部 PASS（`test_e2e.py` 对 status 键是子集读取，新增两键零回归）。
+Expected: `15 passed`（`test_e2e.py` 对 status 键是子集读取，新增两键零回归）。
 
 - [ ] **Step 5: Commit**
 
