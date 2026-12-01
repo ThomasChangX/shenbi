@@ -66,7 +66,7 @@ from shenbi.pipeline.crash_recovery import (
     is_shutdown_requested,
     register_emergency_handlers,
 )
-from shenbi.pipeline.machine import save_state, set_checkpoint
+from shenbi.pipeline.machine import is_at_checkpoint, save_state, set_checkpoint
 from shenbi.contracts.severity import NEGATION_PAYLOAD_TAIL
 from shenbi.pipeline.revision_router import (
     RevisionRoute,
@@ -2468,8 +2468,11 @@ def _snapshot_declared(project_dir: Path, chapter: int) -> dict[str, Any]:
 def _complete_chapter(state: PipelineState, chapter: int) -> bool:
     """Advance to the next chapter, optionally setting a per-chapter checkpoint.
 
-    Returns True when a per-chapter checkpoint is set (review needed), False
-    when automatic advancement is configured.
+    Returns True when a per-chapter checkpoint is set — or when a checkpoint
+    raised earlier in the same orchestration round is still pending, it is
+    retained as-is (the hard-gate adjudication takes precedence over the
+    per-chapter review; spec #126) — False when automatic advancement is
+    configured.
     """
     project_dir = Path(state.project_dir)
     # z11 R3 (F1309/F1313): fail-closed product-contract check at chapter
@@ -2542,6 +2545,19 @@ def _complete_chapter(state: PipelineState, chapter: int) -> bool:
     state.chapter_loop.current_step = ""
 
     if state.chapter_loop.per_chapter_review_enabled:
+        # spec #126: a checkpoint raised earlier in this orchestration round
+        # (e.g. the resonance_pending ESCALATION from _wave_close_for_n) must
+        # not be overwritten by the generic per-chapter review — the human
+        # would lose the hard-gate adjudication request ("章节不得静默过关").
+        # Cursor already advanced above; retain the pending checkpoint and
+        # report "review needed" (same contract as setting PER_CHAPTER).
+        if is_at_checkpoint(state):
+            log.warning(
+                "per_chapter_deferred_by_checkpoint",
+                chapter=chapter,
+                checkpoint=state.pending_checkpoint.type.value,
+            )
+            return True
         set_checkpoint(
             state,
             CheckpointType.PER_CHAPTER,

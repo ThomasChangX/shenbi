@@ -180,3 +180,53 @@ def test_per_chapter_approve_commits_pending_truth_staging(tmp_path, monkeypatch
     assert committed.exists(), "per-chapter approve must commit pending truth staging"
     assert "staged summary row" in committed.read_text(encoding="utf-8")
     assert not (tmp_path / STAGING_DIR).exists(), "staging cleared after commit"
+
+
+def test_escalation_approve_commits_pending_truth_after_chapter(tmp_path):
+    """Spec #126 F1: with the per-chapter checkpoint deferred, the retained
+    ESCALATION of a COMPLETED chapter is the only commit point for a settle
+    redo's staged truth. Approving it must commit the staged truth (same
+    contract as PER_CHAPTER) — the next memo approve's clear would otherwise
+    silently destroy it.
+    """
+    from shenbi.pipeline.checkpoint import STAGING_DIR, staging_path
+    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
+    from shenbi.pipeline.state import CheckpointData, CheckpointType
+
+    staging_truth = tmp_path / STAGING_DIR / "truth"
+    staging_truth.mkdir(parents=True)
+    staged = staging_path(tmp_path, "truth/chapter_summaries.md")
+    staged.write_text("| 第 2 章 | staged summary row |", encoding="utf-8")
+
+    cp = CheckpointData(
+        type=CheckpointType.ESCALATION, chapter=2, artifact=None, context=None, options=[]
+    )
+    _commit_staging_for_checkpoint(tmp_path, cp, commit_pending_truth=True)
+
+    committed = tmp_path / "truth" / "chapter_summaries.md"
+    assert committed.exists(), "ESCALATION approve after chapter pass must commit staged truth"
+    assert "staged summary row" in committed.read_text(encoding="utf-8")
+    assert not (tmp_path / STAGING_DIR).exists(), "staging cleared after commit"
+
+
+def test_escalation_approve_without_chapter_pass_keeps_staging(tmp_path):
+    """Spec #126 F1 characterization: a mid-chapter ESCALATION approve does
+    NOT own pending staging — the redo will re-raise its own checkpoint, so
+    staging must survive untouched (old no-op semantics).
+    """
+    from shenbi.pipeline.checkpoint import STAGING_DIR, staging_path
+    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
+    from shenbi.pipeline.state import CheckpointData, CheckpointType
+
+    staging_truth = tmp_path / STAGING_DIR / "truth"
+    staging_truth.mkdir(parents=True)
+    staged = staging_path(tmp_path, "truth/chapter_summaries.md")
+    staged.write_text("| 第 2 章 | staged summary row |", encoding="utf-8")
+
+    cp = CheckpointData(
+        type=CheckpointType.ESCALATION, chapter=2, artifact=None, context=None, options=[]
+    )
+    _commit_staging_for_checkpoint(tmp_path, cp)  # commit_pending_truth defaults False
+
+    assert not (tmp_path / "truth" / "chapter_summaries.md").exists()
+    assert staged.exists(), "mid-chapter escalation must not clear foreign staging"
