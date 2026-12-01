@@ -44,7 +44,7 @@
 | `tests/pipeline/test_checkpoint_chapter_mismatch_guard.py` | 修改 | 两个 mismatch redo 用例先清槽 |
 | `tests/pipeline/test_review_reject.py` | 修改 | `test_per_chapter_reject_queues_settle_redispatch_with_staging` 先清槽 |
 
-回归面（每次 task 收尾跑；清单＝专家席扫描的 17 文件）：
+回归面（每次 task 收尾跑；清单＝专家席扫描的 17 文件＋两个新 spec125 测试文件）：
 
 ```bash
 uv run pytest tests/unit/pipeline/test_cli.py tests/unit/pipeline/test_queue_re_dispatch_gate.py \
@@ -55,24 +55,27 @@ uv run pytest tests/unit/pipeline/test_cli.py tests/unit/pipeline/test_queue_re_
   tests/pipeline/test_staging_checkpoint_commit_alarms.py tests/unit/pipeline/test_drift_escalation_propagation.py \
   tests/unit/pipeline/test_escalation_pipeline_target_routing.py tests/unit/pipeline/test_chapter_loop.py \
   tests/unit/tools/test_regen_reset.py tests/pipeline/test_crash_recovery.py \
-  tests/pipeline/test_private_imports_lint.py -p no:cacheprovider -q --no-cov -p no:xdist
+  tests/pipeline/test_private_imports_lint.py tests/pipeline/test_spec125_redispatch_batch_semantics.py \
+  tests/pipeline/test_spec125_redispatch_defer_exit_chain.py -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
 ---
 
 ### Task 1: 执行器批语义（规则 1–5）
 
-`复杂度: infra`（触及 `src/shenbi/pipeline/` 或其测试支撑——协调者亲自实现）· `test_kind: tdd_red_green`
+`复杂度: infra`（触及 `src/shenbi/pipeline/`——协调者亲自实现）· `test_kind: tdd_red_green`
 
 **Files:**
 - Create: `tests/pipeline/test_spec125_redispatch_batch_semantics.py`
-- Modify: `tests/unit/pipeline/test_queue_re_dispatch_gate.py`（末尾追加 `TestSlotGuard`；`:20` 的 import 增 `set_checkpoint`）
+- Create: `tests/pipeline/test_spec125_redispatch_defer_exit_chain.py`（子进程格）
+- Modify: `tests/support/redispatch_exit_driver.py`（新增 `run2` 子命令；既有 `run`／`review` 不动）
+- Modify: `tests/unit/pipeline/test_queue_re_dispatch_gate.py`（末尾追加 `TestSlotGuard`；导入增 `cli`／`set_checkpoint`）
 - Modify: `src/shenbi/pipeline/cli.py:268-477`（`_execute_pending_re_dispatches`）＋在 `:267` 之后插入五个模块级助手
 - Modify（既有用例随规则 4 调整）: `tests/pipeline/test_checkpoint_chapter_mismatch_guard.py:117-185`、`tests/pipeline/test_review_reject.py:269-322`、`tests/unit/pipeline/test_cli.py:1127-1158`
 
 **Interfaces:**
-- Consumes（既有，签名不变）: `cli._execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> bool`；`machine.is_at_checkpoint(state) -> bool`；`cli.DERIVED_TRUTH_MAP: dict[str, list[tuple[str, str]]]`；`cli._REDO_RE_DISPATCH: dict[str, tuple[str, str]]`；`cli.RE_DISPATCH_RETRY_CAP = 3`；`cli._redispatch_step(skill) -> ChapterStep`；`chapter_loop._raise_staging_checkpoint(state, step, chapter, project_dir, *, checkpoint_type=None, artifact=None, context=None) -> None`（函数内既有局部导入）
-- Produces（Task 2／Task 3 与测试依赖）: 模块级 `DEFERRED_BY_RAISE = "checkpoint_raised"`、`DEFERRED_BY_FAILURE = "prior_failure"`；`_re_dispatch_tag(entry: dict[str, Any]) -> str`（`"<skill>@ch<chapter>"`）；队列条目新键 `deferred_reason`（序列化 round-trip）；日志事件 `re_dispatch_deferred_by_checkpoint`（WARNING）、`re_dispatch_causal_reordered`（INFO，字段 `groups: list[str]`）、`re_dispatch_deferred`（INFO，字段 `entries: list[str]`，每项 `"<skill>@ch<chapter>[<deferred_reason>]"`）；ESCALATION `context` 追加句「已顺延的升检查点条目 … 将在队列排空后各自提请人审；已顺延条目 … 将在队列排空后执行。」；执行器返回值语义 True＝已执行或被待决检查点扣住
+- Consumes（既有，签名不变）: `cli._execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> bool`；`crash_recovery.register_emergency_handlers(project_dir: Path, state: PipelineState) -> None`（公开，`crash_recovery.py:61`）；`cli.save_state`（cli 模块级公开名，`cli.py:36` 自 machine 导入——`cmd_next` 与循环顶都经模块全局名调用，故可被子进程 driver 替换）；`machine.is_at_checkpoint(state) -> bool`；`cli.DERIVED_TRUTH_MAP: dict[str, list[tuple[str, str]]]`；`cli._REDO_RE_DISPATCH: dict[str, tuple[str, str]]`；`cli.RE_DISPATCH_RETRY_CAP = 3`；`cli._redispatch_step(skill) -> ChapterStep`；`chapter_loop._raise_staging_checkpoint(state, step, chapter, project_dir, *, checkpoint_type=None, artifact=None, context=None) -> None`（函数内既有局部导入）
+- Produces（Task 2 与测试依赖）: 模块级 `DEFERRED_BY_RAISE = "checkpoint_raised"`、`DEFERRED_BY_FAILURE = "prior_failure"`；`_re_dispatch_tag(entry: dict[str, Any]) -> str`（`"<skill>@ch<chapter>"`）；队列条目新键 `deferred_reason`（序列化 round-trip）；日志事件 `re_dispatch_deferred_by_checkpoint`（WARNING）、`re_dispatch_causal_reordered`（INFO，字段 `groups: list[str]`）、`re_dispatch_deferred`（INFO，字段 `entries: list[str]`，每项 `"<skill>@ch<chapter>[<deferred_reason>]"`）；ESCALATION `context` 追加句「已顺延的升检查点条目 … 将在队列排空后各自提请人审；已顺延条目 … 将在队列排空后执行。」；执行器返回值语义 True＝已执行或被待决检查点扣住；driver 子命令 `run2 <project_dir> <first:settle|memo> <second:settle|memo> <hook:on|hook:off> <unsaved:on|unsaved:off> <marker>`（`first`／`second` 只用于命令形状，队列由测试落盘）
 
 - [ ] **Step 0: 记录 BASE**
 
@@ -107,8 +110,14 @@ from typing import Any
 import pytest
 
 from shenbi.pipeline import chapter_loop, cli, dispatch_helper
-from shenbi.pipeline.machine import load_state, save_state
-from shenbi.pipeline.state import CheckpointData, CheckpointType, PipelinePhase, PipelineState
+from shenbi.pipeline.machine import load_state, save_state, set_checkpoint
+from shenbi.pipeline.state import (
+    ChapterState,
+    CheckpointData,
+    CheckpointType,
+    PipelinePhase,
+    PipelineState,
+)
 
 
 # ----------------------------------------------------------------- helpers (alarms-file spy pattern)
@@ -404,7 +413,10 @@ def test_failure_before_raiser_defers_raiser_and_keeps_order(
         project / "staging" / "truth" / "current_state.md"
     ).exists()  # HEAD: staged T1 truth
     assert _queue(project) == ["chapter-revision@1", "state-settling@1[prior_failure]"]
-    assert "shenbi-state-settling@ch1" in _context(project)  # the held raiser is named
+    assert (  # the held raiser is named, with the "will be reviewed" wording
+        "已顺延的升检查点条目 shenbi-state-settling@ch1 将在队列排空后各自提请人审"
+        in _context(project)
+    )
     assert _review(project, "approve") == 0
     m = len(world.calls)
     assert _next(project) == 0
@@ -440,7 +452,7 @@ def test_dropped_predecessor_lets_settle_run_on_unchanged_chapter(
 def test_unrelated_failure_still_holds_a_raiser(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """(b′) The raiser sits in ANOTHER group than the failing entry — rule 2 stops the batch regardless."""
+    """(b-prime) The raiser sits in ANOTHER group than the failing entry — rule 2 stops the batch regardless."""
     project = _project(
         tmp_path,
         [_entry("relationship-map", 2, "state-settle"), _entry("state-settling", 1)],
@@ -588,8 +600,9 @@ def test_per_chapter_decision_with_failing_revision_escalates_before_settle(
     assert world.calls == ["shenbi-chapter-revision@1"]
     assert _queue(project) == ["chapter-revision@1", "state-settling@1[prior_failure]"]
     assert _review(project, "approve") == 0
+    m = len(world.calls)  # the retry lands first; the settle only then gets its turn
     assert _next(project) == 0 and _pending(project) == "state-settle"
-    assert world.calls == ["shenbi-chapter-revision@1", "shenbi-state-settling@1"]
+    assert world.since(m) == ["shenbi-chapter-revision@1", "shenbi-state-settling@1"]
     assert _review(project, "approve") == 0
     assert _read(project, "truth/current_state.md") == "SETTLE ch1 base=T2 ch1"
 
@@ -752,6 +765,25 @@ def test_unknown_entry_never_survives_a_drain(
     assert _queue(project) == expect_queue
 
 
+def test_stale_rejected_settle_stops_the_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 2 counts the pre-settle stale rejection as a failure too (the fifth failure branch)."""
+    project = _project(
+        tmp_path, [_entry("state-settling", 1, "state-settle"), _entry("chapter-planning", 2)]
+    )
+    st = load_state(project)
+    st.chapter_loop.chapter_states["1"] = ChapterState(declarations_stale=True)
+    save_state(project, st)
+    (project / "genre-config.json").write_text(
+        '{"market_params": {"stale_declarations": {"shadow": false}}}', encoding="utf-8"
+    )
+    world = _World(monkeypatch)
+    assert _next(project) == 0 and _pending(project) == "escalation"  # HEAD: planning dispatched
+    assert world.calls == []
+    assert _queue(project) == ["state-settling@1", "chapter-planning@2[prior_failure]"]
+
+
 # ----------------------------------------------------------------- rule 4: the slot guard (natural path)
 def test_step_raised_escalation_holds_the_queue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -763,7 +795,7 @@ def test_step_raised_escalation_holds_the_queue(
 
     def step(state: PipelineState, pd: Path) -> bool:
         # mirrors chapter_loop.py:3456-3467 -> :4878 -> :2772
-        cli.set_checkpoint(state, CheckpointType.ESCALATION, chapter=1, context="resonance_pending")
+        set_checkpoint(state, CheckpointType.ESCALATION, chapter=1, context="resonance_pending")
         state.pending_re_dispatches.append(_entry("state-settling", 1))
         return False
 
@@ -784,12 +816,231 @@ def test_step_raised_escalation_holds_the_queue(
     assert world.calls == ["shenbi-state-settling@1"]
 ```
 
-- [ ] **Step 2: 写槽守卫直调用例**（`tests/unit/pipeline/test_queue_re_dispatch_gate.py`）
-
-把 `:20` 的 `from shenbi.pipeline.state import CheckpointType, PipelineState` 上方加一行：
+- [ ] **Step 2: 写子进程格的失败测试**（新建 `tests/pipeline/test_spec125_redispatch_defer_exit_chain.py`）
 
 ```python
+"""Spec #125 (a) hook-on cells + (j) save-time state consistency, via the subprocess driver.
+
+The cleanup under test is the atexit hook, so the scene runs in a child interpreter.
+- hook:off cells are the controls;
+- hook:on cells prove the FIRST raiser's marked product survives the exit cleanup while the
+  second entry waits its turn (HEAD: both dispatched, the second's checkpoint wins, the first's
+  product is cleared as an orphan at approve);
+- unsaved:on is (j): the driver swallows cmd_next's save_state so the exit hook sees exactly the
+  executor's in-memory result (pending + deferred queue) — and persists THAT.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from shenbi.pipeline.machine import load_state, save_state
+from shenbi.pipeline.state import CheckpointData, CheckpointType, PipelinePhase, PipelineState
+
+DRIVER = Path(__file__).resolve().parents[1] / "support" / "redispatch_exit_driver.py"
+MARKER = "spec125-defer-marker"
+# checkpoint_type values are the queue entry's serialized form (cp.type.value as cli.py writes it).
+_SETTLE_1 = {"skill": "shenbi-state-settling", "checkpoint_type": "per-chapter", "chapter": 1}
+_MEMO_1 = {"skill": "shenbi-chapter-planning", "checkpoint_type": "chapter-memo", "chapter": 1}
+_SETTLE_2 = {"skill": "shenbi-state-settling", "checkpoint_type": "per-chapter", "chapter": 2}
+_MEMO_2 = {"skill": "shenbi-chapter-planning", "checkpoint_type": "chapter-memo", "chapter": 2}
+#: order → (queue, first checkpoint, second checkpoint, first live/staged product, second live/staged product)
+ORDERS: dict[
+    str, tuple[list[dict[str, Any]], CheckpointType, CheckpointType, str, str, str, str]
+] = {
+    "settle:memo": (
+        [_SETTLE_1, _MEMO_2],
+        CheckpointType.STATE_SETTLE,
+        CheckpointType.CHAPTER_MEMO,
+        "truth/current_state.md",
+        "staging/truth/current_state.md",
+        "plans/chapter-2-plan.md",
+        "staging/plans/chapter-2-plan.md",
+    ),
+    "memo:settle": (
+        [_MEMO_1, _SETTLE_2],
+        CheckpointType.CHAPTER_MEMO,
+        CheckpointType.STATE_SETTLE,
+        "plans/chapter-1-plan.md",
+        "staging/plans/chapter-1-plan.md",
+        "truth/current_state.md",
+        "staging/truth/current_state.md",
+    ),
+}
+
+
+def _seed(project: Path, queue: list[dict[str, Any]]) -> None:
+    (project / "chapters").mkdir()
+    for n in (1, 2):
+        (project / "chapters" / f"chapter-{n}.md").write_text(
+            f"# Chapter {n}\n正文\n", encoding="utf-8"
+        )
+    state = PipelineState.default(str(project))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = 3
+    state.chapter_loop.step_index = 0
+    state.pending_checkpoint = CheckpointData(type=CheckpointType.NONE)
+    state.pending_re_dispatches = [dict(e) for e in queue]
+    save_state(project, state)
+
+
+def _driver(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(DRIVER), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+
+@pytest.mark.parametrize("hook", ["hook:on", "hook:off"])
+@pytest.mark.parametrize("order", ["settle:memo", "memo:settle"])
+def test_first_raiser_survives_the_exit_cleanup_and_gets_its_review(
+    tmp_path: Path, hook: str, order: str
+) -> None:
+    queue, first_cp, second_cp, first_live, first_staged, second_live, second_staged = ORDERS[order]
+    _seed(tmp_path, queue)
+    first, second = order.split(":")
+
+    run = _driver("run2", str(tmp_path), first, second, hook, "unsaved:off", MARKER)
+    assert run.returncode == 0, run.stderr
+    st = load_state(tmp_path)
+    assert st.pending_checkpoint.type == first_cp  # HEAD: the second's checkpoint
+    assert [e.get("deferred_reason") for e in st.pending_re_dispatches] == ["checkpoint_raised"]
+    staged = tmp_path / first_staged
+    assert staged.exists(), f"exit cleanup wiped the first raiser's product ({order}, {hook})"
+    assert MARKER in staged.read_text(encoding="utf-8")
+    assert not (tmp_path / second_staged).exists()  # the second entry has not run yet
+
+    assert _driver("review", str(tmp_path)).returncode == 0
+    assert MARKER in (tmp_path / first_live).read_text(encoding="utf-8")
+    assert (
+        _driver("run2", str(tmp_path), first, second, "hook:off", "unsaved:off", MARKER).returncode
+        == 0
+    )
+    assert load_state(tmp_path).pending_checkpoint.type == second_cp
+    assert _driver("review", str(tmp_path)).returncode == 0
+    assert MARKER in (tmp_path / second_live).read_text(encoding="utf-8")
+
+
+def test_exit_hook_persists_the_executors_in_memory_result(tmp_path: Path) -> None:
+    """(j) The hook fires between the executor's return and save_state: the in-memory state IS the final state."""
+    queue, first_cp, _, first_live, first_staged, _, _ = ORDERS["settle:memo"]
+    _seed(tmp_path, queue)
+
+    run = _driver("run2", str(tmp_path), "settle", "memo", "hook:on", "unsaved:on", MARKER)
+    assert run.returncode == 0, run.stderr
+    st = load_state(tmp_path)
+    assert st.pending_checkpoint.type == first_cp  # persisted by the hook, not by cmd_next
+    assert [e.get("deferred_reason") for e in st.pending_re_dispatches] == ["checkpoint_raised"]
+    assert (tmp_path / first_staged).exists()
+    assert _driver("review", str(tmp_path)).returncode == 0
+    assert MARKER in (tmp_path / first_live).read_text(encoding="utf-8")
+    assert (
+        _driver(
+            "run2", str(tmp_path), "settle", "memo", "hook:off", "unsaved:off", MARKER
+        ).returncode
+        == 0
+    )
+    assert load_state(tmp_path).pending_checkpoint.type == CheckpointType.CHAPTER_MEMO
+    assert _driver("review", str(tmp_path)).returncode == 0
+    assert MARKER in (tmp_path / "plans" / "chapter-2-plan.md").read_text(encoding="utf-8")
+```
+
+- [ ] **Step 3: 扩展 driver**（`tests/support/redispatch_exit_driver.py`）
+
+模块 docstring 的 Usage 段末尾追加一行：
+
+```python
+    python redispatch_exit_driver.py run2 <project_dir> <settle|memo> <settle|memo> <hook:on|hook:off> <unsaved:on|unsaved:off> <marker>
+```
+
+在 `def _review` 之前插入：
+
+```python
+def _run2(args: argparse.Namespace) -> int:
+    """Spec #125: two raisers in one queue; optionally swallow cmd_next's save so the exit hook
+    persists exactly the executor's in-memory result (spec #125 (j)).
+    """
+    project = Path(args.project_dir)
+    from shenbi.logging import configure_logging
+
+    configure_logging()
+    from shenbi.pipeline import cli, crash_recovery, dispatch_helper
+    from shenbi.pipeline.machine import load_state
+    from shenbi.pipeline.state import PipelineState
+
+    def fake_dispatch(skill: str, project_dir: str, prompt: str, **kwargs: object) -> object:
+        pd = Path(project_dir)
+        ch = (
+            int(prompt.split("[Chapter ")[1].split("]", maxsplit=1)[0])
+            if "[Chapter " in prompt
+            else 1
+        )
+        if skill == "shenbi-state-settling":
+            (pd / "staging" / "truth").mkdir(parents=True, exist_ok=True)
+            (pd / "staging" / "truth" / "current_state.md").write_text(
+                _CURRENT_STATE_STAGED.format(marker=f"{args.marker}-settle-ch{ch}"),
+                encoding="utf-8",
+            )
+        else:
+            (pd / "staging" / "plans").mkdir(parents=True, exist_ok=True)
+            (pd / "staging" / "plans" / f"chapter-{ch}-plan.md").write_text(
+                f"# 第{ch}章 章节备忘\n\n{args.marker}-memo-ch{ch}\n", encoding="utf-8"
+            )
+        return dispatch_helper.DispatchResult(True, 0, "", "")
+
+    dispatch_helper.dispatch_skill = fake_dispatch  # type: ignore[assignment]
+    cli.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
+    captured: list[PipelineState] = []
+    if args.unsaved == "unsaved:on":
+        # cli calls save_state through its module global: replacing it keeps cmd_next from
+        # persisting, so the hook below sees the executor's result and nothing else.
+        cli.save_state = lambda project_dir, state: captured.append(state)  # type: ignore[assignment]
+    rc = cli.cmd_next(argparse.Namespace(project_dir=str(project)))
+    if args.hook == "hook:on":
+        crash_recovery.register_emergency_handlers(
+            project, captured[0] if captured else load_state(project)
+        )
+    return rc
+```
+
+`main()` 里 `review_p = sub.add_parser("review")` 之前插入：
+
+```python
+    run2_p = sub.add_parser("run2")
+    run2_p.add_argument("project_dir")
+    run2_p.add_argument("first", choices=["settle", "memo"])
+    run2_p.add_argument("second", choices=["settle", "memo"])
+    run2_p.add_argument("hook", choices=["hook:on", "hook:off"])
+    run2_p.add_argument("unsaved", choices=["unsaved:on", "unsaved:off"])
+    run2_p.add_argument("marker")
+```
+
+`main()` 的末行 `return rc` 分发改为：
+
+```python
+    if args.mode == "run2":
+        return _run2(args)
+    return _run(args) if args.mode == "run" else _review(args)
+```
+
+- [ ] **Step 4: 写槽守卫直调用例**（`tests/unit/pipeline/test_queue_re_dispatch_gate.py`）
+
+在 `:20` 的 `from shenbi.pipeline import cli`……实际文件 `:19-24` 的导入块里，`from shenbi.pipeline.machine import set_checkpoint` 加在 `from shenbi.pipeline.dispatch_helper import DispatchResult` 之后、`from shenbi.pipeline.state import …` 之前（isort 次序）；`from shenbi.pipeline import cli` 加在 `from shenbi.pipeline.cli import _execute_pending_re_dispatches` 之前：
+
+```python
+from shenbi.pipeline import cli
+from shenbi.pipeline.cli import _execute_pending_re_dispatches
+from shenbi.pipeline.dispatch_helper import DispatchResult
 from shenbi.pipeline.machine import set_checkpoint
+from shenbi.pipeline.state import CheckpointType, PipelineState
 ```
 
 文件末尾追加：
@@ -821,27 +1072,26 @@ class TestSlotGuard:
     def test_pending_checkpoint_with_empty_queue_returns_false(self, tmp_path):
         state = PipelineState.default(str(tmp_path))
         set_checkpoint(state, CheckpointType.ESCALATION, chapter=1)
-        assert _execute_pending_re_dispatches(state, tmp_path) is False
+        with patch.object(cli.log, "warning") as warn:
+            assert _execute_pending_re_dispatches(state, tmp_path) is False
+        warn.assert_not_called()  # spec (i): the loop top's normal state stays silent
 ```
 
-- [ ] **Step 3: 跑新测试确认在 HEAD 上必红**
+- [ ] **Step 5: 跑全部新测试，确认在 HEAD 上必红**
 
 ```bash
-uv run pytest tests/pipeline/test_spec125_batch_semantics.py tests/unit/pipeline/test_queue_re_dispatch_gate.py::TestSlotGuard -p no:cacheprovider -q --no-cov -p no:xdist
+uv run pytest tests/pipeline/test_spec125_redispatch_batch_semantics.py tests/pipeline/test_spec125_redispatch_defer_exit_chain.py tests/unit/pipeline/test_queue_re_dispatch_gate.py::TestSlotGuard -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
-Expected: `test_spec125_batch_semantics.py` 中除 `test_unknown_entry_never_survives_a_drain` 两格（回归钉，HEAD 绿）外全红；`TestSlotGuard::test_pending_checkpoint_holds_a_non_empty_queue` 红（HEAD 派发了 settle）、`::test_pending_checkpoint_with_empty_queue_returns_false` 绿（回归钉）。
+Expected: 进程内文件 26 红／3 绿（绿＝回归钉 `test_unknown_entry_never_survives_a_drain` 两格，HEAD 上本就绿）；子进程文件 5 格全红（HEAD 一批派发两条、第二个检查点胜出）；`TestSlotGuard::test_pending_checkpoint_holds_a_non_empty_queue` 红、`::test_pending_checkpoint_with_empty_queue_returns_false` 绿（回归钉）。
 
-- [ ] **Step 4: 实现**（`src/shenbi/pipeline/cli.py`）
+- [ ] **Step 6: 实现**（`src/shenbi/pipeline/cli.py`）
 
 在 `:267`（`_re_dispatch_g4_must_fix` 之后、`_execute_pending_re_dispatches` 之前）插入：
 
 ```python
 #: spec #125: the two queue skills whose success raises a checkpoint (chapter-tagged).
-_RE_DISPATCH_RAISER_CHECKPOINTS: dict[str, CheckpointType] = {
-    "shenbi-state-settling": CheckpointType.STATE_SETTLE,
-    "shenbi-chapter-planning": CheckpointType.CHAPTER_MEMO,
-}
+_RE_DISPATCH_RAISER_SKILLS = frozenset({"shenbi-state-settling", "shenbi-chapter-planning"})
 #: Queue-entry annotation written when rule 1 (a raise ahead) / rule 2 (a failure ahead) holds it back.
 DEFERRED_BY_RAISE = "checkpoint_raised"
 DEFERRED_BY_FAILURE = "prior_failure"
@@ -859,9 +1109,7 @@ def _re_dispatch_group(entry: dict[str, Any]) -> tuple[str | None, int | None]:
 
 def _is_re_dispatch_raiser(entry: dict[str, Any]) -> bool:
     """A queue entry whose success raises a checkpoint (chapter-tagged settle / planning redo)."""
-    return (
-        entry.get("skill") in _RE_DISPATCH_RAISER_CHECKPOINTS and entry.get("chapter") is not None
-    )
+    return entry.get("skill") in _RE_DISPATCH_RAISER_SKILLS and entry.get("chapter") is not None
 
 
 def _re_dispatch_table_index(entry: dict[str, Any]) -> int:
@@ -1168,35 +1416,33 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
     return True
 ```
 
-- [ ] **Step 5: 跑新测试转绿**
+- [ ] **Step 7: 跑全部新测试转绿**
 
 ```bash
-uv run pytest tests/pipeline/test_spec125_batch_semantics.py tests/unit/pipeline/test_queue_re_dispatch_gate.py -p no:cacheprovider -q --no-cov -p no:xdist
+uv run pytest tests/pipeline/test_spec125_redispatch_batch_semantics.py tests/pipeline/test_spec125_redispatch_defer_exit_chain.py tests/unit/pipeline/test_queue_re_dispatch_gate.py tests/pipeline/test_redispatch_exit_cleanup_chain.py -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
-Expected: 全部 PASS（含 `TestSlotGuard` 两格与既有 `TestRetryFeedbackWiring` 等）。
+Expected: 全部 PASS（进程内 29 例、子进程 9 例（新 5＋既有 #121 的 4）、`test_queue_re_dispatch_gate.py` 全部含 `TestSlotGuard` 两格）。
 
-- [ ] **Step 6: 调整 4 个在「待决＋直调」态下断言派发的既有用例**（规则 4 的契约变更；清槽后断言不变）
+- [ ] **Step 8: 调整 4 个在「待决＋直调」态下断言派发的既有用例**（规则 4 的契约变更；清槽后断言不变）
 
-`tests/pipeline/test_checkpoint_chapter_mismatch_guard.py`：
+`tests/pipeline/test_checkpoint_chapter_mismatch_guard.py`——导入改为：
 
 ```python
-# :16
 from shenbi.pipeline.machine import clear_checkpoint, set_checkpoint
-
-# :17
 from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
 ```
 
-两个用例在 `cli_mod._apply_reject_redo(...)` 之后各加一行：
+`test_mismatch_settle_redo_entry_carries_prompt_and_re_raises`（`:125` 的 `_apply_reject_redo` 之后）与 `test_mismatch_memo_redo_re_raises_chapter_memo`（`:167` 的 `_apply_reject_redo` 之后）各加一行（第三个调用点 `test_mismatch_modify_freezes_cursor_and_queues_redo` 不直调执行器，不动）：
 
 ```python
-clear_checkpoint(
-    state, ReviewDecision.REJECT
-)  # spec #125 rule 4: cmd_review clears the slot before any resume drains the queue
+    cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="…")
+    clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
 ```
 
-`tests/pipeline/test_review_reject.py`：
+（第一行是既有行，只作定位；新增的是第二行。）
+
+`tests/pipeline/test_review_reject.py`——导入改为：
 
 ```python
 from shenbi.pipeline.machine import clear_checkpoint, set_checkpoint
@@ -1206,26 +1452,28 @@ from shenbi.pipeline.state import CheckpointType, PipelineState, ReviewDecision
 `test_per_chapter_reject_queues_settle_redispatch_with_staging`：在 `ran = cli_mod._execute_pending_re_dispatches(state, tmp_path)` 这一行之前加：
 
 ```python
-clear_checkpoint(
-    state, ReviewDecision.REJECT
-)  # spec #125 rule 4: the slot is empty before any resume drains
+    clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
 ```
 
-`tests/unit/pipeline/test_cli.py::TestReDispatchRetryCap::test_failed_entry_dropped_after_retry_cap`：函数内局部导入增一行，循环改为：
+`tests/unit/pipeline/test_cli.py::TestReDispatchRetryCap::test_failed_entry_dropped_after_retry_cap`：函数开头的局部导入为（`ReviewDecision` 并入既有的 state 导入，保持 isort 次序）：
 
 ```python
-from shenbi.pipeline.machine import clear_checkpoint
-from shenbi.pipeline.state import ReviewDecision
-
-# drive the executor across "resumes" until the cap exhausts
-for _ in range(RE_DISPATCH_RETRY_CAP + 2):
-    clear_checkpoint(
-        state, ReviewDecision.APPROVE
-    )  # the human approves the ESCALATION between resumes (spec #125 rule 4)
-    _execute_pending_re_dispatches(state, tmp_path)
+        from shenbi.pipeline.cli import RE_DISPATCH_RETRY_CAP, _execute_pending_re_dispatches
+        from shenbi.pipeline.machine import clear_checkpoint
+        from shenbi.pipeline.state import PipelineState, ReviewDecision
+        from tests.unit.pipeline.conftest import write_chapter_drafts
 ```
 
-- [ ] **Step 7: 跑回归面**
+循环改为（每轮「resume」之前先由人审批准上一轮的 ESCALATION）：
+
+```python
+        # drive the executor across "resumes" until the cap exhausts
+        for _ in range(RE_DISPATCH_RETRY_CAP + 2):
+            clear_checkpoint(state, ReviewDecision.APPROVE)
+            _execute_pending_re_dispatches(state, tmp_path)
+```
+
+- [ ] **Step 9: 跑回归面**
 
 ```bash
 uv run pytest tests/unit/pipeline/test_cli.py tests/unit/pipeline/test_queue_re_dispatch_gate.py \
@@ -1236,272 +1484,24 @@ uv run pytest tests/unit/pipeline/test_cli.py tests/unit/pipeline/test_queue_re_
   tests/pipeline/test_staging_checkpoint_commit_alarms.py tests/unit/pipeline/test_drift_escalation_propagation.py \
   tests/unit/pipeline/test_escalation_pipeline_target_routing.py tests/unit/pipeline/test_chapter_loop.py \
   tests/unit/tools/test_regen_reset.py tests/pipeline/test_crash_recovery.py \
-  tests/pipeline/test_private_imports_lint.py -p no:cacheprovider -q --no-cov -p no:xdist
+  tests/pipeline/test_private_imports_lint.py tests/pipeline/test_spec125_redispatch_batch_semantics.py \
+  tests/pipeline/test_spec125_redispatch_defer_exit_chain.py -p no:cacheprovider -q --no-cov -p no:xdist
 ```
 
 Expected: 全部 PASS（`test_private_imports_lint.py` 过＝未新增私有导入）。
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
-git add src/shenbi/pipeline/cli.py tests/pipeline/test_spec125_batch_semantics.py tests/unit/pipeline/test_queue_re_dispatch_gate.py tests/pipeline/test_checkpoint_chapter_mismatch_guard.py tests/pipeline/test_review_reject.py tests/unit/pipeline/test_cli.py
+git add src/shenbi/pipeline/cli.py tests/pipeline/test_spec125_redispatch_batch_semantics.py tests/pipeline/test_spec125_redispatch_defer_exit_chain.py tests/support/redispatch_exit_driver.py tests/unit/pipeline/test_queue_re_dispatch_gate.py tests/pipeline/test_checkpoint_chapter_mismatch_guard.py tests/pipeline/test_review_reject.py tests/unit/pipeline/test_cli.py
 git commit -m "fix: spec #125 T1 — 重派队列一次排空至多一个检查点（顺延／失败后整批停／因果序消费端归一／槽守卫）"
 ```
 
 ---
 
----
+### Task 2: `pipeline status` 露出待决文案与队列（T2）
 
-### Task 2: 子进程格——退出钩子四格＋保存时态一致性
-
-`复杂度: infra`（触及 `src/shenbi/pipeline/` 或其测试支撑——协调者亲自实现）· `test_kind: tdd_red_green`
-
-**Files:**
-- Modify: `tests/support/redispatch_exit_driver.py`（新增 `run2` 子命令；既有 `run`／`review` 不动）
-- Create: `tests/pipeline/test_spec125_redispatch_defer_exit_chain.py`
-
-**Interfaces:**
-- Consumes: Task 1 的队列语义（`deferred_reason` 键、规则 1 顺延）；`crash_recovery.register_emergency_handlers(project_dir: Path, state: PipelineState) -> None`（公开，`crash_recovery.py:61`）；`cli.save_state`（cli 模块级公开名，`cli.py:36` 自 machine 导入——`cmd_next` 与循环顶都经模块全局名调用，故可被子进程 driver 替换）
-- Produces: driver 子命令 `run2 <project_dir> <first:settle|memo> <second:settle|memo> <hook:on|hook:off> <unsaved:on|unsaved:off> <marker>`（`first`／`second` 只用于命令形状，队列由测试落盘）
-
-- [ ] **Step 1: 写失败测试**（新建 `tests/pipeline/test_spec125_redispatch_defer_exit_chain.py`）
-
-```python
-"""Spec #125 (a) hook-on cells + (j) save-time state consistency, via the subprocess driver.
-
-The cleanup under test is the atexit hook, so the scene runs in a child interpreter.
-- hook:off cells are the controls;
-- hook:on cells prove the FIRST raiser's marked product survives the exit cleanup while the
-  second entry waits its turn (HEAD: both dispatched, the second's checkpoint wins, the first's
-  product is cleared as an orphan at approve);
-- unsaved:on is (j): the driver swallows cmd_next's save_state so the exit hook sees exactly the
-  executor's in-memory result (pending + deferred queue) — and persists THAT.
-"""
-
-from __future__ import annotations
-
-import subprocess
-import sys
-from pathlib import Path
-from typing import Any
-
-import pytest
-
-from shenbi.pipeline.machine import load_state, save_state
-from shenbi.pipeline.state import CheckpointData, CheckpointType, PipelinePhase, PipelineState
-
-DRIVER = Path(__file__).resolve().parents[1] / "support" / "redispatch_exit_driver.py"
-MARKER = "spec125-defer-marker"
-# checkpoint_type values are the queue entry's serialized form (cp.type.value as cli.py writes it).
-_SETTLE_1 = {"skill": "shenbi-state-settling", "checkpoint_type": "per-chapter", "chapter": 1}
-_MEMO_1 = {"skill": "shenbi-chapter-planning", "checkpoint_type": "chapter-memo", "chapter": 1}
-_SETTLE_2 = {"skill": "shenbi-state-settling", "checkpoint_type": "per-chapter", "chapter": 2}
-_MEMO_2 = {"skill": "shenbi-chapter-planning", "checkpoint_type": "chapter-memo", "chapter": 2}
-#: order → (queue, first checkpoint, second checkpoint, first live/staged product, second live/staged product)
-ORDERS: dict[
-    str, tuple[list[dict[str, Any]], CheckpointType, CheckpointType, str, str, str, str]
-] = {
-    "settle:memo": (
-        [_SETTLE_1, _MEMO_2],
-        CheckpointType.STATE_SETTLE,
-        CheckpointType.CHAPTER_MEMO,
-        "truth/current_state.md",
-        "staging/truth/current_state.md",
-        "plans/chapter-2-plan.md",
-        "staging/plans/chapter-2-plan.md",
-    ),
-    "memo:settle": (
-        [_MEMO_1, _SETTLE_2],
-        CheckpointType.CHAPTER_MEMO,
-        CheckpointType.STATE_SETTLE,
-        "plans/chapter-1-plan.md",
-        "staging/plans/chapter-1-plan.md",
-        "truth/current_state.md",
-        "staging/truth/current_state.md",
-    ),
-}
-
-
-def _seed(project: Path, queue: list[dict[str, Any]]) -> None:
-    (project / "chapters").mkdir()
-    for n in (1, 2):
-        (project / "chapters" / f"chapter-{n}.md").write_text(
-            f"# Chapter {n}\n正文\n", encoding="utf-8"
-        )
-    state = PipelineState.default(str(project))
-    state.phase = PipelinePhase.CHAPTER_LOOP
-    state.chapter_loop.current_chapter = 3
-    state.chapter_loop.step_index = 0
-    state.pending_checkpoint = CheckpointData(type=CheckpointType.NONE)
-    state.pending_re_dispatches = [dict(e) for e in queue]
-    save_state(project, state)
-
-
-def _driver(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(DRIVER), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-
-
-@pytest.mark.parametrize("hook", ["hook:on", "hook:off"])
-@pytest.mark.parametrize("order", ["settle:memo", "memo:settle"])
-def test_first_raiser_survives_the_exit_cleanup_and_gets_its_review(
-    tmp_path: Path, hook: str, order: str
-) -> None:
-    queue, first_cp, second_cp, first_live, first_staged, second_live, second_staged = ORDERS[order]
-    _seed(tmp_path, queue)
-    first, second = order.split(":")
-
-    run = _driver("run2", str(tmp_path), first, second, hook, "unsaved:off", MARKER)
-    assert run.returncode == 0, run.stderr
-    st = load_state(tmp_path)
-    assert st.pending_checkpoint.type == first_cp  # HEAD: the second's checkpoint
-    assert [e.get("deferred_reason") for e in st.pending_re_dispatches] == ["checkpoint_raised"]
-    staged = tmp_path / first_staged
-    assert staged.exists(), f"exit cleanup wiped the first raiser's product ({order}, {hook})"
-    assert MARKER in staged.read_text(encoding="utf-8")
-    assert not (tmp_path / second_staged).exists()  # the second entry has not run yet
-
-    assert _driver("review", str(tmp_path)).returncode == 0
-    assert MARKER in (tmp_path / first_live).read_text(encoding="utf-8")
-    assert (
-        _driver("run2", str(tmp_path), first, second, "hook:off", "unsaved:off", MARKER).returncode
-        == 0
-    )
-    assert load_state(tmp_path).pending_checkpoint.type == second_cp
-    assert _driver("review", str(tmp_path)).returncode == 0
-    assert MARKER in (tmp_path / second_live).read_text(encoding="utf-8")
-
-
-def test_exit_hook_persists_the_executors_in_memory_result(tmp_path: Path) -> None:
-    """(j) The hook fires between the executor's return and save_state: the in-memory state IS the final state."""
-    queue, first_cp, _, first_live, first_staged, _, _ = ORDERS["settle:memo"]
-    _seed(tmp_path, queue)
-
-    run = _driver("run2", str(tmp_path), "settle", "memo", "hook:on", "unsaved:on", MARKER)
-    assert run.returncode == 0, run.stderr
-    st = load_state(tmp_path)
-    assert st.pending_checkpoint.type == first_cp  # persisted by the hook, not by cmd_next
-    assert [e.get("deferred_reason") for e in st.pending_re_dispatches] == ["checkpoint_raised"]
-    assert (tmp_path / first_staged).exists()
-    assert _driver("review", str(tmp_path)).returncode == 0
-    assert MARKER in (tmp_path / first_live).read_text(encoding="utf-8")
-    assert (
-        _driver(
-            "run2", str(tmp_path), "settle", "memo", "hook:off", "unsaved:off", MARKER
-        ).returncode
-        == 0
-    )
-    assert load_state(tmp_path).pending_checkpoint.type == CheckpointType.CHAPTER_MEMO
-    assert _driver("review", str(tmp_path)).returncode == 0
-    assert MARKER in (tmp_path / "plans" / "chapter-2-plan.md").read_text(encoding="utf-8")
-```
-
-- [ ] **Step 2: 扩展 driver**（`tests/support/redispatch_exit_driver.py`）
-
-模块 docstring 的 Usage 段末尾追加一行：
-
-```python
-    python redispatch_exit_driver.py run2 <project_dir> <settle|memo> <settle|memo> <hook:on|hook:off> <unsaved:on|unsaved:off> <marker>
-```
-
-在 `def _review` 之前插入：
-
-```python
-def _run2(args: argparse.Namespace) -> int:
-    """Spec #125: two raisers in one queue; optionally swallow cmd_next's save so the exit hook
-    persists exactly the executor's in-memory result (spec #125 (j))."""
-    project = Path(args.project_dir)
-    from shenbi.logging import configure_logging
-
-    configure_logging()
-    from shenbi.pipeline import cli, crash_recovery, dispatch_helper
-    from shenbi.pipeline.machine import load_state
-    from shenbi.pipeline.state import PipelineState
-
-    def fake_dispatch(skill: str, project_dir: str, prompt: str, **kwargs: object) -> object:
-        pd = Path(project_dir)
-        ch = (
-            int(prompt.split("[Chapter ")[1].split("]", maxsplit=1)[0])
-            if "[Chapter " in prompt
-            else 1
-        )
-        if skill == "shenbi-state-settling":
-            (pd / "staging" / "truth").mkdir(parents=True, exist_ok=True)
-            (pd / "staging" / "truth" / "current_state.md").write_text(
-                _CURRENT_STATE_STAGED.format(marker=f"{args.marker}-settle-ch{ch}"),
-                encoding="utf-8",
-            )
-        else:
-            (pd / "staging" / "plans").mkdir(parents=True, exist_ok=True)
-            (pd / "staging" / "plans" / f"chapter-{ch}-plan.md").write_text(
-                f"# 第{ch}章 章节备忘\n\n{args.marker}-memo-ch{ch}\n", encoding="utf-8"
-            )
-        return dispatch_helper.DispatchResult(True, 0, "", "")
-
-    dispatch_helper.dispatch_skill = fake_dispatch  # type: ignore[assignment]
-    cli.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
-    captured: list[PipelineState] = []
-    if args.unsaved == "unsaved:on":
-        # cli calls save_state through its module global: replacing it keeps cmd_next from
-        # persisting, so the hook below sees the executor's result and nothing else.
-        cli.save_state = lambda project_dir, state: captured.append(state)  # type: ignore[assignment]
-    rc = cli.cmd_next(argparse.Namespace(project_dir=str(project)))
-    if args.hook == "hook:on":
-        crash_recovery.register_emergency_handlers(
-            project, captured[0] if captured else load_state(project)
-        )
-    return rc
-```
-
-`main()` 里 `review_p = sub.add_parser("review")` 之前插入：
-
-```python
-    run2_p = sub.add_parser("run2")
-    run2_p.add_argument("project_dir")
-    run2_p.add_argument("first", choices=["settle", "memo"])
-    run2_p.add_argument("second", choices=["settle", "memo"])
-    run2_p.add_argument("hook", choices=["hook:on", "hook:off"])
-    run2_p.add_argument("unsaved", choices=["unsaved:on", "unsaved:off"])
-    run2_p.add_argument("marker")
-```
-
-`main()` 的末行 `return rc` 分发改为：
-
-```python
-    if args.mode == "run2":
-        return _run2(args)
-    return _run(args) if args.mode == "run" else _review(args)
-```
-
-- [ ] **Step 3: 确认红绿**
-
-Task 1 已合入本分支的前提下，先验证这些格在**撤掉 Task 1 实现**时必红不可行（实现已在），改为回撤验证（阶段 7 的「回归红绿回撤」一并做）：此处直接跑绿。
-
-```bash
-uv run pytest tests/pipeline/test_spec125_redispatch_defer_exit_chain.py tests/pipeline/test_redispatch_exit_cleanup_chain.py -p no:cacheprovider -q --no-cov -p no:xdist
-```
-
-Expected: 新文件 5 格 PASS；既有 `test_redispatch_exit_cleanup_chain.py` 4 格仍 PASS（`run`／`review` 未动）。
-
-HEAD 上的必红证据在阶段 7 回撤验证里留档：`git stash` 掉 `src/shenbi/pipeline/cli.py` 的实现后重跑，Expected: 新文件 5 格全红（HEAD 一批派发两条、第二个检查点胜出；unsaved 格盘态待决≠第一个检查点），然后 `git stash pop` 复原。
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add tests/support/redispatch_exit_driver.py tests/pipeline/test_spec125_redispatch_defer_exit_chain.py
-git commit -m "test: spec #125 (a)(j) — 退出钩子四格＋保存时态一致性（子进程 driver run2）"
-```
-
----
-
-### Task 3: `pipeline status` 露出待决文案与队列（T2）
-
-`复杂度: infra`（触及 `src/shenbi/pipeline/` 或其测试支撑——协调者亲自实现）· `test_kind: tdd_red_green`
+`复杂度: infra`（触及 `src/shenbi/pipeline/`——协调者亲自实现）· `test_kind: tdd_red_green`
 
 **Files:**
 - Modify: `src/shenbi/pipeline/cli.py:1014-1041`（`cmd_status`；行号在 Task 1 落地后以 `def cmd_status` 定位）
@@ -1531,7 +1531,7 @@ from shenbi.pipeline.state import (
 def test_status_exposes_checkpoint_context_and_queue(
     self, tmp_path: Path, sample_seed_content: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """spec #125 T2: the human sees the pending checkpoint's text and the queue with deferral reasons."""
+    """Spec #125 T2: the human sees the pending checkpoint's text and the queue with deferral reasons."""
     project_dir = _init_project(tmp_path, monkeypatch, sample_seed_content)
     state = load_state(project_dir)
     state.pending_checkpoint = CheckpointData(
@@ -1614,10 +1614,10 @@ git commit -m "feat: spec #125 T2 — pipeline status 露出待决检查点文�
 
 | Spec 验收 | Task | 测试 |
 |---|---|---|
-| 1 T1–T2 判据全绿 | 1–3 | 各 task 测试＋阶段 7 `just check` |
-| 2 回放实证 A–C（含 C 的 reject／modify 两入口与在飞倒序队列） | 1、2 | (a) `test_two_raisers_each_get_their_own_checkpoint`、(b) `test_failure_before_raiser_defers_raiser_and_keeps_order`／`test_dropped_predecessor_lets_settle_run_on_unchanged_chapter`、(b′) `test_unrelated_failure_still_holds_a_raiser`、(c) `test_per_chapter_decision_puts_revision_before_queued_settle`、(d) `…with_failing_revision_escalates_before_settle`、(e) `test_in_flight_inverted_queue_is_normalised_at_drain`、Task 2 四格 |
+| 1 T1–T2 判据全绿 | 1–2 | 各 task 测试＋阶段 7 `just check` |
+| 2 回放实证 A–C（含 C 的 reject／modify 两入口与在飞倒序队列） | 1 | (a) `test_two_raisers_each_get_their_own_checkpoint`、(b) `test_failure_before_raiser_defers_raiser_and_keeps_order`／`test_dropped_predecessor_lets_settle_run_on_unchanged_chapter`、(b′) `test_unrelated_failure_still_holds_a_raiser`、(c) `test_per_chapter_decision_puts_revision_before_queued_settle`、(d) `…with_failing_revision_escalates_before_settle`、(e) `test_in_flight_inverted_queue_is_normalised_at_drain`、子进程四格 `test_first_raiser_survives_the_exit_cleanup_and_gets_its_review` |
 | 3 回放实证 D（修后不再产生滞留） | 1 | (b) 末尾 `not (project / "staging").exists()`＋孤儿哨兵零点火 |
-| 4 回放实证 E（ESCALATION 存活到人审） | 1 | (i) `test_step_raised_escalation_holds_the_queue`＋`TestSlotGuard` |
+| 4 回放实证 E（ESCALATION 存活到人审） | 1 | (i) `test_step_raised_escalation_holds_the_queue`＋`TestSlotGuard`；(j) `test_exit_hook_persists_the_executors_in_memory_result` |
 | 5 回放实证 F（派生重算在祖先落地／出队后执行） | 1 | (f) 三支 |
 | 6 实弹验收 | — | 随用户令，不在本 plan（vol1 现存队列 1 条，不触发顺延） |
 
@@ -1638,9 +1638,9 @@ git commit -m "feat: spec #125 T2 — pipeline status 露出待决检查点文�
 | 槽守卫前移到空队列早退之前 | `TestSlotGuard::test_pending_checkpoint_with_empty_queue_returns_false` |
 | unknown 检查移到顺延判定之后 | (g) `test_unknown_entry_never_survives_a_drain[raise]` |
 
-回归红绿回撤（Task 2 的格）：`git stash push -- src/shenbi/pipeline/cli.py` → 新 driver 测试 5 格全红 → `git stash pop` → 5 格全绿。
+子进程格与进程内格的「HEAD 必红」证据＝Task 1 Step 5 的实跑输出（测试先于实现落盘，红在先、绿在后）。
 
 ## 回归面与门禁
 
-- 每 task 收尾：上文「回归面」17 文件命令全绿（Task 1 调整 4 个既有用例后）。
+- 每 task 收尾：上文「回归面」命令（17 文件＋两个新 spec125 测试文件）全绿（Task 1 调整 4 个既有用例后）。
 - 阶段 7：`just check` 全绿。
