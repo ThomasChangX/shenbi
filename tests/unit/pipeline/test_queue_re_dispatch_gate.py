@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from shenbi.pipeline import cli
 from shenbi.pipeline.cli import _execute_pending_re_dispatches
 from shenbi.pipeline.dispatch_helper import DispatchResult
+from shenbi.pipeline.machine import set_checkpoint
 from shenbi.pipeline.state import CheckpointType, PipelineState
 
 
@@ -146,3 +148,34 @@ class TestQueueDrainSuccessGate:
             _execute_pending_re_dispatches(state, tmp_path)
         cp = state.pending_checkpoint
         assert cp is not None and cp.type == CheckpointType.STATE_SETTLE
+
+
+class TestSlotGuard:
+    """spec #125 rule 4: a pending checkpoint holds the queue.
+
+    The guard sits AFTER the empty-queue early return — a pending checkpoint
+    with an empty queue is the loop-top's normal state and must stay silent.
+    """
+
+    def test_pending_checkpoint_holds_a_non_empty_queue(self, tmp_path):
+        state = _state(tmp_path)
+        set_checkpoint(state, CheckpointType.ESCALATION, chapter=1, context="stuck")
+        calls: list[str] = []
+
+        def _dispatch(skill, project_dir, prompt, **kwargs):
+            calls.append(skill)
+            return DispatchResult(True, 0, "", "")
+
+        with patch("shenbi.pipeline.dispatch_helper.dispatch_skill", _dispatch):
+            assert _execute_pending_re_dispatches(state, tmp_path) is True
+        assert calls == []  # nothing dispatched behind a pending checkpoint
+        assert [e["skill"] for e in state.pending_re_dispatches] == ["shenbi-state-settling"]
+        assert state.pending_checkpoint.type == CheckpointType.ESCALATION
+        assert state.pending_checkpoint.context == "stuck"
+
+    def test_pending_checkpoint_with_empty_queue_returns_false(self, tmp_path):
+        state = PipelineState.default(str(tmp_path))
+        set_checkpoint(state, CheckpointType.ESCALATION, chapter=1)
+        with patch.object(cli.log, "warning") as warn:
+            assert _execute_pending_re_dispatches(state, tmp_path) is False
+        warn.assert_not_called()  # spec (i): the loop top's normal state stays silent

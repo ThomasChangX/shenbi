@@ -1126,7 +1126,8 @@ class TestReDispatchRetryCap:
 
     def test_failed_entry_dropped_after_retry_cap(self, tmp_path, monkeypatch):
         from shenbi.pipeline.cli import RE_DISPATCH_RETRY_CAP, _execute_pending_re_dispatches
-        from shenbi.pipeline.state import PipelineState
+        from shenbi.pipeline.machine import clear_checkpoint
+        from shenbi.pipeline.state import PipelineState, ReviewDecision
         from tests.unit.pipeline.conftest import write_chapter_drafts
 
         write_chapter_drafts(tmp_path, (8,))
@@ -1152,6 +1153,7 @@ class TestReDispatchRetryCap:
 
         # drive the executor across "resumes" until the cap exhausts
         for _ in range(RE_DISPATCH_RETRY_CAP + 2):
+            clear_checkpoint(state, ReviewDecision.APPROVE)
             _execute_pending_re_dispatches(state, tmp_path)
 
         assert not state.pending_re_dispatches, "entry must be dropped after the retry cap"
