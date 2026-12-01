@@ -25,12 +25,13 @@
 ### Task 1: `_complete_chapter` 槽守卫（infra）
 
 **复杂度:** infra（`src/shenbi/pipeline/` 在 §Profile·infra 清单——协调者亲自实现，不分派）
-**test_kind:** tdd_red_green（主用例 HEAD 红→修复绿；另两条同 task 的回归钉为 regression_guard，HEAD 即绿、修复后必须保持绿）
+**test_kind:** tdd_red_green（主用例 HEAD 红→修复绿）；两条回归钉为 characterization（行为保持：HEAD 即绿、修复后必须保持绿；不适用阶段 7 的 `regression_guard` 撤修复回撤义务——撤掉槽守卫它们仍绿）
 
 **Files:**
 - Modify: `src/shenbi/pipeline/chapter_loop.py:69`（machine import 追加 `is_at_checkpoint`）
-- Modify: `src/shenbi/pipeline/chapter_loop.py:2468-2474`（docstring 返回值契约）
+- Modify: `src/shenbi/pipeline/chapter_loop.py:2469-2473`（docstring 返回值契约）
 - Modify: `src/shenbi/pipeline/chapter_loop.py:2544-2554`（`per_chapter_review_enabled` 支内加槽守卫）
+- Modify: `tests/pipeline/test_routing_semantics_guards.py:13-20`（import 区追加 `import pytest`）
 - Test: `tests/pipeline/test_routing_semantics_guards.py:58-75`（扩展既有用例）＋同文件新增两条回归钉
 
 **Interfaces:**
@@ -39,7 +40,7 @@
   - `set_checkpoint(state, checkpoint_type: CheckpointType, chapter: int | None = None, artifact: str | None = None, context: str | None = None, options: list[str] | None = None) -> None` — `machine.py:69-87`。
   - `state.chapter_loop.per_chapter_review_enabled: bool` — `state.py:218`（缺省 `True`）。
   - `CheckpointType.ESCALATION` / `CheckpointType.PER_CHAPTER` / `CheckpointType.NONE` — `state.py`（经 `shenbi.pipeline.state` 导出）。
-  - `cl.PENDING_REPORT` 既有测试常量（「待人机复核 (resonance_pending)」共振报告文案，`test_routing_semantics_guards.py:22-29`）。
+  - `tests/pipeline/test_routing_semantics_guards.py::PENDING_REPORT` 既有测试常量（「待人机复核 (resonance_pending)」共振报告文案，`test_routing_semantics_guards.py:22-29`；**不是** `chapter_loop` 属性）。
 - Produces:
   - `_complete_chapter(state: PipelineState, chapter: int) -> bool`（签名不变；语义：`True` = 需要人审——新升 PER_CHAPTER **或** 保留既有待决检查点；`False` = auto 推进）。
   - structlog 事件 `per_chapter_deferred_by_checkpoint`，字段 `chapter: int`、`checkpoint: str`（`CheckpointType.value`）。
@@ -48,7 +49,7 @@
 
 在 `tests/pipeline/test_routing_semantics_guards.py` 中：
 
-(a) 把既有用例 `test_resonance_pending_blocks_chapter_completion`（`:58-75`）签名扩为 `(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)`，在函数体开头加日志 spy，并在既有断言后追加「穿过 `_complete_chapter`」的断言：
+(a) 先在 import 区（`from pathlib import Path` 之后）加 `import pytest`（测试签名注解需要；缺了 ruff F821 / basedpyright strict 会红）。把既有用例 `test_resonance_pending_blocks_chapter_completion`（`:58-75`）签名扩为 `(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)`，在函数体开头加日志 spy（记录级别，用于判别 `log.warning`），并在既有断言后追加「穿过 `_complete_chapter`」的断言：
 
 ```python
 def test_resonance_pending_blocks_chapter_completion(
@@ -58,9 +59,11 @@ def test_resonance_pending_blocks_chapter_completion(
     unevaluatable hard gate — routing raises ESCALATION for adjudication,
     and chapter completion must retain it (spec #126).
     """
-    seen: list[tuple[str, dict[str, object]]] = []
+    seen: list[tuple[str, str, dict[str, object]]] = []
     for level in ("info", "warning", "error"):
-        monkeypatch.setattr(cl.log, level, lambda event, _s=seen, **kw: _s.append((event, kw)))
+        monkeypatch.setattr(
+            cl.log, level, lambda event, _l=level, _s=seen, **kw: _s.append((_l, event, kw))
+        )
 
     report = tmp_path / "audits" / "chapter-2-resonance.md"
     report.parent.mkdir(parents=True)
@@ -87,17 +90,18 @@ def test_resonance_pending_blocks_chapter_completion(
     assert state.chapter_loop.current_chapter == 3
     assert state.chapter_loop.step_index == 0
 
-    deferred = [kw for ev, kw in seen if ev == "per_chapter_deferred_by_checkpoint"]
+    deferred = [(lvl, kw) for lvl, ev, kw in seen if ev == "per_chapter_deferred_by_checkpoint"]
     assert len(deferred) == 1
-    assert deferred[0]["chapter"] == 2
-    assert deferred[0]["checkpoint"] == CheckpointType.ESCALATION.value
+    assert deferred[0][0] == "warning"  # spec T1 pins log.warning，info 不算
+    assert deferred[0][1]["chapter"] == 2
+    assert deferred[0][1]["checkpoint"] == CheckpointType.ESCALATION.value
 ```
 
 (b) 同文件追加两条回归钉：
 
 ```python
 def test_complete_chapter_sets_per_chapter_without_pending(tmp_path: Path) -> None:
-    """Regression (spec #126): the no-pending path keeps the exact HEAD
+    """Characterization (spec #126): the no-pending path keeps the exact HEAD
     behaviour — PER_CHAPTER with the generic completion context.
     """
     state = PipelineState.default(str(tmp_path))
@@ -115,7 +119,7 @@ def test_complete_chapter_sets_per_chapter_without_pending(tmp_path: Path) -> No
 
 
 def test_complete_chapter_auto_mode_keeps_pending_and_returns_false(tmp_path: Path) -> None:
-    """Regression (spec #126): the per_chapter_review_enabled=False branch is
+    """Characterization (spec #126): the per_chapter_review_enabled=False branch is
     unchanged — returns False and does not clear an existing pending
     checkpoint (the loop top stops on it, not this function).
     """
@@ -150,7 +154,7 @@ Expected: `1 failed, 8 passed`（本文件现存 7 用例＋新增 2 回归钉=9
 from shenbi.pipeline.machine import is_at_checkpoint, save_state, set_checkpoint
 ```
 
-`src/shenbi/pipeline/chapter_loop.py:2468-2473` docstring 改为：
+`src/shenbi/pipeline/chapter_loop.py:2469-2473` docstring 改为：
 
 ```python
 def _complete_chapter(state: PipelineState, chapter: int) -> bool:
@@ -201,7 +205,9 @@ Expected: `9 passed`。
 Run: `uv run mypy src/shenbi/pipeline/chapter_loop.py` 且 `uv run basedpyright tests/pipeline/test_routing_semantics_guards.py src/shenbi/pipeline/chapter_loop.py`
 Expected: both exit 0（无新增 error）。
 
-- [ ] **Step 6: Commit（显式 pathspec）**
+- [ ] **Step 6: 同轮更新 spec-deviations + Commit（显式 pathspec）**
+
+先在 `.superpowers/sdd/2026-12-01-spec126-chapter-complete-checkpoint-overwrite/spec-deviations.md` 追加 `### T1` 段（SDD 核心原则 4：commit 当轮即更新）：记录「PER_CHAPTER 不补升、人审 ESCALATION 时需覆盖逐章评审面（context 不提示）」与执行期发现的任何偏差。
 
 ```bash
 git add src/shenbi/pipeline/chapter_loop.py tests/pipeline/test_routing_semantics_guards.py
@@ -221,7 +227,10 @@ Expected: 全绿（exit 0；两段 pytest 全过）。
 | 2. 回放：默认配置＋resonance_pending → `_complete_chapter` 后待决＝escalation（HEAD 为 per-chapter） | T1 | `test_resonance_pending_blocks_chapter_completion`（Step 2 HEAD 红 → Step 4 绿，同断言两态可判别） |
 | 3. 实弹验收（随用户令） | —（gated） | 不在本 plan：需真实续跑窗口；离线不可验（F947），实弹随用户令 |
 
-## 风险与取舍（来自 spec §3，执行期记 spec-deviations）
+## 风险与取舍
 
-- PER_CHAPTER 被保留的 ESCALATION 挤掉后不补升；检查点 context 不提示「逐章评审已并入」——执行期在 `spec-deviations.md ### T1` 记录该人工动作。
-- bundle 双待决单槽覆写、ESCALATION reject 不重评不重做、决议面反馈跨章/死键——§3 范围外已登记，本 plan 不修。
+**以 spec §3 全文为准**（本段仅为执行提醒，不替代 spec）：
+
+- 步调：多一次人审（与 #125 规则 4 同族）。
+- PER_CHAPTER 被保留的 ESCALATION 挤掉后不补升；检查点 context 不提示「逐章评审已并入」——执行期在 `spec-deviations.md ### T1` 记录该人工动作与偏差。
+- 范围外（spec §3 已登记，本 plan 不修）：步骤内升 ESCALATION 后循环继续跑下一步（队列空时；`per_chapter_review_enabled=False` 可静默过关）；`--auto` 自动提交路径静默清除带标记产物；bundle 双待决单槽覆写；ESCALATION reject 不重评不重做；决议面反馈跨章/死键。
