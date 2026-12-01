@@ -109,6 +109,7 @@ ALL_ENUMS: dict[str, Any] = {
     "NovelStatus": NovelStatus,
     "WriteMode": WriteMode,
     "FailureClass": FailureClass,
+    "RedispatchDeferredReason": RedispatchDeferredReason,  # spec #125
 }
 
 #: plan_format 版本集（spec #82 r7/F2——三处令牌比较消费常量（cp :247/:251/:259），

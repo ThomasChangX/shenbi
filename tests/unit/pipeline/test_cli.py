@@ -166,6 +166,8 @@ class TestStatusCommand:
         assert result["phase"] == "genesis"
         assert result["pending_checkpoint"] is None
         assert result["current_chapter"] == 0
+        assert result["checkpoint_context"] is None  # spec #125: no checkpoint → no text
+        assert result["pending_re_dispatches"] == []  # spec #125: empty queue → empty list
 
     def test_status_missing_project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Querying a project with no state file returns non-zero."""

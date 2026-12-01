@@ -16,9 +16,9 @@ def test_registry_has_full_domain_count() -> None:
     # Exact count pins the registry against silent row loss.
     # C37: RecoveryStrategy row removed with dead recovery.py (44 -> 43).
     # spec #80 T9: facts 四域入册 (43 -> 47: PropOp/CounterOp/IdentityOp/FactsDim).
-    assert len(rows) == 50, (
-        f"registry row count changed: {len(rows)}"  # spec #106 T1: +ResonancePolicyMode 一行
-    )
+    # spec #106 T1: +ResonancePolicyMode 一行 (48 -> 49)。
+    # spec #125: +RedispatchDeferredReason 一行 (50 -> 51).
+    assert len(rows) == 51, f"registry row count changed: {len(rows)}"
 
 
 def test_every_row_resolves_with_equal_values() -> None:
