@@ -6,7 +6,7 @@
 
 **Architecture:** 全部改动落在既有执行器 `cli._execute_pending_re_dispatches`（唯一消费点，src 内唯一调用方 `cli.py:527`）与 `cli.cmd_status`：入口加槽守卫、按 `DERIVED_TRUTH_MAP` 声明次序做组内归一、批内升检查点／失败后整批顺延（条目带 `deferred_reason` 键，`state.py` 序列化原样 round-trip）、队列按原下标重建；不新建机制、不改队列格式、不加 FAIL 门。测试走公开 seam（`cli.cmd_next` 排空＋`cli.cmd_review` 裁决，仅打桩 LLM／G4／`run_chapter_step`），钩子已启动格走子进程 driver。
 
-**Tech Stack:** Python 3.12、pytest（`uv run pytest`）、structlog、既有 `crash_recovery.register_emergency_handlers` 退出钩子、`tests/support/redispatch_exit_driver.py` 子进程 driver。
+**Tech Stack:** Python 3.11+（`requires-python = ">=3.11"`；CI 矩阵 3.11／3.12，本地 3.12）、pytest（`uv run pytest`）、structlog、既有 `crash_recovery.register_emergency_handlers` 退出钩子、`tests/support/redispatch_exit_driver.py` 子进程 driver。
 
 **Spec:** `docs/superpowers/specs/2026-11-29-spec125-redispatch-queue-single-checkpoint-slot.md`（r3.5，main `e1ecc698`）。
 

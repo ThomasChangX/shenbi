@@ -169,6 +169,24 @@ class TestStatusCommand:
         assert result["checkpoint_context"] is None  # spec #125: no checkpoint → no text
         assert result["pending_re_dispatches"] == []  # spec #125: empty queue → empty list
 
+    def test_status_context_is_null_without_a_checkpoint(
+        self, tmp_path: Path, sample_seed_content: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A NONE-typed checkpoint carrying a stray context (hand-edited / legacy state) must not
+        surface as text: checkpoint_context is gated on the checkpoint type, like pending_checkpoint.
+        """
+        project_dir = _init_project(tmp_path, monkeypatch, sample_seed_content)
+        state = load_state(project_dir)
+        state.pending_checkpoint = CheckpointData(type=CheckpointType.NONE, context="stray")
+        save_state(project_dir, state)
+
+        rc, out = _run(["status", str(project_dir)], monkeypatch)
+        result = json.loads(out)
+
+        assert rc == 0
+        assert result["pending_checkpoint"] is None
+        assert result["checkpoint_context"] is None
+
     def test_status_missing_project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Querying a project with no state file returns non-zero."""
         rc, out = _run(["status", str(tmp_path / "nonexistent")], monkeypatch)

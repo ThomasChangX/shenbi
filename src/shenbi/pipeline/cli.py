@@ -1149,7 +1149,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             "pending_checkpoint": cp.type.value if cp.type != CheckpointType.NONE else None,
             "checkpoint_chapter": cp.chapter,
             "checkpoint_artifact": cp.artifact,
-            "checkpoint_context": cp.context,
+            "checkpoint_context": cp.context if cp.type != CheckpointType.NONE else None,
             "pending_re_dispatches": [
                 {
                     "skill": e.get("skill"),
