@@ -1,10 +1,10 @@
 # Spec #126 · 章节完成检查点不得覆写待决检查点（chapter-complete-checkpoint-overwrite）
 
-**日期**：2026-12-01｜ **系列**：实现审计清偿批（#125 价值门第 5、6 轮与阶段 3 设计审查登记的范围外项立项）｜ **状态**：Design（r1，2026-12-01）｜ **优先级**：🟠 P1
+**日期**：2026-12-01｜ **系列**：实现审计清偿批（#125 价值门第 5、6 轮与阶段 3 设计审查登记的范围外项立项）｜ **状态**：Design（r1.1，2026-12-02 阶段 2 事实核实修正）｜ **优先级**：🟠 P1
 
 **动机证据**（HEAD `f2f86127`，`src/shenbi/pipeline/chapter_loop.py`；实证＝代码阅读＋#125 第 6 轮 fresh-context 驳斥者直调 `_complete_chapter` 的双配置探针：默认配置 `before=escalation -> after=per-chapter`）：
 - `route_revision_after_resonance`（`:3456-3467`）在 `cs.audit_results["resonance_pending"]` 时升 ESCALATION——文案「resonance 硬门待人机复核……章节不得静默过关」；现网由审计波次收尾 `_wave_close_for_n`（`:3237`）调用，其后 `_run_audit_wave_step` 无条件 `_advance`（`:4484`）。
-- `_complete_chapter`（`:2544-2553`）在 `per_chapter_review_enabled` 时**无条件** `set_checkpoint(PER_CHAPTER)`——单待决槽盲覆写（`src/shenbi/pipeline/machine.py:69-87`）：同一步升起的 ESCALATION 被通用的「Chapter N complete」替换，人审拿不到硬门裁定请求，「不得静默过关」落空。默认配置下每个 `resonance_pending` 章节必经。
+- `_complete_chapter`（`:2544-2553`）在 `per_chapter_review_enabled` 时**无条件** `set_checkpoint(PER_CHAPTER)`——单待决槽盲覆写（`src/shenbi/pipeline/machine.py:69-87`）：同一编排轮内（审计波次步升起的 ESCALATION 在修订步收尾 `_advance`→`_complete_chapter` 时被覆写）被通用的「Chapter N complete」替换，人审拿不到硬门裁定请求，「不得静默过关」落空。默认配置、重派队列为空的正常路径下每个 `resonance_pending` 章节必经（队列非空时 #125 规则 4 先行截停，ESCALATION 幸存）。
 - `chapter_loop.py` 全文零处 `is_at_checkpoint`：步骤运行器从不因槽内已有检查点而停。
 - 既有测试 `tests/pipeline/test_routing_semantics_guards.py::test_resonance_pending_blocks_chapter_completion` 的 docstring 写明相反意图（「The per-chapter checkpoint must not rise silently over an unevaluatable hard gate」），却只断言到路由函数升 ESCALATION，未穿过 `_complete_chapter`。
 
@@ -26,7 +26,7 @@
 
 ### T1 · `_complete_chapter` 槽守卫
 
-- `_complete_chapter`（`chapter_loop.py:2468-2554`）在游标推进之后、`set_checkpoint(PER_CHAPTER)` 之前：`if is_at_checkpoint(state): log.warning("per_chapter_deferred_by_checkpoint", ...)` 并 `return True`（点名被保留的检查点类型与章号）。`per_chapter_review_enabled=False` 支不变。
+- `_complete_chapter`（`chapter_loop.py:2468-2554`）在游标推进之后、`per_chapter_review_enabled` 支内且 `set_checkpoint(PER_CHAPTER)` 之前：`if is_at_checkpoint(state): log.warning("per_chapter_deferred_by_checkpoint", ...)` 并 `return True`（点名被保留的检查点类型与章号）。`per_chapter_review_enabled=False` 支不变（仍 `return False`）。
 - 测试：扩 `test_resonance_pending_blocks_chapter_completion` 穿过 `_complete_chapter`（默认配置）——断言待决仍＝escalation、context 仍含「resonance 硬门」、游标已进下一章 step 0、返回 True；无待决时行为不变（回归钉）；`per_chapter_review_enabled=False` 支不受影响（回归钉）。HEAD 必红（HEAD 待决＝per-chapter）。
 - 判据：默认配置下 resonance_pending ESCALATION 存活到人审；`just check` 全绿。
 
@@ -40,7 +40,11 @@
 
 - 步调：多一次人审（与 #125 规则 4 同族）。
 - PER_CHAPTER 被保留的 ESCALATION 挤掉后不再补升：该章的逐章评审面由人审 ESCALATION 时一并完成（已知取舍，执行期记 spec-deviations）。
-- 范围外（既有、不动）：步骤内升 ESCALATION 后循环继续跑下一步（队列空时）；`--auto` 的自动提交路径静默清除带标记产物（#125 实证 D 第二条下游）。
+- 范围外（既有、不动）：
+  - 步骤内升 ESCALATION 后循环继续跑下一步（队列空时）；`per_chapter_review_enabled=False` 配置下该形态可静默过关（#125 规则 4 只护非空队列）。
+  - `--auto` 的自动提交路径静默清除带标记产物（#125 实证 D 第二条下游）。
+  - bundle 两成员同时 pending：第二次 `set_checkpoint(ESCALATION)` 在 `_complete_chapter` 之前覆写第一次（`chapter_loop.py:4479-4481` 逐成员 close）——单槽既定，用户裁定不做多槽/排队。
+  - 人审 reject 被保留的 ESCALATION 只 `_reset_retry_budget`（`cli.py:1323-1324`）：不回卷、不重评硬门、不重做，resume 直接进下一章（既有 ESCALATION 语义，非本修法引入；本修法使其成为硬门唯一出口而更可见）。
 
 ## 4. 立项预答（价值门 ④⑤ 前置）
 
@@ -48,10 +52,11 @@
 - 待决为其它类型（如步骤升起的 STATE_SETTLE）→ 同样保留（槽守卫不看类型）。
 - PER_CHAPTER 被保留后游标已进下一章 → 与 `_complete_chapter` 现行游标推进一致，`run_chapter_step` 返回 True，循环即 return。
 - 人审 reject 该 ESCALATION → `_reset_retry_budget`，PER_CHAPTER 不补升（见风险，已知取舍）。
-- bundle 章 → 同一路径（`_complete_chapter` 对领头章调用一次）。
-- `per_chapter_review_enabled=False` → 本就不升 PER_CHAPTER，零改动（该配置的队列侧由 #125 规则 4 护住）。
+- bundle 章 → 同一路径（`_complete_chapter` 对领头章调用一次）；两成员同时 pending → 第二次升检查点在 `_complete_chapter` 前覆写第一次（单槽既定，见 §3 范围外）。
+- `per_chapter_review_enabled=False` → 本就不升 PER_CHAPTER，零改动；队列非空时由 #125 规则 4 护住，空队列时该配置仍可静默过关（§3 范围外已登记）。
+- 人审 reject 该 ESCALATION → `_reset_retry_budget`，PER_CHAPTER 不补升，且不重评硬门、不重做（既有 ESCALATION 语义；见 §3 范围外）。
 - 队列非空且待决（#125 实证 E 形）→ #125 规则 4 在循环顶护住，两件互补。
 
-**⑤ 候选机制清单**（buy-before-build）：`is_at_checkpoint`（`machine.py:155`）＋ `closure.py:275-279`「待决则不派发、返回 True」惯用法（#125 规则 4 同源）。无新建机制。
+**⑤ 候选机制清单**（buy-before-build）：`is_at_checkpoint`（`machine.py:155`）＋ #125 规则 4「待决则扣住、log、返回 True」惯用法（`cli.py:337-345`，主出处；`closure.py:275-279` 为同族次例）。无新建机制。
 
 **测量语义回执（v8.1 L1–L5，触及面：无阈值／门／评分）**：L1–L3、L5 未触及；L4——HEAD 必红断言＝`_complete_chapter` 之后的待决类型。
