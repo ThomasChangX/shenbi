@@ -1,6 +1,6 @@
 # Spec #126 · 章节完成检查点不得覆写待决检查点（chapter-complete-checkpoint-overwrite）
 
-**日期**：2026-12-01｜ **系列**：实现审计清偿批（#125 价值门第 5、6 轮与阶段 3 设计审查登记的范围外项立项）｜ **状态**：Design（r1.2，2026-12-02 阶段 2 事实核实＋阶段 3 设计审查修正）｜ **优先级**：🟠 P1
+**日期**：2026-12-01｜ **系列**：实现审计清偿批（#125 价值门第 5、6 轮与阶段 3 设计审查登记的范围外项立项）｜ **状态**：Done (PR #405)（r1.2，2026-12-02 · 阶段 2 事实核实＋阶段 3 设计审查修正；阶段 8 终审 F1 修复同批——ESCALATION approve 随迁 staged truth 提交）｜ **优先级**：🟠 P1
 
 **动机证据**（HEAD `f2f86127`，`src/shenbi/pipeline/chapter_loop.py`；实证＝代码阅读＋#125 第 6 轮 fresh-context 驳斥者直调 `_complete_chapter` 的双配置探针：默认配置 `before=escalation -> after=per-chapter`）：
 - `route_revision_after_resonance`（`:3456-3467`）在 `cs.audit_results["resonance_pending"]` 时升 ESCALATION——文案「resonance 硬门待人机复核……章节不得静默过关」；现网由审计波次收尾 `_wave_close_for_n`（`:3237`）调用，其后 `_run_audit_wave_step` 无条件 `_advance`（`:4484`）。
