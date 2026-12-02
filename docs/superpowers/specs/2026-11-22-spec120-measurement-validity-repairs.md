@@ -63,7 +63,7 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
 ### T2 · prereg 判据表 r3 修复（跑前窗口）（r1.2 重写，r1.3 钉接口）
 - `docs/research/2026-11-15-quality-external-anchor-prereg.md` 增 **r3 修正**节（评分仍未开始——与 r2 同一合法性前提：冻结前修正）：
   - **推断口径先钉死**：主分析 Spearman ρ＋**章×评人双层 bootstrap** 5000 次（k=2 时评人层 cluster 仅 2 个、重抽组合 4 种——如实标注 CI 粗糙性；分层重抽）；解析可达域附表用 **Spearman 方差近似**（SE=1.06/√(n-3)，n=12）：CI 下限>0 需 ρ̂≳0.60、>0.2 需 ρ̂≳0.71；**附表是「所需 ρ̂ 的下界（bootstrap 实际只会更高）」而非接受阈值——判定一律以 bootstrap CI 为准**；
-  - **判据表（固定行序，first-match，逐情形恰落一档）**：
+  - **判据表（固定行序，first-match，逐情形恰落一档）**：记 **`CI_low` ＝主分析 Spearman ρ 的 95% 置信区间下限（章×评人双层 bootstrap）**，**`ρ̂` ＝ Spearman 点估计**；下表只按这两个量取值（ICC 前置按 ICC(2,2) 的 95% bootstrap CI）：
     0. **ICC 前置**：ICC(2,2) 的 95% bootstrap **CI 上限 <0.5** → 面板无效（点估计仅披露；`analyze.py` 补 ICC CI）；
     1. **可作读者代理**：CI_low > 0.2；
     2. **弱代理（只作 rank）**：0 < CI_low ≤ 0.2；
