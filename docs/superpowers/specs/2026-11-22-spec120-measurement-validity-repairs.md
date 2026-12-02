@@ -100,10 +100,16 @@ r1.2 补充根因（价值门复核）：T1 的「单源」若不覆盖**谓词�
 
 ## 5. 价值门复核记录（r1.2 · 2026-12-02）
 
-- 缺位主张反查（命令＋结果）：`grep -rn "first_failing" src/ tests/ tools/`＝空；`grep -rE "range\([^)]*30000|for wc in" tests/`＝空；`grep -l review_checklist + g4_chapter_drafting` 无同文件测试；`grep "零候选|starved" #103`＝空；`grep "资格集|eligib" #103` 仅风险节；`grep "分母|判定数|92" prereg` 仅「多重比较」行。
-- 面板未运行：`reports/external-anchor-20261115/` 仅 README/analyze.py/12 章/key/3×order/3×template；无 `ratings-raterN.csv`（非 template）/无 `analysis.md`；git 仅入库一次（`7a3bcace`）。
+- 缺位主张反查（仓库根目录可直接执行；「空」=无输出）：
+  - `grep -rn "first_failing" src/ tests/ tools/` → 空
+  - `grep -rEn "range\([^)]*30000|for wc in" tests/` → 空
+  - `comm -12 <(grep -rl "g4_chapter_drafting" tests/ | sort) <(grep -rl "review_checklist" tests/ | sort)` → 空（无同文件对齐测试）
+  - `grep -nE "零候选|starved" docs/superpowers/specs/2026-11-15-spec103-highlight-distill.md` → 空
+  - `grep -nE "资格集|eligib" docs/superpowers/specs/2026-11-15-spec103-highlight-distill.md` → 空（无资格集；「结构门」仅风险节 `:53`/`:55` 提及）
+  - `grep -nE "分母|判定数|92" docs/research/2026-11-15-quality-external-anchor-prereg.md` → 空（分母口径全文未写；相关措辞仅 `:42`「多重比较」行）
+- 面板未运行：`find reports/external-anchor-20261115 -type f -name "ratings-rater*.csv" ! -name "*template*"` 与 `-name "analysis.md"` 均空；目录仅 README/analyze.py/12 章/key/3×order/3×template；git 仅入库一次（`7a3bcace`）。
 - v2 零命中：磁盘复核 `novel-xinghuo-vol1-v2-archived/truth/resonance_trend.md` n=10、median 84、max 88、sd 3.27 → median+5=89 零命中。
 - 缓存：盘上 26 个 `review-checklist-*.json` 均 version=1（会被 v2 门重算）。
-- `gates/g4/` 无 `style_learning.py`；`src/` 无 holdout/self_reinforcement_suspect 实现。
-- `analyze.py` 无档位映射（仅 ICC/ρ/CI/分带输出）。
-- 误引更正：`grep "不同轴|谓词多源" docs/` 仅命中本 spec；#119 归档残余仅为变体名文件检测。
+- `ls src/shenbi/gates/g4/` 无 `style_learning.py`；`grep -rn "self_reinforcement_suspect\|holdout" src/` → 空。
+- `grep -nE "0\.3|0\.5|档|tier|decision" reports/external-anchor-20261115/analyze.py` → 仅 `:134` ICC 门槛行（0.5），无四档判定映射。
+- 误引更正：`grep -rn "不同轴\|谓词多源" docs/` → 仅命中本 spec；`grep -n "残余" docs/superpowers/specs/archive/2026-11-21-spec119-post118-calibration-cleanup.md` → `:18` 仅变体名文件检测。
