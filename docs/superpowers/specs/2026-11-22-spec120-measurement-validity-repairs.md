@@ -1,6 +1,6 @@
 # Spec #120 · 测量有效性清偿批（measurement-validity-repairs）：谓词级单源＋prereg 判据可达性修复＋#103 执行前补面
 
-**日期**：2026-11-22｜ **系列**：v8.1 测量语义 lens 首批清偿｜ **状态**：Design（r1.3，2026-12-02 Revised）｜ **优先级**：🟠 P1
+**日期**：2026-11-22｜ **系列**：v8.1 测量语义 lens 首批清偿｜ **状态**：Design（r1.4，2026-12-03 Revised）｜ **优先级**：🟠 P1
 
 **动机证据**（2026-11-22 四臂盲测＋GLM 逐条亲验，底账 `docs/superpowers/meta-review-protocol.md` 头部；盲测材料=#106 r1 原文〔git `1ff91d2d`〕/#103 活跃文本/外部锚定 prereg/#119 T2）：
 - **T1 面（三臂一致＋亲验证实）**：`src/shenbi/pipeline/review_checklist.py:362`（仅 import 常量 `TRANSITION_CAP_PER_1000`）＋`:391`（自算 `ceil(CAP×max(wc,1)/1000)`；「计数 ≥ 预算即 ERROR」的判定在**散文面** `skills/shenbi-review-group-craft/SKILL.md:237`，不在该代码块）vs `src/shenbi/gates/g4/chapter_drafting.py:1000-1001`（密度 `_density > CAP` FAIL）——「门 FAIL 章必不漏过评审」不变式依赖**两处独立维护的谓词表达**（门 `>` 密度 vs 评审 `≥` 计数）；另有**散文副本四处**（`skills/shenbi-chapter-drafting/anti-ai-reference.md:22`、`docs/framework/gates.md:61`、`docs/framework/style-directives.md:34`、`docs/framework/gate-calibration-proposals.md:64`〔历史「现状」栏〕）与 `review_checklist.py:388-390` 注释。全仓无 first-fail 函数、无门↔评审对齐性质测试（反查命令见 §5）。**r1.2 更正**：原「两次独立取的 wc 输入」已在 r1.1 自认不成立（`word_count_md` 调 `word_count_md_text`，同一函数族）；原引「#119 残余清单已登记『谓词多源三处不同轴』」经价值门复核为**误引**（#119 归档残余仅指变体名文件检测；grep 仅命中本 spec 自身），缺陷本身由本条证据独立成立。
@@ -34,6 +34,18 @@
 - **T1 补齐**：散文副本清单补 `style-directives.md:34`、`gate-calibration-proposals.md:64`、`review_checklist.py:388-390` 注释；源码 pin 扩面覆盖**不引常量的字面公式**（`ceil(…/1000)`、`max(5,…//1000)`）；wc=0 显式用例；v3 缓存缺 `word_count` → 重算（fail closed，禁默认 0）。
 - **证据更正**：v1 窗计数 0/1/1/1/0；缓存 36（活跃 26＋v2 归档 10）；README:18＋:42 双引；sd 样本/总体并列；#115 L4 的 0.575 随 r3 失效加注；style-learning:267-289 仅为既有三源。
 
+**r1.4 修订（2026-12-03 · 第三轮价值门 REWRITE 熔断后用户授权「只钉接口不扩面」；第三轮亲验记录在 progress.md）**：
+- **T1 门侧消费方式钉死（二选一取 a）**：门 `_check_transitions` 判定改为 `tc >= transition_first_fail_count(ctx.wc)`（`_density` 仅保留用于 mf 报文与 density 显示，不再作谓词）；删除「或保留密度式并对函数做等价断言」分支——消除 first-fail 函数仅测试消费的 dead-wire 面。逐点等价已全枚举验证（wc 0..30000、tc 0..39 零反例）。
+- **T1 测试复用**：不新起独立性质文件；在既有 `tests/unit/pipeline/test_review_checklist_precompute.py` 上扩写——保留其 999/1000/4999/6000/9000 边界表（wc=6000 tc=6 review ERROR vs gate PASS）与 `version == 2` 断言（改 3），新增 wc=0、exact-cap（wc=3000 tc=3 PASS/4 FAIL）与 wc∈0..30000 的 hypothesis 关系断言（`budget(wc) ≤ first_fail(wc)`）；`tests/property/gates/test_gate_invariants.py` 仅在既有文件不适合时启用。
+- **T2 判据表证据规则重定义（未确认 ≠ 证伪）**：四档改为按 **CI_low 与 CI_high 两界**取值——A: `CI_low > 0.2` 可作读者代理；B: `0 < CI_low ≤ 0.2` 弱代理（只作 rank）；C: `CI_low ≤ 0 且 CI_high ≥ 0` 证据不足/维持 shadow（不撤定位）；D: `CI_high < 0` 不可作读者代理（撤定位，证据为负相关）。删除 r1.3 的 `ρ̂ ≥ 0.60` 档界（该界在解析 CI 下使 C 不可达，且把「未确认」误判为「证伪」——独立复算：ρ̂=0.60→CI_low≈+0.0006 落 B；真 ρ=0.6 时 r1.3 表判 D 约 50-65%）；`ρ̂` 仅作披露量。解析可达域附表按同一近似更新：A 需 ρ̂≳0.714、B 需 ρ̂∈(≳0.600, ≳0.714]、C 需 ρ̂∈[≳−0.600, ≳0.600]、D 需 ρ̂≲−0.600；附表措辞改为「所需 ρ̂ 的参考下界（bootstrap 通常更高、非必然）」，判定一律以 bootstrap CI 为准。
+- **T2 ICC CI 变体钉死＋构念**：ICC(2,2) 在**原始评分矩阵**上计算（绝对一致构念）；95% CI 用**按章（subject）重抽的 percentile bootstrap 5000 次**（评人固定）——不得用章×评人双层重抽（k=2 时评人层仅 2 个 cluster，CI 上限≈1，面板无效闸永不点火）；z 标准化矩阵仅用于面板均值的相对排序披露，不作绝对构念、不支撑 #115 `quality_floor_abs` 绝对下限。
+- **T2 rater 角色映射**：执行包新增 `roles.csv`（`rater_id,role`：author / main_rater / third_rater），README 与 `analyze.py` 读取；作者评人机械排除主分析、单列敏感性；无角色映射不得进入主分析。
+- **T2 文本版本钉**：面板启动前对 12 章正文生成 SHA256 清单，与审计时点文本逐字核对（审计报告引文为锚；审计 mtime 早于章文的章如 ch19/ch2 必核）；不一致章标 `text_drift`，评分前按预注册规则处置（改用审计时点版本/排除/重评分），规则先于评分定死；prereg §3 的 void 条件扩到「评分时文本 ≠ 面板文本」。
+- **T3 N15 悬空引用删除**：删除原「配额上限（≤1/3）＋锚点血统代数登记（防「锚点的后代」自繁殖）保留」句——#103 与全仓均无此条款（§5 反查），属误引；§3 风险措辞改「四缺陷＋门控」，不再宣称「防自繁殖」。
+- **T3 N16 shadow 落点钉死**：判官偏好源（shadow）产出落 `style/judge_preference_shadow.md`；drafting contract **不读**该文件、style-learning anchors 候选池**不消费**；B/C 档候选不进 `style/anchors.md`；「注入/路由零接线」判据＝drafting reads 清单不含该文件；未来接线须另立 spec（#115 T2/T3 通过后用户裁定）。
+- **T3 N17 holdout 窗口与零候选**：「同窗口」＝#115 T2 定义的 holdout 评分窗（非生产弧窗）；holdout 分支下第四源禁用、playbook 候选排除该窗内被同一判官版本评过的章；排除后候选为零 → `highlight_selection_starved` WARN＋本窗不产出（沿用旧卡），不得回退纳入已评章；per-card 分支的卡级机制归 #115 plan；分支选择仍按 #115:41「二选一，plan 期定，预注册」——本件只钉两分支下的行为（r1.3 修订语「二择一写死」更正为「两分支行为分别写死，分支选择归 #115 plan」）。
+- **证据卫生**：§5 `max(5,` 反查摘要补 `gates.md:61`；T3 证据补 v2 归档 trend 用 `档位` 列（v1 用 `confidence`）——复用解析器须按 header-name 绑定，不绑列位。
+
 ---
 
 ## 0. 根因
@@ -44,15 +56,15 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
 
 ## 1. 任务分解
 
-### T1 · 谓词级单源＋门↔评审对齐性质测试（r1.2 重写，r1.3 补齐）
+### T1 · 谓词级单源＋门↔评审对齐性质测试（r1.2 重写，r1.3 补齐，r1.4 钉消费/复用）
 - 单源模块（落点 `src/shenbi/gates/g4/chapter_drafting.py`，与 `TRANSITION_CAP_PER_1000` 同址、最小 import 面；plan 期若出现循环依赖改 `gates/shared.py`）导出**两个同源表达式**：
   - `transition_first_fail_count(wc: int) -> int = floor(CAP × max(wc, 1) / 1000) + 1`——门侧首个失败计数；与现行 `_density > CAP` **逐点等价**（含 wc=0 护栏：tc≥1 即失败）；
   - `transition_review_budget(wc: int) -> int = ceil(CAP × max(wc, 1) / 1000)`——评审侧预算（现行行为；整千 wc 处比门首个失败计数小 1 = #119 保守向裁定）。
   - **行为零变化是硬约束**：不接受把门侧改为 `ceil` 谓词（那会把 `density == CAP` 从 PASS 改为 FAIL），也不接受把评审预算改为 `floor+1`（撤销整千保守向——floor+1 全区间替代案仍登记在 §3，不混入本件）。
-- `review_checklist.py:391` 改为消费 `transition_review_budget(wc)`、删本地 `math.ceil` 与常量 import；`:388-390` 注释同步改指新函数；门侧 `_check` 改为 `tc >= transition_first_fail_count(ctx.wc)`（或保留密度式并对函数做等价断言，plan 期定最小 diff；mf 报文形与密度显示不变）。
+- `review_checklist.py:391` 改为消费 `transition_review_budget(wc)`、删本地 `math.ceil` 与常量 import；`:388-390` 注释同步改指新函数；门侧 `_check_transitions` 判定改为 `tc >= transition_first_fail_count(ctx.wc)`（`_density` 仅保留用于 mf 报文与 density 显示；mf 报文形与密度显示不变）。
 - **缓存传导**：缓存 JSON 增 `word_count` 字段；加载时用**当前函数**重算 `transition_budget`（CAP/公式变更自动生效，不依赖人工 bump）；`version` 2→3（schema 变更）；**v3 缓存缺 `word_count` → 视为旧格式重算（fail closed，禁止默认 0 静默算出 budget=1）**；既有断言 `version == 2` 的测试同步改 3（至多改常量面）。
-- 性质测试（纯新增，落 `tests/property/gates/test_gate_invariants.py` 或新文件）：wc ∈ 0..30000（hypothesis）断言 `transition_review_budget(wc) ≤ transition_first_fail_count(wc)`；整千边界显式用例（wc=1000/3000/6000：budget 1/3/6 vs first_fail 2/4/7）；**wc=0 显式用例**（budget=1、first_fail=1——`max(wc,1)` 护栏被误删时此用例必红）。**test_kind=regression_guard**——现行实现已满足不等式，无红相可烧，禁止伪装 tdd_red_green。
-- 门侧 exact-cap PASS 测试：wc=3000、tc=3（density 恰等 CAP）→ PASS；tc=4 → FAIL（杀 `>`→`>=` 变异）。
+- 性质/边界测试（r1.4：复用既有文件，不新起独立性质文件）：在 `tests/unit/pipeline/test_review_checklist_precompute.py` 上扩写——保留既有 999/1000/4999/6000/9000 边界表（含 wc=6000→budget 6、tc=6 review ERROR vs gate PASS 的保守向注记）与 `version == 2` 断言（改 3），新增 **wc=0 显式用例**（budget=1、first_fail=1——`max(wc,1)` 护栏被误删时此用例必红）与 wc∈0..30000（hypothesis）的 `transition_review_budget(wc) ≤ transition_first_fail_count(wc)` 关系断言。**test_kind=regression_guard**——现行实现已满足不等式，无红相可烧，禁止伪装 tdd_red_green。`tests/property/gates/test_gate_invariants.py` 仅在既有文件不适合时启用。
+- 门侧 exact-cap PASS 测试（落既有 `tests/unit/gates/g4/test_transition_cap_single_source.py`，与 `test_density_caliber_recaptured` 同文件扩写）：wc=3000、tc=3（density 恰等 CAP）→ PASS；tc=4 → FAIL（杀 `>`→`>=` 变异）。
 - 源码面 pin 扩面（`tests/unit/gates/g4/test_transition_cap_single_source.py`）：
   - `X = 数值` 赋值副本仅允许单源模块；
   - **不引常量的字面公式**：`src/` 内 `ceil(` 行含 `/ ?1000`、或 `max(5,` 与 `// ?1000` 同式（白名单：单源模块与新函数；已退役注释按 plan 白名单显式登记）→ 判红。
@@ -60,42 +72,43 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
 - 判据：`git grep -n "TRANSITION_CAP_PER_1000" src/` 仅命中单源模块及其消费方；扩面 grep 测试绿；性质测试（含 wc=0）绿；exact-cap PASS 测试绿；缓存缺字段重算测试绿；既有 re-pin/边界表零行为变化（至多改 import/version 面）；`just check` 全绿。
   - 已知边界：SKILL 散文不可机器执行——单源义务到「注入预算＋措辞不携带可漂移数值」为止；更强约束（散文 lint）另立项。
 
-### T2 · prereg 判据表 r3 修复（跑前窗口）（r1.2 重写，r1.3 钉接口）
+### T2 · prereg 判据表 r3 修复（跑前窗口）（r1.2 重写，r1.3 钉接口，r1.4 证据规则/ICC/roles/版本钉）
 - `docs/research/2026-11-15-quality-external-anchor-prereg.md` 增 **r3 修正**节（评分仍未开始——与 r2 同一合法性前提：冻结前修正）：
-  - **推断口径先钉死**：主分析 Spearman ρ＋**章×评人双层 bootstrap** 5000 次（k=2 时评人层 cluster 仅 2 个、重抽组合 4 种——如实标注 CI 粗糙性；分层重抽）；解析可达域附表用 **Spearman 方差近似**（SE=1.06/√(n-3)，n=12）：CI 下限>0 需 ρ̂≳0.60、>0.2 需 ρ̂≳0.71；**附表是「所需 ρ̂ 的下界（bootstrap 实际只会更高）」而非接受阈值——判定一律以 bootstrap CI 为准**；
-  - **判据表（固定行序，first-match，逐情形恰落一档）**：记 **`CI_low` ＝主分析 Spearman ρ 的 95% 置信区间下限（章×评人双层 bootstrap）**，**`ρ̂` ＝ Spearman 点估计**；下表只按这两个量取值（ICC 前置按 ICC(2,2) 的 95% bootstrap CI）：
+  - **推断口径先钉死**：主分析 Spearman ρ＋**章×评人双层 bootstrap** 5000 次（k=2 时评人层 cluster 仅 2 个、重抽组合 4 种——如实标注 CI 粗糙性；分层重抽）；解析可达域附表用 **Spearman 方差近似**（SE=1.06/√(n-3)，n=12）：A 需 ρ̂≳0.714、B 需 ρ̂∈(≳0.600, ≳0.714]、C 需 ρ̂∈[≳−0.600, ≳0.600]、D 需 ρ̂≲−0.600（解析参考值，非判定）；**附表是「所需 ρ̂ 的参考下界（bootstrap 通常更高、非必然）」而非接受阈值——判定一律以 bootstrap CI 为准**；
+  - **判据表（固定行序，first-match，逐情形恰落一档）**：记 **`CI_low`/`CI_high` ＝主分析 Spearman ρ 的 95% 置信区间下限/上限（章×评人双层 bootstrap）**，**`ρ̂` ＝ Spearman 点估计（仅披露）**；下表只按 CI 两界取值（ICC 前置按 ICC(2,2) 的 95% bootstrap CI）：
     0. **ICC 前置**：ICC(2,2) 的 95% bootstrap **CI 上限 <0.5** → 面板无效（点估计仅披露；`analyze.py` 补 ICC CI）；
     1. **可作读者代理**：CI_low > 0.2；
     2. **弱代理（只作 rank）**：0 < CI_low ≤ 0.2；
-    3. **证据不足/维持 shadow**：CI_low ≤ 0 且 ρ̂ ≥ 0.60；
-    4. **不可作读者代理（撤定位）**：CI_low ≤ 0 且 ρ̂ < 0.60。
-    （档界只按 CI 与 ρ̂≥0.60 一个点；不再设按 ρ̂ 区间的空白带——r1.2 的 [0.60,0.71) 空白带与弱代理档字面重叠且多数不可达，已删除。）
-  - **主面板＝2 名未读过本书且未见判据表的读者**（作者按 README:18 纪律＋README:42 作废规则不可入主分析）；作者评人降为**敏感性分析单列**并披露纪律冲突；ICC 规则见上（CI 上限 <0.5 才无效），k=2 的含义（ICC(2,2)）写明；若用户能组织第三名读者（+2 人时），k=3 优先、评分前定死；
+    3. **证据不足/维持 shadow**：CI_low ≤ 0 且 CI_high ≥ 0（**不撤定位**——未确认 ≠ 证伪）；
+    4. **不可作读者代理（撤定位）**：CI_high < 0（证据为**负相关**）。
+    （档界只按 CI 两界；删除 r1.3 的 `ρ̂ ≥ 0.60` 档界——该界在解析 CI 下使 C 不可达且把「未确认」误判为「证伪」（独立复算：ρ̂=0.60→CI_low≈+0.0006 落 B；真 ρ=0.6 时 r1.3 表判 D 约 50-65%）。）
+  - **主面板＝2 名未读过本书且未见判据表的读者**（作者按 README:18 纪律＋README:42 作废规则不可入主分析）；执行包新增 `roles.csv`（`rater_id,role`：author / main_rater / third_rater），`analyze.py` 机械排除作者、单列敏感性并披露纪律冲突；ICC(2,2) 在**原始评分矩阵**上计算（绝对一致构念），95% CI 用**按章（subject）重抽**的 percentile bootstrap 5000 次（评人固定；禁章×评人双层——k=2 时上限≈1 永不点火）；z 标准化矩阵仅用于面板均值的相对排序披露；k=2 的含义写明；若用户能组织第三名读者（+2 人时），k=3 优先、评分前定死；
   - **阅读顺序＝自然序单臂**（章号升序：样品 1,2,3,9,12,16,19,29,31,41,45,49）；删除随机序臂（同一评人读双臂=记忆污染且 12 人时；不同评人=k 不足；「随机序 ρ 为下界」不可识别）；**威胁声明**：章位/时间与分数带混杂（低带 ch2/ch3 最早、高带后段），报告如实报每带 n 与章号，不做带级推断、不声称无顺序效应；
   - **分层 2/5/5 的章位混杂**入威胁声明（同上）；
   - **「92 次锚点比较」口径标注**：分母＝锚点判定行非章行；执行期以 #110 动机节原始口径核实，并记录与「32 条已评分行」叙述的差异（r1.2 复核实测含比较词 ~97 行/27 文件）；
-  - **执行包同步**：`reports/external-anchor-20261115/` 的 order/template 按自然序重生成、README 更新（纪律引用、k=2、预算 6 人时＝3 评人×12 章×10 分钟不变）；`analyze.py` 参数化 k（现硬编码 3）、双层 bootstrap、ICC CI、first-match 档位映射（面板产出**机械落档**）；
+  - **文本版本钉（r1.4）**：面板启动前对 12 章正文生成 SHA256 清单，与审计时点文本逐字核对（审计报告引文为锚；审计 mtime 早于章文的章如 ch19/ch2 必核）；不一致章标 `text_drift`，评分前按预注册规则处置（改用审计时点版本/排除/重评分），规则先于评分定死；prereg §3 的 void 条件扩到「评分时文本 ≠ 面板文本」；
+  - **执行包同步**：`reports/external-anchor-20261115/` 的 order/template 按自然序重生成、README 更新（纪律引用、k=2、`roles.csv`、文本版本清单、预算 6 人时＝3 评人×12 章×10 分钟不变）；`analyze.py` 参数化 k（现硬编码 3）、双层 bootstrap、ICC CI（原始矩阵＋subject 重抽）、first-match 档位映射（面板产出**机械落档**）；
   - **#115 L4 注记**：`#115:14` 的 0.575 数字按 r3 新阈值失效，引用以本表为准；
   - `#115:49` 的 r3 指针已在（#115 r2），本件只核验、不重写。
-- 判据：机械划分检查——ρ̂∈{-1..1 步长 0.01}×CI 形态（下限>0.2/0<下限≤0.2/下限≤0）枚举验证每情形恰落一档，且 ICC 前置先判（一次性脚本，不入 tests）；作者不在主分析路径；单臂/ICC CI/近似「下界」标注/执行包同步在案；`just check` docs 面绿。
+- 判据：机械划分检查——ρ̂∈{-1..1 步长 0.01}×(CI_low,CI_high) 形态枚举（CI_low≤CI_high；覆盖 A: 下限>0.2／B: 0<下限≤0.2／C: 下限≤0 且上限≥0／D: 上限<0）验证每情形恰落一档，且 ICC 前置先判（一次性脚本，不入 tests）；四档均可达；作者不在主分析路径（`roles.csv` 机械排除）；单臂/ICC CI（原始矩阵＋subject 重抽）/文本版本清单/近似「参考下界」标注/执行包同步在案；`just check` docs 面绿。
 
-### T3 · #103 执行前补面（spec 修订 r2）（r1.2 重写，r1.3 钉接口）
+### T3 · #103 执行前补面（spec 修订 r2）（r1.2 重写，r1.3 钉接口，r1.4 钉 shadow 落点/窗口/删除悬空引用）
 - `2026-11-15-spec103-highlight-distill.md` 修订（`Status:` 加 `Revised 2026-12-02`）：
   - **选章合取项（完整保留）**：资格集（审计通过 ∧ 非修订中 ∧ 结构门过 ∧ 与当前草写章去重）∧ **非 `human_overridden`** ∧ **`confidence=high`**（按 `#103:25` 基率规则可降为参考列）∧ overall ≥ **截至当前窗的全书 running median**（绝对下限，不得用 +5 悬于上界）→ 窗内 top-1 by overall；**卷界卷 top-1 路径保留（同合取项）**；下限精确值由 #103 plan 在 [median, median+2] 内按当前分布附可达性算术定形；**零候选显式告警＋回退**：`highlight_selection_starved` WARN（带窗口/资格计数）＋本窗不选（沿用旧锚点），红测覆盖零候选路径；v2 零命中实证入动机；
-  - **第四源**：改名「判官偏好源（shadow）」；默认 off；**档位→启停映射**（以 prereg r3 档为准）：A 可代理 → armed 候选（用户令＋#115 T2 约束）；B 弱代理 → shadow/rank-only（可作排序参考，不路由进 drafting）；C 证据不足 → shadow；D 不可代理 → off（kill 停用）；
+  - **第四源**：改名「判官偏好源（shadow）」；默认 off；**档位→启停映射**（以 prereg r3 档为准）：A 可代理 → armed 候选（用户令＋#115 T2 约束）；B 弱代理 → shadow/rank-only（可作排序参考，不路由进 drafting）；C 证据不足 → shadow；D 不可代理 → off（kill 停用）；**shadow 落点＝`style/judge_preference_shadow.md`**——drafting contract 不读、style-learning anchors 候选池不消费（B/C 候选不进 `style/anchors.md`）；「注入/路由零接线」判据＝drafting reads 清单不含该文件；未来接线须另立 spec（#115 T2/T3 通过后用户裁定）；
   - **`#103:25` 处置定死**：**删除**其「ρ<0.3 → confidence 降为参考列」的放松条款；confidence 合取项仅保留 judge-reliability 基率 >50% 触发；外部锚失败只处置第四源；**显式记录 supersession：本处置取代 #110 T3 第二闸**；基率 ≤50% 项目的行为变化（外部锚失败不再降 confidence）如实登记；
-  - **与 `#115 T2` holdout 的统一语义**：`highlight_playbook` 与第四源**同受 #115 T2 约束**（其约束面本就覆盖 `highlight_playbook` 与 `style/anchors.md`）：holdout 分支下第四源（定义即同窗评分选章）不得启用、playbook 候选须排除同窗已评分章；per-card T3 确认分支的**卡级机制归 #115 plan 定义**——不得把 12 章章级 T3 研究当卡级确认；#115 T2 落地前两者均默认 shadow（产出可落盘、注入/路由零接线）；
+  - **与 `#115 T2` holdout 的统一语义**：`highlight_playbook` 与第四源**同受 #115 T2 约束**（其约束面本就覆盖 `highlight_playbook` 与 `style/anchors.md`）：**「同窗口」＝#115 T2 定义的 holdout 评分窗**（非生产弧窗）；holdout 分支下第四源（定义即同窗评分选章）不得启用、playbook 候选须排除该窗内被同一判官版本评过的章；**排除后候选为零 → `highlight_selection_starved` WARN＋本窗不产出（沿用旧卡），不得回退纳入已评章**；per-card T3 确认分支的**卡级机制归 #115 plan 定义**——不得把 12 章章级 T3 研究当卡级确认；#115 T2 落地前两者均默认 shadow（产出可落盘、注入/路由零接线）；分支选择仍按 #115:41「二选一，plan 期定，预注册」——本件只钉两分支下的行为（r1.3 修订语「二择一写死」更正为「两分支行为分别写死，分支选择归 #115 plan」）；
   - **资格集**：审计通过 ∧ 非修订中 ∧ 结构门过 ∧ 与当前草写章去重；**其 G4 红测属 #103 执行面，不在本件施工**——本件只写入义务与判据；
-  - **配额上限（≤1/3）＋锚点血统代数登记**（防「锚点的后代」自繁殖）保留；§3 风险措辞同步改为「四缺陷＋门控＋防自繁殖」；
+  - **（r1.4 删除）原「配额上限（≤1/3）＋锚点血统代数登记（防「锚点的后代」自繁殖）保留」句**——`#103` 与全仓均无此条款（§5 反查），属误引；不再宣称「防自繁殖」；§3 风险措辞同步改「四缺陷＋门控」；
   - **层级**：段级入池需段级可归因证据；否则降「**章级取证、段级摘录**」——仍输出 ≤300 字摘录，但归因证据只到章级（不声称段级可归因；anchors.md 格式不变）；
   - 修订处以 v8.1 L1-L5 逐问格式记录（lens 首批消费者示范）。
 - INDEX 行状态同步（#103 → Design r2）＋依赖列加 `#120 T3`。
-- 判据：每处修订可追溯盲测发现编号（①②③④）；`Status:` Revised 标记；INDEX 计数/状态同步；`tools/lint_invariant_coverage.py` 过。
+- 判据：每处修订可追溯盲测发现编号（①②③④）；`Status:` Revised 标记；INDEX 计数/状态同步；`tools/lint_invariant_coverage.py` 过；shadow 文件不在 drafting reads 清单；holdout 零候选回退有事件名与红测义务；分支选择归 #115 plan（#115:41）在案。
 
 ## 2. 验收
 1. T1-T3 判据全绿；
 2. T1 行为差分＝零（性质测试含 wc=0＋exact-cap PASS 测试＋既有边界表；门/评审两侧判定逐点不变；缓存重算/缺字段传导红测）；
-3. T2 修复在人工面板启动前落地——若用户已组织面板，T2 改道为「跑后敏感性分析补节」并回价值门重裁；主面板人数/阅读序/推断口径/ICC 规则在评分开始前定死；
+3. T2 修复在人工面板启动前落地——若用户已组织面板，T2 改道为「跑后敏感性分析补节」并回价值门重裁；主面板人数/阅读序/推断口径/ICC 规则/`roles.csv` 角色映射/文本版本 SHA256 清单在评分开始前定死；
 4. T3 修订入账后 #103 方可被取队执行（INDEX 依赖标注）。
 
 ## 3. 风险与备选
@@ -103,23 +116,24 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
 - **T1 散文面边界**：SKILL/anti-ai-reference 的派生公式文本不可机器执行，只能靠措辞更新＋源码 grep 测试防副本；更强约束（散文/AST lint）登记后续候选；
 - **T1 缓存 schema 变更**：version 2→3 使在飞缓存全部重算一次（36 个 v1 缓存本就会被 v2 门重算，成本一次）；缺 `word_count` 一律 fail closed 重算；
 - **T2 与预注册冻结的张力**：r3 仍属「评分开始前」修正（与 r2 同前提），合法性成立；面板已启动则触发验收 3 改道；推断口径（Spearman＋双层 bootstrap）与 ICC CI 规则必须在评分前定死，不允许跑后挑选；
-- **T2 单臂与 k=2**：自然序主臂接受「章位/分数带不可识别」的威胁（换掉随机序的语境剥夺——两害取轻，r1.3 裁定）；ICC(2,2) 假作废风险用 CI 规则压住；组织第三名读者可选（+2 人时）；
-- **T3 修订面**：盲测四缺陷＋门控＋防自繁殖（配额/血统），不再扩；#103 其余面维持 r1 裁定；**#103 若在 #115 T2 落地前执行，playbook/第四源以 shadow 运行（AC 的「消费可证」改为 shadow 产出可证）**；
+- **T2 单臂与 k=2**：自然序主臂接受「章位/分数带不可识别」的威胁（换掉随机序的语境剥夺——两害取轻，r1.3 裁定）；ICC(2,2) 假作废风险用 CI 上限规则＋**subject 重抽（原始评分矩阵）**压住（禁双层重抽——k=2 时上限≈1 永不点火）；组织第三名读者可选（+2 人时）；
+- **T2 D 档证据规则（r1.4）**：撤定位仅在 `CI_high < 0`（负相关）时触发；`CI_low ≤ 0 且 CI_high ≥ 0` 落 C（证据不足/维持 shadow，不撤定位）——避免 n=12 下把真 ρ=0.6 误杀（r1.3 表判 D 约 50-65%，两套复算）；
+- **T3 修订面**：盲测四缺陷＋门控，不再扩（r1.4 删除「防自繁殖/配额/血统」——#103 与全仓无此条款，属误引）；#103 其余面维持 r1 裁定；**#103 若在 #115 T2 落地前执行，playbook/第四源以 shadow 运行（AC 的「消费可证」改为 shadow 产出可证）**；
 - 执行顺序：T2（时间窗）→ T1（独立）→ T3；三 task 无相互依赖，单 PR 或分 PR 由 plan 期定。
 
-## 4. 立项预答（价值门 ④⑤ 前置 · r1.3 同步）
+## 4. 立项预答（价值门 ④⑤ 前置 · r1.4 同步）
 
 **④ 博弈路径清单（假设修法全部实施，根因能否复发）**：
 - T1：①第三处消费方再手写公式 → 源码面扩面 grep（含不引常量的 `ceil(…/1000)`/`max(5,…//1000)`）＋散文措辞改「注入值，勿自算」；散文仍可能被 LLM 重算 → 已知边界（无可执行面，登记后续 lint）；②门侧绕开函数直改（`>`→`>=`）→ exact-cap PASS 测试；③缓存公式/CAP 传导断点 → 缓存存 wc、加载重算，缺字段 fail closed；④性质测试恒真（`ceil ≤ floor+1` 数学恒等）→ 降级为 regression_guard，红相由 exact-cap 与 wc=0/边界用例承担；⑤`docs/framework/gates.md:61`/`style-directives.md:34`/`gate-calibration-proposals.md:64` 文档漂移 → 同批清偿。
-- T2：①判据表事后改写适配 → 预注册冻结纪律＋r3 日期戳＋`analyze.py` 机械落档；②主面板被作者污染 → 作者出主分析＋README:18/:42 纪律对齐（k=2 的重述）；③低带 n=2 与章位混杂 → 单臂自然序＋威胁声明＋不做带级推断；④档界字面重叠 → 按 CI 维度 keyed 固定行序（A/B/C/D），逐情形恰落一档；⑤ICC 假作废 → CI 上限规则；⑥解析近似被当接受阈值 → 明确「所需 ρ̂ 的下界，判定以 bootstrap CI 为准」；⑦双臂不可识别 → 单臂。
-- T3：①#103 执行期绕过资格集 → 资格集写入 #103 判据＋其 G4 红测属执行面；②shadow 消费面零路由（#106 先例）＋默认 off；③`#103:25` 与新门控方向相反 → 删除放松条款并记录 #110 supersession；④与 #115 T2 holdout 冲突 → playbook 与第四源同受约束、holdout 下第四源禁用、卡级机制归 #115 plan；⑤零候选回退缺失 → `highlight_selection_starved` 事件＋回退红测；⑥「未触及」敷衍逐问回执 → v8.1 已定无逐问回执＝无效复核；⑦选章漏合取项 → 非 overridden/confidence/卷界 top-1 逐项写回；⑧章级回退歧义 → 「章级取证、段级摘录」定义。
+- T2：①判据表事后改写适配 → 预注册冻结纪律＋r3 日期戳＋`analyze.py` 机械落档；②主面板被作者污染 → 作者出主分析＋`roles.csv` 机械排除＋README:18/:42 纪律对齐（k=2 的重述）；③低带 n=2 与章位混杂 → 单臂自然序＋威胁声明＋不做带级推断；④档界字面重叠 → 按 CI 双界 keyed 固定行序（A/B/C/D），逐情形恰落一档；⑤ICC 假作废 → CI 上限规则＋subject 重抽（原始矩阵）；⑥解析近似被当接受阈值 → 明确「所需 ρ̂ 的参考下界（通常更高、非必然），判定以 bootstrap CI 为准」；⑦双臂不可识别 → 单臂；⑧D 档把未确认当证伪 → D 仅在 `CI_high<0` 撤定位，C＝下限≤0 且上限≥0 维持 shadow；⑨评分文本≠面板文本 → SHA256 清单/审计引文逐字核对/`text_drift` 处置规则；⑩作者角色无映射 → `roles.csv`。
+- T3：①#103 执行期绕过资格集 → 资格集写入 #103 判据＋其 G4 红测属执行面；②shadow 消费面零路由（#106 先例）＋默认 off＋**落点独立文件 `style/judge_preference_shadow.md`（drafting 不读）**；③`#103:25` 与新门控方向相反 → 删除放松条款并记录 #110 supersession；④与 #115 T2 holdout 冲突 → playbook 与第四源同受约束、holdout 下第四源禁用、卡级机制归 #115 plan；⑤零候选回退缺失 → `highlight_selection_starved` 事件＋回退红测；⑥「未触及」敷衍逐问回执 → v8.1 已定无逐问回执＝无效复核；⑦选章漏合取项 → 非 overridden/confidence/卷界 top-1 逐项写回；⑧章级回退歧义 → 「章级取证、段级摘录」定义；⑨shadow 落 anchors.md 即真注入 → 独立文件＋anchors 候选池不消费；⑩holdout「同窗」未定义/候选归零 → 定义评分窗＋starved 回退；⑪「配额/血统保留」悬空 → 删除并改 §3 措辞。
 
 **⑤ 候选机制清单（buy-before-build）**：
 - T1：`gates/shared.py` 既有 helper 位（章体口径单源，备选落点）；`tests/property/gates/test_gate_invariants.py` hypothesis 框架（复用）；`test_transition_cap_single_source.py` 既有 pin 范式（扩面）；`lint_threshold_reconciliation`（仅裕度对账，不覆盖谓词面——#119 已证，非替代）。
 - T2：`reports/external-anchor-20261115/analyze.py`（既有分析脚本，升格编入判定映射/双层 bootstrap/ICC CI）；#115 r2 L4 功率回执（已在，0.575 数字按 r3 注记失效）；#115:49 r3 指针（已在）。
 - T3：#115 已含 holdout/外部锚定面——复用其约束作门控而非新建验证机制；告警先例＝`resonance_window_starved` WARN（#106）；资格集挂在既有 anchors 半操作化规则上而非并列新增第四源。
 
-## 5. 价值门复核记录（r1.2/r1.3 · 2026-12-02）
+## 5. 价值门复核记录（r1.2-r1.4 · 2026-12-02/03）
 
 - 缺位主张反查（仓库根目录可直接执行；「空」=无输出）：
   - `grep -rn "first_failing" src/ tests/ tools/` → 空
@@ -129,11 +143,12 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
   - `grep -nE "资格集|eligib" docs/superpowers/specs/2026-11-15-spec103-highlight-distill.md` → 空（无资格集；「结构门」仅风险节 `:53`/`:55` 提及）
   - `grep -nE "分母|判定数|92" docs/research/2026-11-15-quality-external-anchor-prereg.md` → 空（分母口径全文未写；相关措辞仅 `:42`「多重比较」行）
 - 面板未运行：`find reports/external-anchor-20261115 -type f -name "ratings-rater*.csv" ! -name "*template*"` 与 `-name "analysis.md"` 均空；目录仅 README/analyze.py/12 章/key/3×order/3×template；git 仅入库一次（`7a3bcace`）。
-- v2 零命中：磁盘复核 `novel-xinghuo-vol1-v2-archived/truth/resonance_trend.md` n=10、median 84、max 88、sd 3.27 → median+5=89 零命中。
+- v2 零命中：磁盘复核 `novel-xinghuo-vol1-v2-archived/truth/resonance_trend.md` n=10、median 84、max 88、sd 3.27 → median+5=89 零命中（v2 schema 用 `档位` 列，v1 用 `confidence`——#103 复用解析器须按 header-name 绑定，不绑列位）。
 - v1 窗计数（全书 running median 口径）：0/1/1/1/0（命中 ch19/33/39）。
 - 缓存：`find . -name "review-checklist-*.json"` = 36（活跃项目 26＋v2 归档 10），均 version=1。
 - `ls src/shenbi/gates/g4/` 无 `style_learning.py`；`grep -rn "self_reinforcement_suspect\|holdout" src/` → 空。
 - `grep -nE "0\.3|0\.5|档|tier|decision" reports/external-anchor-20261115/analyze.py` → 仅 `:134` ICC 门槛行（0.5），无四档判定映射。
-- 散文副本：`grep -rn "max(5," src/ docs/framework/ skills/` → src 三处注释（chapter_drafting:965/:998 退役注记、review_checklist:389 待改）＋style-directives:34＋gate-calibration-proposals:64；T1 同批清偿。
+- 散文副本：`grep -rn "max(5," src/ docs/framework/ skills/` → src 三处注释（chapter_drafting:965/:998 退役注记、review_checklist:389 待改）＋style-directives:34＋gate-calibration-proposals:64＋gates.md:61；T1 同批清偿。
+- 第三轮驳斥（2026-12-03，记录在 progress.md）：T1/T2/T3 问题主张存活、解法修正见 r1.4 块；N15 悬空引用反查：`grep -n "配额\|血统\|1/3\|谱系\|后代" docs/superpowers/specs/2026-11-15-spec103-highlight-distill.md` → 空；全仓（除本 spec）→ 空；`git log --all -S "配额上限" -- docs/` → 仅本 spec 立项提交（#384）。
 - 误引更正：`grep -rn "不同轴\|谓词多源" docs/` → 仅命中本 spec；`grep -n "残余" docs/superpowers/specs/archive/2026-11-21-spec119-post118-calibration-cleanup.md` → `:18` 仅变体名文件检测。
 - ICC(2,2) n=12 模拟（协调者与子 agent 两套实现）：真 ICC 0.7 时点估计 <0.5 的概率约 13-20%；真 0.6 约 31-35%；真 0.5 约 50% → 触发 r1.3 的 CI 上限规则。
