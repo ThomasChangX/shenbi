@@ -124,4 +124,4 @@
 
 **四维钉死（评分后不得切换）**：推断＝Spearman＋章×评人双层 bootstrap；ICC＝subject 单层；抽样＝2/5/5＋A3 替换；ICC 矩阵＝12×2 五题复合原始分；A 档＝ρ̂≥0.5。
 
-**模拟工件**：`reports/external-anchor-20261115/sim/`（seed=20261203；ICC 两模型并列；±d position_spearman∈{0.575,0.565} 主 0.565；A 档/偏差/edge cell 表）。
+**模拟工件**：`reports/external-anchor-20261115/sim/`（seed=20261203；ICC 两模型并列；±d 以 rho_obs 双变量模型为权威工件（position Spearman 0.575/0.565 仅诊断对照）；A 档/偏差/edge cell 表；E1 读数在 legacy 块）。

@@ -14,7 +14,7 @@
 - **判据表（first-match A→B→C→D）**：A = `CI_low>0.2` 且 `ρ̂≥0.5`；B = `CI_low>0` 且非 A；C = `CI_low≤0` 且 `CI_high≥0`；D = `CI_high<0`。A 档语义＝「95% 双侧 CI 下限 >0.2（单侧 97.5%）且点估计≥0.5」。
 - **ICC 前置**：ICC(2,2)（原始 12×2、每格＝5 题原始分算术平均）subject 重抽 5000 次 CI 上限 <0.5 → 面板无效；点估计 <0.5 → 低信度敏感性附录（不作废、结论仅披露）；ICC(2,2) 与 **ICC(3,2)（一致性）** 并报；z 仅排序披露。
 - **NaN/退化**：ρ̂/CI/ICC 任一未定义、面板全同分、n<10 → VOID；写 tier 前断言有限值；非有限值 JSON 序列化为 null 并披露。
-- **estimand**：主分析＝12 章样本内 ρ；32 章外推仅 exploratory；偏差双标签（名义 +0.081/+0.076/+0.066；32 章实现 +0.119/+0.120/+0.115）；替换样本 sd 比 1.312、名义 +0.038~+0.050、position Spearman 0.565、A 15.3%/28.0%/43.7%。
+- **estimand**：主分析＝12 章样本内 ρ；32 章外推仅 exploratory；偏差双标签（名义 +0.081/+0.076/+0.066；32 章实现 +0.119/+0.120/+0.115）；替换样本 sd 比 1.312、名义 +0.038~+0.050、position Spearman 0.565（诊断）、A 15.3%/28.0%/43.7%（E1 模型读数）。
 - **替换样本**：ch16→ch15、ch12→ch21；原子重生成 root item/key/order/template/snapshot/SHA；候选 mid ch15/ch17、high ch21/ch39；ch43 合资格不改变最近选择。
 - **文本版本三档**：drift_material（ch12/ch16）排除；drift_minor（ch49）保留＋披露；unverifiable（ch1/2/3）保留＋披露；mtime 不作判据；**parser**＝「」引文块为单元（不按 L 区间）、分隔符集 `……`/`／`/`/`/`；`/`+`（ASCII/全角归一）、去空白与标点后片段全存活才块存活；**evidence_ratio 分母＝有引文的维度行数**（稀疏审计不误杀，ch31 2/2 → clean）。
 - **配平读数序**：rater1 升序、rater2 降序；共同趋势一阶抵消、差分留 (a−b)/2；报告给 d_diff 与每评人描述统计；q1 敏感性（q1-excluded=q2–q5 报 rho；q1-only 仅描述）。
@@ -81,7 +81,7 @@
 
 **四维钉死（评分后不得切换）**：推断＝Spearman＋章×评人双层 bootstrap；ICC＝subject 单层；抽样＝2/5/5＋A3 替换；ICC 矩阵＝12×2 五题复合原始分；A 档＝ρ̂≥0.5。
 
-**模拟工件**：`reports/external-anchor-20261115/sim/`（seed=20261203；ICC 两模型并列；±d position_spearman∈{0.575,0.565} 主 0.565；A 档/偏差/edge cell 表）。
+**模拟工件**：`reports/external-anchor-20261115/sim/`（seed=20261203；ICC 两模型并列；±d 以 rho_obs 双变量模型为权威工件（position 0.575/0.565 仅诊断）；A 档/偏差/edge cell 表；E1 读数在 legacy 块）。
 ```
 
 - [ ] **Step 2: §2 表前可见作废声明**
