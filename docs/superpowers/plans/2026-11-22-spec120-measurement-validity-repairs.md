@@ -126,6 +126,8 @@ git commit -m "docs(spec-120): prereg r3 supersession＋判据表/样本/预算/
 
 ### Task 2: `analyze.py` r3＋集成自测（leaf，tdd_red_green）
 
+> **已执行（2026-12-04，commit 5c20a45c/1a835cdd）**：最终代码以 `analyze.py` 为准——`bootstrap_rho`（重抽重算 z）、无 `spearman_ci`、`verify_bundle_sha` 覆盖校验＋`excluded_chapters`、`d_observed`（order 斜率）、`isfinite`、labels/ICC(k)/snapshot_at/bias_reference；测试 19 例。下方 Step 3/4 为初始版，重跑前以仓库文件为准。
+
 **Files:**
 - Modify: `reports/external-anchor-20261115/analyze.py`（整文件替换）
 - Create: `tests/unit/pipeline/test_external_anchor_analyze.py`
@@ -639,7 +641,7 @@ if __name__ == "__main__":
 Run: `uv run ruff format reports/external-anchor-20261115/analyze.py tests/unit/pipeline/test_external_anchor_analyze.py && uv run ruff check reports/external-anchor-20261115/analyze.py tests/unit/pipeline/test_external_anchor_analyze.py`
 Expected: `All checks passed!`
 Run: `uv run pytest tests/unit/pipeline/test_external_anchor_analyze.py -v`
-Expected: `12 passed`（7 parametrized＋5）
+Expected: `19 passed`（9 parametrized＋10）
 
 - [ ] **Step 5: Commit**
 

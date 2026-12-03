@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +26,8 @@ def load_module():
         (0.60, 0.25, 0.85, "A"),
         (0.40, 0.25, 0.80, "B"),
         (0.50, 0.05, 0.80, "B"),
+        (0.50, 0.20, 0.80, "B"),  # CI_low 恰 0.2：非 A（须 >0.2）
+        (0.50, 0.2001, 0.80, "A"),
         (0.10, -0.10, 0.30, "C"),
         (-0.50, -0.80, -0.20, "D"),
         (float("nan"), 0.0, 1.0, "VOID"),
@@ -89,8 +93,27 @@ def _make_package(tmp: Path, constant: bool = False) -> Path:
         (pkg / "rater-bundle" / f"ratings-{r}.csv").write_text(
             "\n".join(rows) + "\n", encoding="utf-8"
         )
-    (pkg / "items-sha256.json").write_text("{}", encoding="utf-8")
+    order1 = [f"item-{i:02d}" for i in range(1, 13)]
+    for r, seq in (("rater1", order1), ("rater2", list(reversed(order1)))):
+        lines = ["position,item_id"] + [f"{pos},{item}" for pos, item in enumerate(seq, 1)]
+        (pkg / "rater-bundle" / f"order-{r}.csv").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
+    (pkg / "rater-bundle" / "chapters").mkdir(exist_ok=True)
+    manifest = {}
+    for i in range(1, 13):
+        text = f"chapter {i} body\n"
+        (pkg / "rater-bundle" / "chapters" / f"item-{i:02d}.md").write_text(text, encoding="utf-8")
+        manifest[f"item-{i:02d}.md"] = hashlib.sha256(_norm(text).encode()).hexdigest()
+    (pkg / "items-sha256.json").write_text(json.dumps({"items": manifest}), encoding="utf-8")
     return pkg
+
+
+def _norm(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(
+        ch for ch in text if not ch.isspace() and not unicodedata.category(ch).startswith("P")
+    )
 
 
 def test_main_writes_analysis_json(tmp_path):
@@ -110,6 +133,10 @@ def test_main_writes_analysis_json(tmp_path):
     ):
         assert key in report
     assert report["labels"]["rho_point"]["parser"] == "quote-block-v1"
+    assert report["labels"]["rho_point"]["sample"] == "panel-12"
+    assert report["excluded_chapters"] == []
+    assert report["snapshot_at"].startswith("2026-12-04")
+    assert report["d_diff"]["observed"] is not None
 
 
 def test_main_void_on_constant_panel(tmp_path):
@@ -119,6 +146,7 @@ def test_main_void_on_constant_panel(tmp_path):
     report = json.loads((pkg / "analysis.json").read_text(encoding="utf-8"))
     assert report["void"] is True
     assert report["tier"] == "VOID"
+    assert report["rho_point"] is None
 
 
 def test_author_file_excluded(tmp_path):
@@ -138,10 +166,43 @@ def test_author_file_excluded(tmp_path):
 def test_sha_mismatch_voids_one_chapter(tmp_path):
     m = load_module()
     pkg = _make_package(tmp_path)
-    (pkg / "items-sha256.json").write_text(
-        json.dumps({"items": {"item-01.md": "deadbeef"}}), encoding="utf-8"
-    )
+    manifest = json.loads((pkg / "items-sha256.json").read_text(encoding="utf-8"))
+    manifest["items"]["item-01.md"] = "deadbeef"
+    (pkg / "items-sha256.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert m.main(["--package", str(pkg), "--ratings", str(pkg / "rater-bundle")]) == 0
     report = json.loads((pkg / "analysis.json").read_text(encoding="utf-8"))
     assert report["n_items"] == 11
+    assert report["excluded_chapters"] == [1]
     assert report["void"] is False
+
+
+def test_empty_manifest_fails_closed(tmp_path):
+    m = load_module()
+    pkg = _make_package(tmp_path)
+    (pkg / "items-sha256.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        m.main(["--package", str(pkg), "--ratings", str(pkg / "rater-bundle")])
+
+
+def test_three_bad_chapters_pause(tmp_path):
+    m = load_module()
+    pkg = _make_package(tmp_path)
+    manifest = json.loads((pkg / "items-sha256.json").read_text(encoding="utf-8"))
+    for name in ("item-01.md", "item-02.md", "item-03.md"):
+        manifest["items"][name] = "deadbeef"
+    (pkg / "items-sha256.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        m.main(["--package", str(pkg), "--ratings", str(pkg / "rater-bundle")])
+
+
+def test_bootstrap_rho_double_deterministic():
+    m = load_module()
+    items = [f"item-{i:02d}" for i in range(1, 13)]
+    tables = {
+        r: {it: {q: 1.0 + ((i + j + len(q)) % 5) for q in m.ITEMS} for i, it in enumerate(items)}
+        for j, r in enumerate(("r1", "r2"))
+    }
+    y = np.arange(1, 13, dtype=float)
+    a = m.bootstrap_rho(tables, items, y, mode="double")
+    b = m.bootstrap_rho(tables, items, y, mode="double")
+    assert a == b

@@ -10,7 +10,7 @@
   2. **T2 ICC 规则 = B1＋B3**：主规则 ICC(2,2) 的 95% bootstrap CI 上限 <0.5 → 面板无效；点估计 <0.5 仅触发低信度敏感性附录（不作废）；ICC 输入矩阵钉死为 12×2、每格＝5 题原始分算术平均；ICC(2,2) 与 ICC(3,2) 并报；闸功效数披露（真 ICC 0.2→18.2%、0.3→15.8%、0.4→11.0%、0.5→6.3%、0.7→1.2%）。
   3. **T2 分层/选择偏差 = C5**：两评人配平读数序（rater1 章号升序、rater2 章号降序；**共同趋势**在面板均值中一阶抵消、差分趋势留 (a−b)/2 残差，报告给 d_diff 网格）；主 estimand 预注册为 12 章样本内 ρ（32 章外推仅 exploratory）；选择偏差量化入报告（**替换后样本** sd 比 1.312、名义 +0.038~+0.050；原样本 sd 比 1.357、名义 +0.081/+0.076/+0.066；32 章实现 +0.119/+0.120/+0.115）；分层 bootstrap 只作报告变体、不作偏差修正。
   4. **T3 holdout 分支 = D1＋接口补钉（已迁 #128；本件不施工）**：分支选择仍归 #115 plan；本件只钉两分支行为，并补钉「同窗口」定义（#115 plan 未落地前 holdout 不激活）、判官版本（`judge_version`；落地前不可计算则退化为「窗内全部已评分章」并披露）、零接线判据（`drafting reads`＋`OPTIONAL_READS` 双面）、冷启动零候选、资格集四谓词来源。
-  5. **T2 可达性注记 = E1′ 先行＋模拟表延后**：文字注记先入 prereg（A≈28% 须带配置标签：「direct chapter 28.5%／direct double 13.2%／2/5/5 stratified double 27.8%」；`#115:14`「至多不否决」文案纪律入 prereg）；精确模拟表待 `analyze.py` r3 定稿后生成（参数化 n∈{10,11,12}，四维标注，脚本入库可复跑）。
+  5. **T2 可达性注记 = E1′ 先行＋模拟表延后**：文字注记先入 prereg（A≈28% 须带配置标签：「direct chapter 28.5%／direct double 13.2%／2/5/5 stratified double 27.8%」；`#115:14`「至多不否决」文案纪律入 prereg）；精确模拟表已随 r3 工件落地（n=12；n<12 仅敏感性口径，未工件；四维标注＋脚本入库可复跑）。
 - **跨项订正（本版一并落实）**：A 档恢复 prereg r2 的效应量合取项 **ρ̂≥0.5**（r1.4 CI-only 表删除未记录，记 supersession）；解析附表标注 **Fisher-z 空间**口径（`z=atanh(ρ̂)`，`SE_z=1.06/√(n−3)`），防止被误读为 ρ 空间的线性 SE。
 - **执行期修订（非用户决策，恢复施工时直接做）**：`档位` 列 header 别名族（`confidence∪档位`，`tools/report_longitudinal.py:115` 现按 `confidence` 绑定）——**属 v2/T3 解析器面，已迁 #128**；§5「全仓（除本 spec）→ 空」宽口径措辞失实（窄口径 0／宽口径 210 行）；**资格集原语更正（已迁 #128）**：`is_pure_chapter` 仅文件名形态、`check_audit_starve_verdict` 仅饿死判定，均不覆盖「审计通过/非修订中/结构门过」——逐谓词来源见 #128 §1 T2；NaN/全同分/tie-break 规则；选择偏差/赢家诅咒注记。
 
@@ -67,7 +67,7 @@
 - **T2 文本版本钉改三档＋A3 替换**：删除「改用审计时点版本」；**mtime 不作判据**（ch19 pre-rev 与正文 SHA256 全同；9 个有审计样本章文 mtime 全部晚于审计）；三档规则与替换规则见头部用户裁定 1；面板文本＝`reports/external-anchor-20261115/chapters/item-*.md`（已入库 `7a3bcace`），SHA256 归一化（**NFKC＋去空白与标点**，以 prereg r3 为准；ch31 仅差尾换行，raw 会假阳）。
 - **T2 作者角色**：按 prereg:46 作废规则，作者评分**不入主分析、不入任何推断性附表**；`roles.csv` 只登记 main_rater/third_rater；author 行整行排除（不单列敏感性——构念污染不入结论）。
 - **T2 执行包**：order/template 按配平序重生成；README 更新（k=2、roles.csv、文本版本清单、scores-snapshot、预算 6 人时）；analyze.py 参数化 k、双层 bootstrap、ICC CI（原始矩阵＋subject 重抽）、first-match 档位映射、scores-snapshot 读取；**scores-snapshot.csv 冻结预测变量**（分析不读实时 trend）。
-- **T2 模拟表（Item 5）**：先落文字注记（A≈28% 带配置标签、至多不否决入 prereg）；精确表待 analyze.py r3 定稿后生成（n∈{10,11,12}、四维标注、脚本入库）。
+- **T2 模拟表（Item 5）**：先落文字注记（A≈28% 带配置标签、至多不否决入 prereg）；精确表随 r3 工件落地（n=12；n<12 仅敏感性口径、四维标注、脚本入库）。
 - **T3 接口补钉**：见头部用户裁定 4（窗口定义/判官版本/零接线双面/冷启动/资格集来源）。
 - **证据更正（三席亲验）**：ch12/ch16 硬漂移（证据引文 0/4，场景级重写）；ch19 仅 1 句改写（证据列 6/6 存活）；ch49 1/7 证据行改写；ch1/2/3 无 resonance 审计（低带 2/2 无锚）；面板包 11/12 与现章字节同、ch31 差 1 尾换行；执行包 16 项接口缺口（roles.csv/k/ICC CI/原始矩阵/档位映射/配平序/SHA256/void/四维/双层 bootstrap/表头绑定/冻结 checksum/匿名副本/隔离/gitignore/预算）。
 
@@ -91,7 +91,7 @@
 - **替换样本重算**：ch16→ch15、ch12→ch21；sd 比 **1.312**（原 1.357）；名义偏差 **+0.038~+0.050**；position Spearman **0.565**；A 真 0.5/0.6/0.7 = **15.3%/28.0%/43.7%**（E1 模型读数；r3 工件独立模型见 sim/out-tiers.json）；**替换原子重生成** item/key/order/template/scores-snapshot/SHA256（任务面新增）；候选集由 r3 脚本按规则生成（mid ch15/ch17、high ch21/ch39 为最近合资格；ch43 合资格但不改变最近选择）。
 - **M1 去盲**：复用 `strip_narrative_body`（`gates/shared.py:411`，已剥 PRE/POST/META/SCENE）**再删 H1**（`^#\s*第\d+章$`）；reader 副本生成器（~28 行）进任务面；rater 包＝子目录 `rater-bundle/`（reader 副本/order/template/RATER_README），`key.csv`/`scores-snapshot.csv` 在外；负测加 `无 <!--SCENE-->`（实测 33 个）。
 - **M8 任务面**：每评人描述统计＋q1「继续读意愿」单列警示（rater2 倒序）＋±d 敏感界写入 T2 任务与 `analyze.py` 输出模板。
-- **M9 工件**：提交 ±d 模拟脚本/seed/model（seed 20261203、true 0.5、R=0.8、chapter bootstrap；输入全 12 章 Spearman 0.575）；A 档落档率/偏差/edge cell 等数字同批工件化（当前仓内无工件，**r3 脚本可复算为准**）；无需重跑。
+- **M9 工件**：提交 ±d 模拟脚本/seed/model（seed 20261203；rho_obs 双变量模型＋chapter bootstrap，见 `sim/simulate.py`；替换样本 Spearman 0.565，旧 0.575 仅诊断）；A 档落档率/偏差/edge cell 等数字同批工件化（当前仓内无工件，**r3 脚本可复算为准**）；无需重跑。
 - **ICC 输出键**：`analyze.py` 输出 `icc_point`/`icc_ci_upper`（供 #128 三态消费）；ICC 矩阵/CI 规则不变。
 - **`analyze.py` 实时 trend 删除**：删除 `:24` 的 `TREND = Path(...)` 读取路径，分析只读 `scores-snapshot.csv`（不是「加 snapshot 但保留实时读」）。
 - **盲评包隔离**：`ratings-rater*.csv`/`analysis.md` 加入 `.gitignore`（防一次 `git add -A` 破盲）。

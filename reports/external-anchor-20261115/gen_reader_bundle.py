@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import hashlib
 import json
 import re
@@ -35,20 +36,83 @@ def reader_copy(ch: int) -> str:
     return H1.sub("", body).strip() + "\n"
 
 
+def write_snapshot() -> int:
+    """Regenerate scores-snapshot.csv (four dims + snapshot_at) by header name."""
+    dims = ["情感落地", "场景临场感", "文笔质感", "读者回报"]
+    fields = ["chapter", "overall", *dims, "confidence", "human_overridden"]
+    header: dict[str, int] = {}
+    rows = []
+    trend = ROOT / "novel-xinghuo-vol1/truth/resonance_trend.md"
+    for line in trend.read_text(encoding="utf-8").splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if not header:
+            if cells[0] == "chapter":
+                header = {name: i for i, name in enumerate(cells)}
+            continue
+        if set(cells[0]) <= {"-", ":", " "}:
+            continue
+        if len(cells) <= max(header.values()):
+            continue
+        rows.append({name: cells[idx] for name, idx in header.items() if name in fields})
+    sample = {1, 2, 3, 9, 15, 19, 21, 29, 31, 41, 45, 49}
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+    count = 0
+    with (HERE / "scores-snapshot.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=[*fields, "snapshot_at"])
+        w.writeheader()
+        for r in rows:
+            if int(r["chapter"]) in sample:
+                w.writerow({**r, "snapshot_at": now})
+                count += 1
+    return count
+
+
 def main() -> int:
-    key = {
+    # 1) validate + provenance first (no writes on failure)
+    key0 = {
         r["item_id"]: int(r["chapter"])
         for r in csv.DictReader((HERE / "key.csv").open(encoding="utf-8"))
     }
+    commit = (
+        subprocess.run(
+            [
+                "git",
+                "log",
+                "-1",
+                "--format=%h",
+                "--",
+                "reports/external-anchor-20261115/gen_reader_bundle.py",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        or "uncommitted"
+    )
+    # generator_commit = 最后修改本文件的提交；generator_sha256 = 运行版本精确哈希（以 sha 为准）
+    gen_sha = hashlib.sha256((HERE / "gen_reader_bundle.py").read_bytes()).hexdigest()
+    source = {}
+    replacement = {}
+    for item in sorted(key0):
+        old = subprocess.run(
+            ["git", "show", f"7a3bcace:reports/external-anchor-20261115/chapters/{item}.md"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        source[f"{item}.md"] = hashlib.sha256(normalize(old).encode()).hexdigest()
+        if item in REPLACED_ITEMS:
+            live = (NOVEL / f"chapter-{REPLACED_ITEMS[item]}.md").read_text(encoding="utf-8")
+            replacement[f"{item}.md"] = hashlib.sha256(normalize(live).encode()).hexdigest()
+    # 2) writes
+    key = {item: REPLACED.get(ch, ch) for item, ch in key0.items()}
     with (HERE / "key.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["item_id", "chapter"])
         for item, ch in sorted(key.items()):
-            w.writerow([item, REPLACED.get(ch, ch)])
-    key = {
-        r["item_id"]: int(r["chapter"])
-        for r in csv.DictReader((HERE / "key.csv").open(encoding="utf-8"))
-    }
+            w.writerow([item, ch])
     for item, ch in sorted(key.items()):
         (HERE / "chapters" / f"{item}.md").write_text(reader_copy(ch), encoding="utf-8")
     order = sorted(key, key=lambda item: key[item])
@@ -88,37 +152,6 @@ def main() -> int:
         "- 填 `ratings-raterN-template.csv`（item_id 已按阅读序预填）→ 另存 `ratings-raterN.csv`。\n",
         encoding="utf-8",
     )
-    commit = (
-        subprocess.run(
-            [
-                "git",
-                "log",
-                "-1",
-                "--format=%h",
-                "--",
-                "reports/external-anchor-20261115/gen_reader_bundle.py",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        or "uncommitted"
-    )
-    # generator_commit = 最后修改本文件的提交；generator_sha256 = 运行版本精确哈希（以 sha 为准）
-    gen_sha = hashlib.sha256((HERE / "gen_reader_bundle.py").read_bytes()).hexdigest()
-    source = {}
-    replacement = {}
-    for item in order:
-        old = subprocess.run(
-            ["git", "show", f"7a3bcace:reports/external-anchor-20261115/chapters/{item}.md"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        source[f"{item}.md"] = hashlib.sha256(normalize(old).encode()).hexdigest()
-        if item in REPLACED_ITEMS:
-            live = (NOVEL / f"chapter-{REPLACED_ITEMS[item]}.md").read_text(encoding="utf-8")
-            replacement[f"{item}.md"] = hashlib.sha256(normalize(live).encode()).hexdigest()
     (HERE / "items-sha256.json").write_text(
         json.dumps(
             {
@@ -130,13 +163,17 @@ def main() -> int:
                 "items": manifest,
             },
             indent=2,
-        ),
+        )
+        + "\n",
         encoding="utf-8",
     )
     (HERE / "roles.csv").write_text(
         "rater_id,role\nrater1,main_rater\nrater2,main_rater\n", encoding="utf-8"
     )
-    print(f"bundle: {len(manifest)} copies; orders: rater1 asc / rater2 desc")
+    snap = write_snapshot()
+    print(
+        f"bundle: {len(manifest)} copies; orders: rater1 asc / rater2 desc; snapshot: {snap} rows"
+    )
     return 0
 
 

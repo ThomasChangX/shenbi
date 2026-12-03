@@ -14,7 +14,6 @@ import hashlib
 import json
 import math
 import random
-import re
 import unicodedata
 from pathlib import Path
 
@@ -25,7 +24,6 @@ HERE = Path(__file__).resolve().parent
 ITEMS = ["q1_continue", "q2_emotion", "q3_memory", "q4_immersion", "q5_recommend"]
 DIMS = ["情感落地", "场景临场感", "文笔质感", "读者回报"]
 SEED = 20261115
-H1 = re.compile(r"^#\s*第\d+章\s*$", re.MULTILINE)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -169,7 +167,7 @@ def icc_ci_subject(mat: np.ndarray, draws: int = 5000) -> tuple[float, float]:
 def classify(
     rho: float, ci_low: float, ci_high: float, icc_point: float, icc_ci_upper: float
 ) -> str:
-    if any(math.isnan(v) for v in (rho, ci_low, ci_high, icc_point, icc_ci_upper)):
+    if any(not math.isfinite(v) for v in (rho, ci_low, ci_high, icc_point, icc_ci_upper)):
         return "VOID"
     if icc_ci_upper < 0.5:
         return "VOID"
@@ -182,12 +180,21 @@ def classify(
     return "D"
 
 
-def verify_bundle_sha(bundle: Path, manifest: Path) -> list[int]:
-    """Return chapters whose normalized bundle SHA differs from the manifest (void)."""
+def verify_bundle_sha(bundle: Path, manifest: Path, expected: set[str] | None = None) -> list[int]:
+    """Return chapters whose normalized bundle SHA differs from the manifest (void).
+
+    Fail closed when the manifest is missing, malformed, or does not cover all
+    expected item files (empty/partial manifests must not bypass the check).
+    """
     if not manifest.exists():
         raise SystemExit(f"missing SHA manifest: {manifest}")
     recorded = json.loads(manifest.read_text(encoding="utf-8"))
     items = recorded.get("items", recorded)
+    if not isinstance(items, dict) or not items:
+        raise SystemExit(f"manifest has no items: {manifest}")
+    if expected is not None and not expected <= set(items):
+        missing = sorted(expected - set(items))
+        raise SystemExit(f"manifest missing items: {missing}")
     bad = []
     for name, expected in items.items():
         p = bundle / "chapters" / name
@@ -210,7 +217,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
     roles = read_roles(args.package / "roles.csv")
     ratings = read_ratings(args.ratings, roles)
     items = sorted(key)
-    bad = verify_bundle_sha(args.ratings, args.package / "items-sha256.json")
+    all_items = [f"{i}.md" for i in items]
+    bad = verify_bundle_sha(
+        args.ratings, args.package / "items-sha256.json", expected=set(all_items)
+    )
     if len(bad) >= 3:
         raise SystemExit(f"void >=3 chapters ({bad}); study paused (r3)")
     bad_items = {name.removesuffix(".md") for name in bad}
@@ -252,18 +262,35 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
         r: {"mean": float(raw[:, j].mean()), "sd": float(raw[:, j].std(ddof=0))}
         for j, r in enumerate(ratings)
     }
-    # pre-registered sensitivity grid (not computed here; see sim/out-trend.json)
-    d_diff = {"common_pm0.5": [0.0, 0.0], "diff_pm0.5": [0.5, -0.5]}
-    base = {"sample": "replaced-12", "model": "analyze.py-r3", "parser": "quote-block-v1"}
+    # observed per-rater position slopes (d_common / d_diff); sim grid is separate
+    order: dict[str, dict[str, int]] = {}
+    for r in ratings:
+        op = args.ratings / f"order-{r}.csv"
+        if op.exists():
+            order[r] = {row["item_id"]: int(row["position"]) for row in read_csv(op)}
+    slopes = {}
+    for r in ratings:
+        if r not in order:
+            continue
+        pos = np.array([order[r][i] for i in items], float)
+        score = rater_item_z(ratings[r], items)
+        if np.std(pos) > 0 and np.std(score) > 0:
+            slopes[r] = float(np.polyfit(pos, score, 1)[0])
+    d_observed = None
+    if len(slopes) >= 2:
+        (s1, s2) = list(slopes.values())[:2]
+        d_observed = {"slopes": slopes, "d_common": (s1 + s2) / 2, "d_diff": (s1 - s2) / 2}
+    d_diff = {"observed": d_observed, "sim_grid": "sim/out-trend.json"}
+    base = {"sample": f"panel-{len(items)}", "model": "analyze.py-r3", "parser": "quote-block-v1"}
     labels = {
         k: {"estimand": v, **base}
         for k, v in {
             "rho_point": "spearman(panel_z, overall)",
             "rho_ci_low": "bootstrap CI low",
             "rho_ci_high": "bootstrap CI high",
-            "icc_point": "ICC(2,2)",
-            "icc_ci_upper": "ICC(2,2) CI upper",
-            "icc_32_point": "ICC(3,2)",
+            "icc_point": f"ICC(2,{len(ratings)})",
+            "icc_ci_upper": f"ICC(2,{len(ratings)}) CI upper",
+            "icc_32_point": f"ICC(3,{len(ratings)})",
             "four_dim": "spearman(panel_z, dim)",
             "q1_sensitivity": "q1-excluded/q1-only rho",
             "bands": "band n/mean",
@@ -303,10 +330,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
         "per_rater": per_rater,
         "d_diff": d_diff,
         "void_reason": (
-            "sha-mismatch"
-            if bad
-            else ("n<10" if len(items) < 10 else ("nan-or-icc-ci-upper" if tier == "VOID" else ""))
+            "n<10" if len(items) < 10 else ("nan-or-icc-ci-upper" if tier == "VOID" else "")
         ),
+        "excluded_chapters": sorted(key[name.removesuffix(".md")] for name in bad),
+        "snapshot_at": snap[key[items[0]]]["snapshot_at"] if items else "",
+        "bias_reference": {
+            "nominal": {"0.5": 0.081, "0.6": 0.076, "0.7": 0.066},
+            "realized_32": {"0.5": 0.119, "0.6": 0.120, "0.7": 0.115},
+            "label": {"sample": "replaced-12", "model": "E1-sim", "estimand": "rho bias"},
+        },
         "labels": labels,
         "n_items": len(items),
         "n_raters": len(ratings),
@@ -334,11 +366,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
         "## bands",
         *[f"- {b}: n={len(chs)} chapters={chs}" for b, chs in bands.items()],
         "",
-        "## d_diff grid (pre-registered)",
-        f"- {d_diff}",
+        "## d_observed / sim grid",
+        f"- observed={d_observed}; sim grid=sim/out-trend.json",
         "",
         "## void",
-        f"- void={report['void']}; reason={report['void_reason']}; bad={bad}",
+        f"- void={report['void']}; reason={report['void_reason']}; excluded={report['excluded_chapters']}",
         "",
         "## +-d sensitivity",
         "- see sim/out-trend.json (model=sim-20261203)",

@@ -17,7 +17,7 @@ from scipy import stats
 
 SEED = 20261203
 DIMS = ["情感落地", "场景临场感", "文笔质感", "读者回报"]
-SEPS = re.compile(r"……|／|/|；|\+")
+SEPS = re.compile(r"……|／|/|；|＋|\+")
 GOLDEN = [1, 2, 3, 9, 12, 15, 16, 17, 19, 21, 29, 31, 39, 41, 45, 49]
 LABEL = {
     "estimand": "rho",
@@ -300,7 +300,19 @@ def main() -> int:
         json.dumps({"label": tier_label, "tiers": tiers, "legacy": legacy}, indent=2) + "\n",
         encoding="utf-8",
     )
-    grid = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5), (0.5, -0.5), (-0.5, 0.5)]
+    grid = [
+        (0.0, 0.0),
+        (0.5, 0.0),
+        (-0.5, 0.0),
+        (0.25, 0.0),
+        (-0.25, 0.0),
+        (0.0, 0.5),
+        (0.0, -0.5),
+        (0.0, 0.25),
+        (0.0, -0.25),
+        (0.5, -0.5),
+        (-0.5, 0.5),
+    ]
     trend = {f"d_common={dc},d_diff={dd}": simulate(0.5, dc, dd) for dc, dd in grid}
     (args.out / "out-trend.json").write_text(
         json.dumps({"label": tier_label, "trend": trend}, indent=2) + "\n", encoding="utf-8"

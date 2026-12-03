@@ -46,9 +46,3 @@
 - `rater-bundle/`：唯一 rater 包（chapters/order/template/RATER_README；无 key）；
 - 分析者面：`key.csv`、`scores-snapshot.csv`（四维＋snapshot_at）、`roles.csv`、`items-sha256.json`、`analyze.py`、`analysis.json/md`；
 - 根 `order-rater*.csv`/`ratings-rater*-template.csv` 已删除（r3 起 bundle 唯一）。
-
-## 6. r3 包结构（2026-12-04）
-
-- 唯一 rater 包：`rater-bundle/`（reader 副本/order/template/RATER_README；无 key）。
-- 分析者面：`key.csv`、`scores-snapshot.csv`（四维＋snapshot_at）、`roles.csv`、`items-sha256.json`、`analysis.json`。
-- 文本版本：三档（material/minor/unverifiable）见 prereg r3。
