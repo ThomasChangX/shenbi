@@ -134,7 +134,7 @@ git commit -m "docs(spec-120): prereg r3 supersession＋判据表/样本/预算/
 
 **Interfaces:**
 - Consumes: `scores-snapshot.csv`（含 `snapshot_at`）、`roles.csv`、`rater-bundle/ratings-raterN.csv`、`key.csv`、`items-sha256.json`。
-- Produces: `analysis.json`（Global 键集＋`labels`）、`analysis.md`；函数 `classify`、`icc_2k`、`icc_3k`、`icc_ci_subject`、`spearman_ci`、`read_snapshot`、`verify_bundle_sha`。
+- Produces: `analysis.json`（Global 键集＋`labels`）、`analysis.md`；函数 `classify`、`icc_2k`、`icc_3k`、`icc_ci_subject`、`bootstrap_rho`、`read_snapshot`、`verify_bundle_sha`。
 
 - [ ] **Step 1: 写失败测试（集成，tmp_path）**
 
@@ -1157,4 +1157,4 @@ git commit -m "test(spec-120): 模拟工件（drift golden 16 章/ICC 双模型/
 
 - **Spec 覆盖**：T2 任务面（prereg r3／ICC／配平序／estimand／三档／snapshot／包同步／模拟工件／analysis.json／NaN／#115／预算／q1／四元标签）均有 task。
 - **Placeholder 扫描**：无 TBD/TODO；代码步骤含真实代码与期望输出。
-- **类型一致性**：`classify/icc_2k/icc_3k/spearman_ci/read_snapshot/verify_bundle_sha` 在 Task 2 定义并被测试与 main 使用；Task 3 的 `ratings-raterN.csv`/`items-sha256.json`/`scores-snapshot.csv` 与 Task 2 输入命名一致；Task 4 的 `golden-drift.json` 供 #128。
+- **类型一致性**：`classify/icc_2k/icc_3k/bootstrap_rho/read_snapshot/verify_bundle_sha` 在 Task 2 定义并被测试与 main 使用；Task 3 的 `ratings-raterN.csv`/`items-sha256.json`/`scores-snapshot.csv` 与 Task 2 输入命名一致；Task 4 的 `golden-drift.json` 供 #128。

@@ -81,6 +81,8 @@ def write_snapshot(refresh: bool = False) -> int:
 def main() -> int:
     refresh = "--refresh-snapshot" in sys.argv
     # 1) validate + provenance first (no writes on failure)
+    if not (ROOT / "novel-xinghuo-vol1/truth/resonance_trend.md").is_file():
+        raise SystemExit("missing truth/resonance_trend.md; refusing to write partial bundle")
     key0 = {
         r["item_id"]: int(r["chapter"])
         for r in csv.DictReader((HERE / "key.csv").open(encoding="utf-8"))
