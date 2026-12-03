@@ -25,8 +25,8 @@
 - 新建 `src/shenbi/pipeline/audit_evidence.py`（~70 行）：
   - 表头名绑定：只取主评分表（含 `维度|得分|满分|证据`；无 `满分` 的 `### 锚点对照` 子表跳过）；行切分 `line.strip("|").split("|")`（兼容 ragged 行；**不用 `[1:-1]`**，其会丢无尾 `|` 行的尾格）。
   - 4 个判分维度行（情感落地/场景临场感/文笔质感/读者回报）；逐行引文按 `……`/`／` 分段后全部在当前章归一化（去空白/标点，『』=「」）存活。
-  - 分类：`n_rows<4 → parse_fail`；`evidence_ratio<0.5 → drift_material`；`≥0.5 且 audit_ratio<1 → drift_minor`；两者=1 → `clean`；`n_quotes==0 → unverifiable`（不得 vacuous pass）。
-- **单源**：#120 T2 的一次性 12 章分类脚本与本模块共享同一规则表（r3 记录脚本与输出）；本模块落地后用同一 golden 表回归对齐。
+  - 分类（**顺序判定**）：`n_rows<4 → parse_fail`；`n_quotes==0 → unverifiable`；`evidence_ratio<0.5 → drift_material`；`evidence_ratio≥0.5 且 audit_ratio<1 → drift_minor`；两者=1 → `clean`。**定义**：`n_rows`＝主表 4 个判分维度行数；`n_quotes`＝4 行证据列引文总数（`……`/`／` 分段后计数）；`audit_ratio`＝存活引文数/`n_quotes`；`evidence_ratio`＝「该行全部引文分段存活」的维度行数/4。`parse_fail` 在资格集显式处置为**排除并披露**（不得由 `!= drift_material` 放行）。
+- **单源**：#120 T2 的 12 章 drift 分类一次性脚本与本模块共享同一规则表（r3 记录脚本与输出；#120 T2 任务面已列该交付）；本模块落地后用同一 golden 表回归对齐。
 - 判据：golden 表（12 章样本＋ch12/ch16/ch19/ch49/ch15/ch17/ch21/ch39 的已知存活率）红测；同一审计在 8 列/6 列/ragged 三种表形态下结果一致；`just check` 绿。
 
 ### T2 · 资格集谓词单源（四谓词＋文本版本）
@@ -37,7 +37,7 @@
 - `src/shenbi/pipeline/state.py` 新增 `pending_re_dispatch_for(state, ch)`（3 行章级过滤）。
 - 资格集（写入 #103 spec）：
   - **审计通过**＝`match_verdict_scoped=="通过"`（`gates/g4/verdict_fence.py`）∧ `check_audit_starve_verdict==[]`（`pipeline/llm_output_integrity.py:405`）；
-  - **文本版本**＝`drift_class(...) != "drift_material"`（T1 单源；**ch12 必须排除**）；
+  - **文本版本**＝`drift_class(...) ∈ {clean, drift_minor, unverifiable}`（T1 单源；**ch12 必须排除**；`drift_material`/`parse_fail` 排除并披露）；
   - **非修订中**＝`status ∉ {IN_PROGRESS, SETTLING_FAILED}` ∧ `pending_re_dispatch_for(state, ch) == []`（`revision_count` 只披露，不作判据）；
   - **结构门过**＝`chapter_structurally_complete(state, ch)`（**禁拿 per-skill `gate-markers/` 当章级门**——其是 per-skill 文件）；
   - **去重**＝`ch ∉ bundle_chapters(dir, bundle_leader(dir, current_ch))`（防 follower off-by-one）。
@@ -47,12 +47,14 @@
 
 ### T3 · 第四源三态与档位映射（消费 #120 T2 面板输出）
 - 第四源改名「判官偏好源（shadow）」；落点 `style/judge_preference_shadow.md`；drafting contract 不读、style-learning anchors 候选池不消费（B/C 候选不进 `style/anchors.md`）；零接线判据＝`drafting reads` 与 `OPTIONAL_READS["shenbi-chapter-drafting"]`（`dispatch_helper.py`）双面均不含（双面负向测试）。
-- **三态**：`off`（面板前/无档位/D/ICC CI 上限<0.5）→ `shadow`（有档位且 #115 T2 未落地；`B/C`；`A∧ICC 点估计<0.5`）→ `armed`（#115 T2 落地＋`A`＋`ICC 点估计≥0.5`＋用户令）。
+- **三态（全组合穷尽）**：`off`（面板前/无档位/D/ICC CI 上限<0.5）→ `shadow`（有档位且 #115 T2 未落地；`B/C`；`A∧ICC 点估计<0.5`；**`A∧ICC 点估计≥0.5∧#115 T2 已落地∧无用户令`（候选待令）**）→ `armed`（#115 T2 落地＋`A`＋`ICC 点估计≥0.5`＋用户令）。**非 armed/off 的一切组合一律 shadow**；真值表覆盖全部组合。
 - `analyze.py` 输出 `icc_point`/`icc_ci_upper` 两键（#120 T2 交付）；**A 档语义**＝「95% 置信 ρ>0.2 且点估计≥0.5」，不得写成「ρ≥0.5 已验证」。
 - holdout：窗口定义归 #115 plan；落地前 holdout 不激活（两者 shadow）；排除同窗已评章；零候选 starved 回退（不得回退纳入已评章）；判官版本不可计算时退化为「窗内全部已评分章」并披露，落地时补 `judge_version`（发布批次＋#123 T1 边界）；冷启动零候选写空 shadow＋`highlight_selection_starved` WARN，红测覆盖首次运行。
 - `#103:25`：删除 ρ<0.3 放松条款＋显式记录 **#110 T3 第二闸 supersession**；基率 >50% 闸保留；基率 ≤50% 项目行为变化如实登记。
-- 层级：`取证层级: 章级|段级` 字段（与既有三层归因（结构/节奏/语言）不同轴）；段级入池需段级可归因证据，否则「章级取证、段级摘录」（仍 ≤300 字摘录，归因只到章级）。
-- 判据：shadow 双面负测；三态全组合真值表测试（含 ICC 两输入、ICC CI 上限）；#103 spec 修订入账；`#103:25` 删除与 supersession 记录可在 diff 复核。
+- 层级：playbook 卡新增 **`取证层级: 章级|段级`** 字段（r1.7 曾名 `归因层级`，现定名 `取证层级`；与既有三层归因（结构/节奏/语言）不同轴、不替代）；段级入池需段级可归因证据，否则「章级取证、段级摘录」（仍 ≤300 字摘录，归因只到章级）。
+- **档位→启停**：A→armed 候选（用户令＋#115 T2）；**B→shadow/rank-only**（可作排序参考，不路由进 drafting）；C→shadow；D→off。
+- **与 #115 T2 同受约束（迁自 #120 r1.3）**：`highlight_playbook` 与第四源同受 #115 T2 约束；**不得把 12 章章级 T3 研究当卡级确认**——卡级机制归 #115 plan 定义。
+- 判据：shadow 双面负测；三态全组合真值表测试（含 ICC 两输入、ICC CI 上限、A∧ICC≥0.5∧#115 落地∧无用户令）；#103 spec 修订入账；`#103:25` 删除与 supersession 记录可在 diff 复核。
 
 ### T4 · #103 spec 修订与 INDEX
 - `2026-11-15-spec103-highlight-distill.md` 修订（`Status:` 加 `Revised 2026-12-04`）＋INDEX 依赖列 `#128`。
