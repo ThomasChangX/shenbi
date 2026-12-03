@@ -1,7 +1,7 @@
 # 外部读者锚定盲评包（spec #115 T3 · 预注册 2026-11-15）
 
 **用途**：检验 `shenbi-review-resonance` 的 `overall` 分是否能预测真实读者的阅读反应。
-**执行**：3 名盲评人，每人独立评 12 章，每章 5 项 1-7 分；$0 API、约 6 人时。
+**执行**：2 名主评人（作者按纪律不参与），每人独立评 12 章，每章 5 项 1-7 分；$0 API；4h 阅读＋2h 组织＝6 人时。
 
 ## 0. 预注册修正（r2，2026-11-15，数据收集前）
 
@@ -15,7 +15,7 @@
 
 ## 1. 盲评纪律（必须遵守）
 
-1. 不得打开 `key.csv`（章号映射）；不得读 `novel-xinghuo-vol1/truth/resonance_trend.md`、任何 `audits/*resonance*`、或本预注册的判据表（`docs/research/2026-11-15-quality-external-anchor-prereg.md` 第 2 节）。
+1. 不得打开 `key.csv`（章号映射）；不得读 `novel-xinghuo-vol1/truth/resonance_trend.md`、任何 `audits/*resonance*`、或本预注册全文判据表（§2 已作废，以 r3 节为准）。
 2. 按 `order-raterN.csv` 的顺序阅读 `chapters/item-XX.md`；每章 10-15 分钟，一次读完一章再评分。
 3. 章文件里的 `PRE_WRITE_CHECK` / `POST_WRITE_SELF_CHECK` 方括号自检块**不是正文**，请忽略；只评故事本身。
 4. 5 项均用 1-7 分（1=非常低，4=中性，7=非常高）；可写 `notes`，但不强制。
@@ -50,3 +50,8 @@
 - `order-raterN.csv`：随机阅读顺序（seed=20261115）；
 - `ratings-raterN-template.csv`：按随机顺序预填 item_id 的评分表；
 - `analyze.py`：ICC(2,k)+Spearman+bootstrap 分析脚本。
+
+## 6. r3 包结构（2026-12-04）
+- 唯一 rater 包：`rater-bundle/`（reader 副本/order/template/RATER_README；无 key）。
+- 分析者面：`key.csv`、`scores-snapshot.csv`（四维＋snapshot_at）、`roles.csv`、`items-sha256.json`、`analysis.json`。
+- 文本版本：三档（material/minor/unverifiable）见 prereg r3。
