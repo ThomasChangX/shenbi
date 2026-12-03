@@ -180,7 +180,7 @@ def classify(
     return "D"
 
 
-def verify_bundle_sha(bundle: Path, manifest: Path, expected: set[str] | None = None) -> list[int]:
+def verify_bundle_sha(bundle: Path, manifest: Path, expected: set[str] | None = None) -> list[str]:
     """Return chapters whose normalized bundle SHA differs from the manifest (void).
 
     Fail closed when the manifest is missing, malformed, or does not cover all
@@ -189,6 +189,8 @@ def verify_bundle_sha(bundle: Path, manifest: Path, expected: set[str] | None = 
     if not manifest.exists():
         raise SystemExit(f"missing SHA manifest: {manifest}")
     recorded = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(recorded, dict):
+        raise SystemExit(f"manifest is not an object: {manifest}")
     items = recorded.get("items", recorded)
     if not isinstance(items, dict) or not items:
         raise SystemExit(f"manifest has no items: {manifest}")
@@ -293,9 +295,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
             "icc_32_point": f"ICC(3,{len(ratings)})",
             "four_dim": "spearman(panel_z, dim)",
             "q1_sensitivity": "q1-excluded/q1-only rho",
-            "bands": "band n/mean",
+            "bands": "band chapter ids",
             "per_rater": "rater raw composite mean/sd",
-            "d_diff": "pre-registered sensitivity grid",
+            "d_diff": "observed per-rater position slopes + sim grid",
         }.items()
     }
 
@@ -332,7 +334,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
         "void_reason": (
             "n<10" if len(items) < 10 else ("nan-or-icc-ci-upper" if tier == "VOID" else "")
         ),
-        "excluded_chapters": sorted(key[name.removesuffix(".md")] for name in bad),
+        "excluded_chapters": sorted(
+            key[name.removesuffix(".md")] for name in bad if name.removesuffix(".md") in key
+        ),
         "snapshot_at": snap[key[items[0]]]["snapshot_at"] if items else "",
         "bias_reference": {
             "nominal": {"0.5": 0.081, "0.6": 0.076, "0.7": 0.066},
@@ -350,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
         f"# External anchor analysis (tier={tier})",
         "",
         f"- rho={rho:.3f} CI [{lo:.3f}, {hi:.3f}]",
-        f"- ICC(2,2)={icc_point:.3f} CI upper={icc_hi:.3f}; ICC(3,2)={icc32:.3f}",
+        f"- ICC(2,{len(ratings)})={icc_point:.3f} CI upper={icc_hi:.3f}; ICC(3,{len(ratings)})={icc32:.3f}",
         f"- low_icc_reliability={report['low_icc_reliability']}; void={report['void']}",
         "",
         "## four-dim",

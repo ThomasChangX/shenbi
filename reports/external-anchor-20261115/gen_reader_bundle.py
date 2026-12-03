@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -36,8 +37,16 @@ def reader_copy(ch: int) -> str:
     return H1.sub("", body).strip() + "\n"
 
 
-def write_snapshot() -> int:
-    """Regenerate scores-snapshot.csv (four dims + snapshot_at) by header name."""
+def write_snapshot(refresh: bool = False) -> int:
+    """Regenerate scores-snapshot.csv (four dims + snapshot_at) by header name.
+
+    Frozen predictor: refuse to overwrite an existing snapshot unless
+    ``--refresh-snapshot`` is passed (pre-panel regeneration only).
+    """
+    snap_path = HERE / "scores-snapshot.csv"
+    if snap_path.exists() and not refresh:
+        print("snapshot exists; kept frozen (use --refresh-snapshot to regenerate)")
+        return -1
     dims = ["情感落地", "场景临场感", "文笔质感", "读者回报"]
     fields = ["chapter", "overall", *dims, "confidence", "human_overridden"]
     header: dict[str, int] = {}
@@ -70,6 +79,7 @@ def write_snapshot() -> int:
 
 
 def main() -> int:
+    refresh = "--refresh-snapshot" in sys.argv
     # 1) validate + provenance first (no writes on failure)
     key0 = {
         r["item_id"]: int(r["chapter"])
@@ -106,6 +116,13 @@ def main() -> int:
         if item in REPLACED_ITEMS:
             live = (NOVEL / f"chapter-{REPLACED_ITEMS[item]}.md").read_text(encoding="utf-8")
             replacement[f"{item}.md"] = hashlib.sha256(normalize(live).encode()).hexdigest()
+    # panel started? never regenerate the frozen panel artifacts
+    started = any(
+        (HERE / "rater-bundle" / f"ratings-{r}.csv").exists()
+        for r in ("rater1", "rater2", "rater3")
+    )
+    if started:
+        raise SystemExit("panel ratings present; refusing to regenerate (frozen)")
     # 2) writes
     key = {item: REPLACED.get(ch, ch) for item, ch in key0.items()}
     with (HERE / "key.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -170,7 +187,7 @@ def main() -> int:
     (HERE / "roles.csv").write_text(
         "rater_id,role\nrater1,main_rater\nrater2,main_rater\n", encoding="utf-8"
     )
-    snap = write_snapshot()
+    snap = write_snapshot(refresh=refresh)
     print(
         f"bundle: {len(manifest)} copies; orders: rater1 asc / rater2 desc; snapshot: {snap} rows"
     )

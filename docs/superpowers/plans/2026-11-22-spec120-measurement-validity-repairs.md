@@ -867,7 +867,7 @@ git commit -m "chore(spec-120): rater-bundle（reader 副本/配平序/RATER_REA
 
 ### Task 4: 模拟工件＋golden＋划分枚举（leaf，characterization）
 
-> **已执行（2026-12-04，commit e857b2f6）**：最终代码以 `sim/simulate.py` 为准——`simulate` 用双变量 `rho_obs`＋bootstrap CI（reps=300/draws=100）；逐工件 label；`golden-synthetic.json`（parse_fail/no_quotes/clean/half_rows_with_quotes）；out-trend 7 组 d_common/d_diff；legacy 含 E1 读数与 ICC 19.5/24.6。下方 Step 1 为初始版（`pos_rho` 模型），重跑前以仓库文件为准。
+> **已执行（2026-12-04，commit e857b2f6）**：最终代码以 `sim/simulate.py` 为准——`simulate` 用双变量 `rho_obs`＋bootstrap CI（reps=300/draws=100）；逐工件 label；`golden-synthetic.json`（parse_fail/no_quotes/clean/half_rows_with_quotes）；out-trend 11 组 d_common/d_diff；legacy 含 E1 读数与 ICC 19.5/24.6。下方 Step 1 为初始版（`pos_rho` 模型），重跑前以仓库文件为准。
 
 **Files:**
 - Create: `reports/external-anchor-20261115/sim/simulate.py`
@@ -1132,7 +1132,7 @@ assert p["counts"]["none"] == 0, p
 print("golden+partition OK")
 PY
 ```
-Expected：`golden+partition OK`；`out-icc.json` 含 `plain`/`rater-shift` 两模型；`out-tiers.json` 含 `rho_obs=0.5/0.6/0.7`；`out-trend.json` 含 d_common/d_diff 网格；`golden-synthetic.json` = parse_fail_3row / unverifiable_no_quotes / clean_one_quote；每个 out 文件含 `label`；`legacy` 含 E1 读数（18.2/15.8/11.0/6.3/1.2、A 15.3/28.0/43.7、bias [0.038,0.050]、icc_point_rule 19.5、independent_icc_0.2 24.6）。
+Expected：`golden+partition OK`；`out-icc.json` 含 `plain`/`rater-shift` 两模型；`out-tiers.json` 含 `rho_obs=0.5/0.6/0.7`；`out-trend.json` 含 11 组 d_common/d_diff 网格（±0.5/±0.25）；`golden-synthetic.json` = parse_fail_3row / unverifiable_no_quotes / clean_one_quote；每个 out 文件含 `label`；`legacy` 含 E1 读数（18.2/15.8/11.0/6.3/1.2、A 15.3/28.0/43.7、bias [0.038,0.050]、icc_point_rule 19.5、independent_icc_0.2 24.6）。
 
 - [ ] **Step 3: Commit**
 
