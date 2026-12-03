@@ -1,7 +1,7 @@
 {
   "label": {
     "estimand": "drift_class",
-    "sample": "16 chapters (12 sample + 4 diagnostics)",
+    "sample": "synthetic",
     "model": "sim-20261203",
     "parser": "quote-block-v1"
   },
@@ -20,6 +20,11 @@
       "clean",
       4,
       4
+    ],
+    "half_rows_with_quotes": [
+      "drift_minor",
+      1,
+      2
     ]
   }
 }

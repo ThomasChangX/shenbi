@@ -26,7 +26,7 @@
       "sample": "replaced-12",
       "model": "E1-sim",
       "parser": "quote-block-v1",
-      "estimand": "rho"
+      "estimand": "ICC firing rate (E1-sim)"
     },
     "icc_power": {
       "0.2": 18.2,

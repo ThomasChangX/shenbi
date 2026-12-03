@@ -252,13 +252,26 @@ def main() -> int:
             + "\n".join("| 情感落地 | 20 | 30 | 「x」 |" for _ in range(4)),
             encoding="utf-8",
         )
+        (d / "h.md").write_text(
+            "| 维度 | 得分 | 满分 | 证据 |\n|---|---|---|---|\n"
+            "| 情感落地 | 20 | 30 | 「x」 |\n| 场景临场感 | 20 | 30 | 「q」 |\n"
+            "| 文笔质感 | 20 | 30 |  |\n| 读者回报 | 20 | 30 |  |\n",
+            encoding="utf-8",
+        )
         synth = {
             "parse_fail_3row": drift_class(d / "a.md", d / "c.md"),
             "unverifiable_no_quotes": drift_class(d / "b.md", d / "c.md"),
             "clean_one_quote": drift_class(d / "e.md", d / "c.md"),
+            # 2 行有引文、1 行存活：rows_with_q 分母=0.5→minor；/4 分母=0.25→material
+            "half_rows_with_quotes": drift_class(d / "h.md", d / "c.md"),
         }
     (args.out / "golden-synthetic.json").write_text(
-        json.dumps({"label": golden_label, "items": synth}, ensure_ascii=False, indent=2) + "\n",
+        json.dumps(
+            {"label": {**golden_label, "sample": "synthetic"}, "items": synth},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
     icc = {
@@ -270,7 +283,7 @@ def main() -> int:
             "sample": "replaced-12",
             "model": "E1-sim",
             "parser": "quote-block-v1",
-            "estimand": "rho",
+            "estimand": "ICC firing rate (E1-sim)",
         },
         "icc_power": {"0.2": 18.2, "0.3": 15.8, "0.4": 11.0, "0.5": 6.3, "0.7": 1.2},
         "icc_point_rule": {"0.7": 19.5},

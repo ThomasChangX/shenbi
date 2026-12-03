@@ -24,7 +24,7 @@
 - **r3 supersession**：r3 节首声明 §1/§2/§3/§4/§6/§7 均以 r3 为准、§2 判据表整体作废（P:36-39 原地标）；README:18 改「不得读本预注册全文判据表（§2 已作废，以 r3 节为准）」。
 - **#115 交办**：E115:50 改「z 化均值不支撑 absolute floor；如需 absolute floor 用原始 1-7 复合分另预注册」；E115:70 改「k=2，ICC(2,2) 的 95% CI 上限<0.5 才作废」。
 - **analysis.json**：`tier`、`void`（bool）、`rho_point`、`rho_ci_low`、`rho_ci_high`、`icc_point`（ICC(2,2)）、`icc_ci_upper`、`icc_32_point`（ICC(3,2)）、`icc_ci_upper_method`、`low_icc_reliability`、`four_dim`、`q1_sensitivity`、`bands`、`per_rater`、`d_diff`、`void_reason`、`labels`（每个数字带 `(estimand, sample, model, parser)`）。
-- **模拟工件**：`sim/` 脚本钉 seed=20261203、方差分量、draws、percentile、5 题复合生成；ICC 功效两模型并列；±d 参数化 0.575/0.565（主 0.565）；A 档/偏差/edge cell 表；所有 out-*.json 带 labels。
+- **模拟工件**：`sim/` 脚本钉 seed=20261203、方差分量、draws、percentile、5 题复合生成；ICC 功效两模型并列；±d 表以 `rho_obs` 双变量模型为**权威工件**（position Spearman 0.575/0.565 仅作诊断对照）；A 档/偏差/edge cell 表；所有 out-*.json 带逐工件 labels（E1 读数在 `legacy` 块并标注）。
 - **验收可执行**：每条 Run/Expected 必须可跑；`just check` 全绿（新文件 ruff 干净，脚本可 file-level noqa）。
 
 ---
@@ -864,6 +864,8 @@ git commit -m "chore(spec-120): rater-bundle（reader 副本/配平序/RATER_REA
 ---
 
 ### Task 4: 模拟工件＋golden＋划分枚举（leaf，characterization）
+
+> **已执行（2026-12-04，commit e857b2f6）**：最终代码以 `sim/simulate.py` 为准——`simulate` 用双变量 `rho_obs`＋bootstrap CI（reps=300/draws=100）；逐工件 label；`golden-synthetic.json`（parse_fail/no_quotes/clean/half_rows_with_quotes）；out-trend 7 组 d_common/d_diff；legacy 含 E1 读数与 ICC 19.5/24.6。下方 Step 1 为初始版（`pos_rho` 模型），重跑前以仓库文件为准。
 
 **Files:**
 - Create: `reports/external-anchor-20261115/sim/simulate.py`
