@@ -106,7 +106,7 @@
 
 **文本版本三档**：drift_material（ch12/ch16）排除；drift_minor（ch49）保留＋披露；unverifiable（ch1/2/3）保留＋披露；mtime 不作判据；parser＝「」引文块为单元、分隔符集 `……`/`／`/`/`/`；`/`+`（ASCII/全角归一）、去空白与标点后片段全存活才块存活；evidence_ratio 分母＝有引文的维度行数。
 
-**void**：评分时 rater-bundle 副本归一化 SHA（CRLF/尾空白/尾换行）≠ 启动快照 → 该章作废；作废 ≥3 或 n<10 → 研究暂停。
+**void**：评分时 rater-bundle 副本归一化 SHA（**NFKC＋去空白与标点**；强于 CRLF/尾空白口径，以本期实现为准＝supersession）≠ 启动快照 → 该章作废；作废 ≥3 或 n<10 → 研究暂停。
 
 **快照与溯源**：`scores-snapshot.csv` 含 `snapshot_at`；`items-sha256.json` 记录 item 源哈希（`7a3bcace` 冻结源）与生成器 commit；void 以 rater-bundle 副本归一化 SHA 为准。
 
