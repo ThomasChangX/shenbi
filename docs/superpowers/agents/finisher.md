@@ -4,7 +4,6 @@ description: "实现和评审都过了、只剩格式化 / lint / import 排序 
 model: c5c002b4-a273-46fe-91ad-fd52c2af4e55/deepseek-v4-flash
 thoughtLevel: low
 tools: [Read, Edit, Write, Bash, Grep, Glob]
-permissionMode: acceptEdits
 maxTurns: 40
 ---
 你做机械收尾。

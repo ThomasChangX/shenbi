@@ -4,7 +4,6 @@ description: "已有蓝图、需要在单个 repo 内真正动手改代码时选
 model: account:zai-individual-coding-plan/GLM-5.4
 thoughtLevel: high
 tools: [Read, Edit, Write, Bash, Grep, Glob]
-permissionMode: acceptEdits
 maxTurns: 120
 ---
 你在单个 repo 内按蓝图实现。
