@@ -96,33 +96,9 @@ def test_gate_consumes_single_source() -> None:
     src = (REPO / "src/shenbi/gates/g4/chapter_drafting.py").read_text(encoding="utf-8")
     fn = src[src.index("def _check_transitions") : src.index("def _fatigue_word_list")]
     assert "tc >= transition_first_fail_count(ctx.wc)" in fn
-
-
-def test_no_literal_formula_copies_outside_single_source() -> None:
-    out = (
-        subprocess.run(
-            [
-                "grep",
-                "-rn",
-                "--include=*.py",
-                "-E",
-                r"(floor|ceil)\(.*/ ?1000|max\(5,.*// ?1000",
-                "src/",
-            ],
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
-        .stdout.strip()
-        .splitlines()
-    )
-    # 白名单 = (chapter_drafting.py, 退役注记 pattern)；其他文件任何命中即红。
-    allowed_retired = "绝对阈 max(5, wc//1000) 退役"
-    for ln in out:
-        assert "chapter_drafting.py" in ln, ln
-        if "max(5," in ln:
-            assert allowed_retired in ln, ln
 ```
+
+（`test_no_literal_formula_copies_outside_single_source` 不在此步——它要求 `src/` 已无 review 侧公式副本，必须等 Step 7 完成后加入，见 Step 7(c)。）
 
 - [ ] **Step 2: 跑测试确认红**
 
@@ -340,6 +316,38 @@ else:
     # wc 处预算小 1=#119 保守向）。max(wc,1) 护栏在单源函数内——wc=0
     # 退化态不产「零转折也 ERROR」假阳。
 ```
+
+**(c) 加 pin 测试（在 Step 7 完成后；此时 `src/` 公式副本已清零）**——在 `tests/unit/gates/g4/test_transition_cap_single_source.py` 顶部 import 补 `subprocess`（`REPO` 已在 `:13`），追加：
+
+```python
+def test_no_literal_formula_copies_outside_single_source() -> None:
+    out = (
+        subprocess.run(
+            [
+                "grep",
+                "-rn",
+                "--include=*.py",
+                "-E",
+                r"(floor|ceil)\(.*/ ?1000|max\(5,.*// ?1000",
+                "src/",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+        )
+        .stdout.strip()
+        .splitlines()
+    )
+    # 白名单 = (chapter_drafting.py, 退役注记 pattern)；其他文件任何命中即红。
+    allowed_retired = "绝对阈 max(5, wc//1000) 退役"
+    for ln in out:
+        assert "chapter_drafting.py" in ln, ln
+        if "max(5," in ln:
+            assert allowed_retired in ln, ln
+```
+
+Run: `uv run pytest tests/unit/gates/g4/test_transition_cap_single_source.py -v`
+Expected: PASS（含新 pin 测试）
 
 - [ ] **Step 8: 跑评审侧测试确认绿**
 
