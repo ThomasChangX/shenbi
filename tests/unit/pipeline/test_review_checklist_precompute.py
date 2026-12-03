@@ -47,7 +47,9 @@ def test_precompute_fields_present(tmp_path: Path) -> None:
     assert isinstance(cl.ai_marker_hits, dict)
     assert all(v >= 1 for v in cl.ai_marker_hits.values())
     assert cl.paragraph_cv is not None and cl.paragraph_cv >= 0  # real CV, not dead
-    assert cl.version == 3  # spec #127 v3 bump
+    assert cl.version == 3  # spec #127 v3 bump: cache stores word_count; counting-caliber changes
+    # (word_count_md_text / strip_narrative_body chain / count_transition_words /
+    # segment_paragraphs) require a version bump.
 
 
 def test_cache_version_mismatch_regenerates(tmp_path: Path) -> None:
@@ -65,7 +67,7 @@ def test_cache_version_mismatch_regenerates(tmp_path: Path) -> None:
     older = src.stat().st_mtime - 100
     os.utime(src, (older, older))
     cl = generate_review_checklist(tmp_path, 2)
-    assert cl.version == 3  # spec #127 v3 bump
+    assert cl.version == 3  # spec #127 v3 bump (rule: see test_precompute_fields_present)
     on_disk = json.loads(cache.read_text(encoding="utf-8"))
     assert on_disk.get("version") == 3  # cache rewritten, not loaded stale
 
@@ -175,7 +177,9 @@ def test_v3_cache_missing_word_count_regenerates(tmp_path: Path) -> None:
     on_disk = json.loads(cache.read_text(encoding="utf-8"))
     assert "word_count" in on_disk
     assert "transition_budget" not in on_disk
-    assert cl.transition_budget > 0
+    wc = word_count_md(src)
+    assert cl.word_count == wc
+    assert cl.transition_budget == transition_review_budget(wc)
 
 
 def test_warm_cache_recomputes_budget_with_current_cap(tmp_path: Path, monkeypatch) -> None:

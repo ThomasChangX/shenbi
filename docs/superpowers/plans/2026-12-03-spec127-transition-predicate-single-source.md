@@ -365,7 +365,7 @@ Expected: PASS（含既有 6 处手工构造与 mtime 测试）
 - `skills/shenbi-chapter-drafting/anti-ai-reference.md:22` 改为：
 
 ```
-转折词预算与 G4 同源（spec #127 密度口径）：`TRANSITION_CAP_PER_1000` 由 G4 单源导出；以下词合计 ≥ 预算即 ERROR（预算=评审侧首个失败计数）；起草侧不要自行计算，旧绝对阈口径已退役。
+转折词词表（门按 `TRANSITION_CAP_PER_1000` 密度口径判定；起草侧不要按绝对阈值自查，旧绝对阈口径已退役；词表用于避开高密度转折词）：
 ```
 
 - `docs/framework/gates.md:61` 的「门限 1/1000（chapter_drafting.py `max(5, wc//1000)`，:931 注释自认 relaxed for automated gen）」改为「门限 1/1000（`chapter_drafting.py` 的 `TRANSITION_CAP_PER_1000` 定义处；阈值单源见 spec #127）」。

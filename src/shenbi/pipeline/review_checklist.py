@@ -172,12 +172,13 @@ def generate_review_checklist(
                         chapter=chapter,
                         cached_version=data.get("version"),
                     )
-            log.info(
-                "review_checklist_cache_stale",
-                chapter=chapter,
-                source_mtime=source_mtime,
-                cache_mtime=cache_mtime,
-            )
+            else:
+                log.info(
+                    "review_checklist_cache_stale",
+                    chapter=chapter,
+                    source_mtime=source_mtime,
+                    cache_mtime=cache_mtime,
+                )
         except Exception as exc:
             log.warning("review_checklist_cache_read_error", chapter=chapter, error=str(exc))
 

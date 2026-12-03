@@ -1,4 +1,4 @@
-"""Spec #118 T4/I-2: transition-cap constant single-source pin + recalibration red test."""
+"""Spec #118 T4/I-2 pin + Spec #127: dual single-source predicates, exact-cap check-level, formula-copy pin."""
 
 from __future__ import annotations
 
@@ -24,17 +24,16 @@ def test_cap_constant_pinned() -> None:
 
 
 def test_no_bare_copies_outside_single_source() -> None:
-    out = (
-        subprocess.run(
-            ["grep", "-rn", "-E", "TRANSITION_CAP_PER_1000\\s*=\\s*[0-9.]+", "src/", "tools/"],
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
-        .stdout.strip()
-        .splitlines()
+    proc = subprocess.run(
+        ["grep", "-rn", "-E", "TRANSITION_CAP_PER_1000\\s*=\\s*[0-9.]+", "src/", "tools/"],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
     )
-    assert all("chapter_drafting.py" in ln for ln in out), out
+    assert proc.returncode in (0, 1), proc.stderr
+    single = "src/shenbi/gates/g4/chapter_drafting.py:"
+    out = proc.stdout.strip().splitlines()
+    assert all(ln.startswith(single) for ln in out), out
 
 
 def test_density_caliber_recaptured(tmp_path: Path) -> None:
@@ -43,8 +42,6 @@ def test_density_caliber_recaptured(tmp_path: Path) -> None:
     tc=4, wc~2008: old max(5,2)=5 PASSes vs new density 1.99>1.0 FAILs
     (constructed structural input, G0.9-allowed).
     """
-    from shenbi.gates.g4.chapter_drafting import g4_chapter_drafting
-
     d = tmp_path
     ch = d / "chapter-1.md"
     # wc (word_count_md narrative CJK) ~2000: 50 CJK x 40 paras; tc=4: four
@@ -104,26 +101,25 @@ def test_gate_consumes_single_source() -> None:
 
 
 def test_no_literal_formula_copies_outside_single_source() -> None:
-    out = (
-        subprocess.run(
-            [
-                "grep",
-                "-rn",
-                "--include=*.py",
-                "-E",
-                r"(floor|ceil)\(.*/ ?1000|max\(5,.*// ?1000",
-                "src/",
-            ],
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
-        .stdout.strip()
-        .splitlines()
+    proc = subprocess.run(
+        [
+            "grep",
+            "-rn",
+            "--include=*.py",
+            "-E",
+            r"(floor|ceil)\(.*/ ?1000|max\(5,.*// ?1000",
+            "src/",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
     )
+    assert proc.returncode in (0, 1), proc.stderr
+    out = proc.stdout.strip().splitlines()
     # 白名单 = (chapter_drafting.py, 退役注记 pattern)；其他文件任何命中即红。
+    single = "src/shenbi/gates/g4/chapter_drafting.py:"
     allowed_retired = "绝对阈 max(5, wc//1000) 退役"
     for ln in out:
-        assert "chapter_drafting.py" in ln, ln
+        assert ln.startswith(single), ln
         if "max(5," in ln:
             assert allowed_retired in ln, ln

@@ -31,7 +31,7 @@
 
 **directives 不能松动任何硬闸**，两者冲突时硬闸赢：
 
-- 转折词密度（然/不过/此时/突然/终于/于是 ≤ `TRANSITION_CAP_PER_1000` 密度口径（见 `docs/framework/gates.md`））
+- 转折词密度（然/不过/此时/突然/终于/于是 ≤ `TRANSITION_CAP_PER_1000` 密度口径，见 `docs/framework/gates.md`）
 - AI 标记词（似乎/仿佛/不由得/缓缓地/微微/不禁/淡淡的…每章 ≤1 次/词）
 - fatigueWords（genre-config 的禁用/慎用表）
 - 篇幅契约（`genre-config.json → chapter_word`）
