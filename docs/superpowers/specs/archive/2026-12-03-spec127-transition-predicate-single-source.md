@@ -1,6 +1,6 @@
 # Spec #127 · 转折谓词单源（transition-predicate-single-source）：同模块双同源表达式＋门↔评审对齐性质测试＋散文副本清偿
 
-**日期**：2026-12-03｜ **系列**：测量有效性清偿批（自 #120 T1 拆出，用户裁决 B：T1 先 GO）｜ **状态**：Design（r1.1，2026-12-03 Revised）｜ **优先级**：🟠 P1
+**日期**：2026-12-03｜ **系列**：测量有效性清偿批（自 #120 T1 拆出，用户裁决 B：T1 先 GO）｜ **状态**：Done (PR #413)（r1.1，2026-12-03；实现 PR #413，阶段 8 终审 C=0/I=0）｜ **优先级**：🟠 P1
 
 **r1.1 修订（2026-12-03 · 价值门 fresh-context 驳斥：问题存活、解法有条件存活，7 项先修）**：
 1. **exact-cap 测试校准**：测试内必须断言 `word_count_md(ch) == 3000`（或按计数函数反推 filler）——校准构造 `"不过"+"字"*2990+"此时"+"字"*4+"终于"` 实测 wc=3000/tc=3/密度 1.0；naive「3 转折＋3000 filler」实测 wc=3006/密度 0.998，`>`→`>=` 与 `ceil` 变异均存活（测试恒真）。
@@ -15,7 +15,7 @@
 
 **动机证据**（自 #120 r1.4 §T1 迁移；2026-11-22 四臂盲测＋GLM 逐条亲验＋四轮价值门复核）：
 - `src/shenbi/pipeline/review_checklist.py:362`（仅 import 常量 `TRANSITION_CAP_PER_1000`）＋`:391`（自算 `ceil(CAP×max(wc,1)/1000)`；「计数 ≥ 预算即 ERROR」的判定在**散文面** `skills/shenbi-review-group-craft/SKILL.md:237`，不在该代码块）vs `src/shenbi/gates/g4/chapter_drafting.py:1000-1001`（密度 `_density > CAP` FAIL）——「门 FAIL 章必不漏过评审」不变式依赖**两处独立维护的谓词表达**（门 `>` 密度 vs 评审 `≥` 计数）。
-- **散文副本六处**（第四轮复核后清单）：`skills/shenbi-review-group-craft/SKILL.md:237`（评审面，接收清单注入）、`skills/shenbi-chapter-drafting/anti-ai-reference.md:22`（**草写面，不接收评审清单注入**——`REVIEW_SKILLS` 不含 `shenbi-chapter-drafting`；措辞不得写「预算由框架注入」）、`docs/framework/gates.md:61`（引 `:931` 行号已漂；该「relaxed」注记现于 `chapter_drafting.py:975`）、`docs/framework/style-directives.md:34`、`docs/framework/gate-calibration-proposals.md:64`（历史「现状」栏）、`tests/fixtures/gate-power/README.md:92`（fixture 说明），以及 `review_checklist.py:388-390` 注释。
+- **散文副本六处**（第四轮复核后清单）：`skills/shenbi-review-group-craft/SKILL.md:237`（评审面，接收清单注入）、`skills/shenbi-chapter-drafting/anti-ai-reference.md:22`（**草写面，不接收评审清单注入**——`REVIEW_SKILLS` 不含 `shenbi-chapter-drafting`；措辞不得写「预算由框架注入」）、`docs/framework/gates.md:61`（引 `:931` 行号已漂；该「relaxed」注记见 `_check_transitions` docstring 区，不写行号）、`docs/framework/style-directives.md:34`、`docs/framework/gate-calibration-proposals.md:64`（历史「现状」栏）、`tests/fixtures/gate-power/README.md:92`（fixture 说明），以及 `review_checklist.py:388-390` 注释。
 - **缓存版本未随公式 bump**：#119 T2 改预算公式未动 `version: int = 2`；盘上活跃 26＋v2 归档 10＝36 个缓存均 v1（会被现行 v2 门重算——潜在缺陷，当前零实例）。
 - 字数口径同源：门侧 `word_count_md` 与评审侧 `word_count_md_text` 同一函数族（正文 CJK 计数）——原「两次独立取 wc」主张不成立（#120 r1.1 已自认）。
 - 全仓无 first-fail 函数、无门↔评审对齐性质测试、无 wc 区间性质测试（反查命令见 §5）。
