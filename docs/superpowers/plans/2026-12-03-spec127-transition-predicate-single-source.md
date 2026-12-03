@@ -94,7 +94,7 @@ def test_exact_cap_plus_one_fails(tmp_path: Path) -> None:
 
 def test_gate_consumes_single_source() -> None:
     src = (REPO / "src/shenbi/gates/g4/chapter_drafting.py").read_text(encoding="utf-8")
-    fn = src[src.index("def _check_transitions") :]
+    fn = src[src.index("def _check_transitions") : src.index("def _fatigue_word_list")]
     assert "tc >= transition_first_fail_count(ctx.wc)" in fn
 
 
@@ -116,8 +116,12 @@ def test_no_literal_formula_copies_outside_single_source() -> None:
         .stdout.strip()
         .splitlines()
     )
-    # 白名单 = (chapter_drafting.py, 单源/退役注记 pattern)；其他文件任何命中即红。
-    assert all("chapter_drafting.py" in ln for ln in out), out
+    # 白名单 = (chapter_drafting.py, 退役注记 pattern)；其他文件任何命中即红。
+    allowed_retired = "绝对阈 max(5, wc//1000) 退役"
+    for ln in out:
+        assert "chapter_drafting.py" in ln, ln
+        if "max(5," in ln:
+            assert allowed_retired in ln, ln
 ```
 
 - [ ] **Step 2: 跑测试确认红**
@@ -182,12 +186,9 @@ Expected: PASS（含既有 `test_cap_constant_pinned` / `test_no_bare_copies_out
 
 `tests/unit/pipeline/test_review_checklist_precompute.py`：
 
-(a) 三处 `version == 2` 改 `3`（`:43`、`:61`、`:63` 的断言）。
+(a) 三处 `version == 2` 改 `3`（`:43`、`:61`、`:63` 的断言；`:43`/`:61` 注释改为 `# spec #127 v3 bump`）。
 
-(b) 追加：
-
-```python
-**新 import 合并进文件顶部既有 import**（`json`/`os`/`Path`/`pytest` 已有则复用；`hypothesis`、`transition_first_fail_count`/`transition_review_budget`、`word_count_md` 加到顶部；不得在函数后追加 import）：
+(b) 追加测试函数；**新 import 合并进文件顶部既有 import**（`json`/`os`/`Path`/`pytest` 保持现状——`os` 继续在测试内局部导入；`hypothesis`、`transition_first_fail_count`/`transition_review_budget` 加到顶部，**`word_count_md` 在 `:9` 已有则复用、不得重复（F811）**；不得在函数后追加 import）：
 
 ```python
 def test_wc_zero_budget_is_one(tmp_path: Path) -> None:
@@ -270,6 +271,7 @@ Expected: FAIL（`version` 断言仍 2、缓存无 `word_count`、warm path 直�
 - 删除顶部 `import math`（:60）。
 - `ReviewChecklist` 字段加：`word_count: int = 0`（放在 `transition_count` 之后）。
 - **`version: int = 2` 改为 `version: int = 3`**（:105；同步 `:102-104` 字段注释：「v3 (spec #127): cache stores word_count and recomputes transition_budget on load; counting-caliber changes require a version bump」）。
+- **bump 登记**：`_deterministic_precompute` docstring（:356-361）末尾加一句：「计数口径函数（word_count_md_text / strip_narrative_body 调用链 / count_transition_words / segment_paragraphs）变更须 bump version（spec #127）。」
 - `_deterministic_precompute`（:362）把：
 
 ```python
@@ -382,7 +384,7 @@ Run: `just check`
 Expected: EXIT=0（lint/type/生成物/两段 pytest 全绿）
 
 Run: `git grep -n "TRANSITION_CAP_PER_1000" src/`
-Expected: 仅 `chapter_drafting.py`（定义＋两函数＋门消费）与 `review_checklist.py`（函数消费/注释）
+Expected: 仅 `chapter_drafting.py`（定义＋两函数＋门消费）；`review_checklist.py` 已改为 import 函数、不再命中常量
 
 Run: `git grep -rn "max(5," src/ docs/framework/ skills/ tests/fixtures/gate-power/README.md`
 Expected: 仅 `chapter_drafting.py` 的退役注记（白名单）；无其他文件命中
