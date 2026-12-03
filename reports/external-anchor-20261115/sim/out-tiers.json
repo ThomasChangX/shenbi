@@ -1,0 +1,166 @@
+{
+  "label": {
+    "estimand": "rho",
+    "sample": "replaced-12",
+    "model": "sim-20261203",
+    "parser": "quote-block-v1"
+  },
+  "tiers": {
+    "pos=0.575,true=0.5": {
+      "mean_rho": 0.6290629370629371,
+      "bias": 0.12906293706293714,
+      "q025": 0.23076923076923078,
+      "q975": 0.8811188811188813,
+      "tiers": {
+        "A": 0.3343333333333333,
+        "B": 0.29733333333333334,
+        "C": 0.36833333333333335,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "rho",
+        "sample": "replaced-12",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "true_rho": 0.5,
+        "position_spearman": 0.575,
+        "d": 0.0
+      }
+    },
+    "pos=0.575,true=0.6": {
+      "mean_rho": 0.6690792540792542,
+      "bias": 0.0690792540792542,
+      "q025": 0.30069930069930073,
+      "q975": 0.9020979020979022,
+      "tiers": {
+        "A": 0.43166666666666664,
+        "B": 0.291,
+        "C": 0.2773333333333333,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "rho",
+        "sample": "replaced-12",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "true_rho": 0.6,
+        "position_spearman": 0.575,
+        "d": 0.0
+      }
+    },
+    "pos=0.575,true=0.7": {
+      "mean_rho": 0.7054755244755245,
+      "bias": 0.0054755244755245736,
+      "q025": 0.37762237762237766,
+      "q975": 0.9090909090909092,
+      "tiers": {
+        "A": 0.5343333333333333,
+        "B": 0.26766666666666666,
+        "C": 0.198,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "rho",
+        "sample": "replaced-12",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "true_rho": 0.7,
+        "position_spearman": 0.575,
+        "d": 0.0
+      }
+    },
+    "pos=0.565,true=0.5": {
+      "mean_rho": 0.620876456876457,
+      "bias": 0.12087645687645698,
+      "q025": 0.2027972027972028,
+      "q975": 0.8811188811188813,
+      "tiers": {
+        "A": 0.32033333333333336,
+        "B": 0.29333333333333333,
+        "C": 0.3863333333333333,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "rho",
+        "sample": "replaced-12",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "true_rho": 0.5,
+        "position_spearman": 0.565,
+        "d": 0.0
+      }
+    },
+    "pos=0.565,true=0.6": {
+      "mean_rho": 0.6617342657342657,
+      "bias": 0.06173426573426577,
+      "q025": 0.2935314685314686,
+      "q975": 0.8951048951048951,
+      "tiers": {
+        "A": 0.4116666666666667,
+        "B": 0.294,
+        "C": 0.29433333333333334,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "rho",
+        "sample": "replaced-12",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "true_rho": 0.6,
+        "position_spearman": 0.565,
+        "d": 0.0
+      }
+    },
+    "pos=0.565,true=0.7": {
+      "mean_rho": 0.6993846153846155,
+      "bias": -0.0006153846153844622,
+      "q025": 0.3636363636363637,
+      "q975": 0.9090909090909092,
+      "tiers": {
+        "A": 0.515,
+        "B": 0.274,
+        "C": 0.211,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "rho",
+        "sample": "replaced-12",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "true_rho": 0.7,
+        "position_spearman": 0.565,
+        "d": 0.0
+      }
+    }
+  },
+  "legacy": {
+    "label": {
+      "sample": "replaced-12",
+      "model": "E1-sim",
+      "parser": "quote-block-v1",
+      "estimand": "rho"
+    },
+    "icc_power": {
+      "0.2": 18.2,
+      "0.3": 15.8,
+      "0.4": 11.0,
+      "0.5": 6.3,
+      "0.7": 1.2
+    },
+    "A_rates": {
+      "true=0.5": 15.3,
+      "true=0.6": 28.0,
+      "true=0.7": 43.7
+    },
+    "bias_nominal": [
+      0.038,
+      0.05
+    ]
+  }
+}

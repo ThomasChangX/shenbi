@@ -1,0 +1,90 @@
+{
+  "label": {
+    "estimand": "rho",
+    "sample": "replaced-12",
+    "model": "sim-20261203",
+    "parser": "quote-block-v1"
+  },
+  "items": {
+    "1": {
+      "class": "unverifiable",
+      "hit": 0,
+      "units": 0
+    },
+    "2": {
+      "class": "unverifiable",
+      "hit": 0,
+      "units": 0
+    },
+    "3": {
+      "class": "unverifiable",
+      "hit": 0,
+      "units": 0
+    },
+    "9": {
+      "class": "clean",
+      "hit": 5,
+      "units": 5
+    },
+    "12": {
+      "class": "drift_material",
+      "hit": 0,
+      "units": 4
+    },
+    "15": {
+      "class": "clean",
+      "hit": 4,
+      "units": 4
+    },
+    "16": {
+      "class": "drift_material",
+      "hit": 0,
+      "units": 4
+    },
+    "17": {
+      "class": "clean",
+      "hit": 6,
+      "units": 6
+    },
+    "19": {
+      "class": "clean",
+      "hit": 6,
+      "units": 6
+    },
+    "21": {
+      "class": "clean",
+      "hit": 4,
+      "units": 4
+    },
+    "29": {
+      "class": "clean",
+      "hit": 8,
+      "units": 8
+    },
+    "31": {
+      "class": "clean",
+      "hit": 4,
+      "units": 4
+    },
+    "39": {
+      "class": "clean",
+      "hit": 10,
+      "units": 10
+    },
+    "41": {
+      "class": "clean",
+      "hit": 8,
+      "units": 8
+    },
+    "45": {
+      "class": "clean",
+      "hit": 4,
+      "units": 4
+    },
+    "49": {
+      "class": "drift_minor",
+      "hit": 6,
+      "units": 7
+    }
+  }
+}

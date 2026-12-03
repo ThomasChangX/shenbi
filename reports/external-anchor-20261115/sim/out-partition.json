@@ -1,0 +1,16 @@
+{
+  "step": 0.01,
+  "label": {
+    "estimand": "rho",
+    "sample": "replaced-12",
+    "model": "sim-20261203",
+    "parser": "quote-block-v1"
+  },
+  "counts": {
+    "A": 169371,
+    "B": 865980,
+    "C": 2030100,
+    "D": 1015050,
+    "none": 0
+  }
+}
