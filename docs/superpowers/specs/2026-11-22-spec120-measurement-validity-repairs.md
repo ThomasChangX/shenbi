@@ -1,6 +1,16 @@
-# Spec #120 · 测量有效性清偿批（measurement-validity-repairs）：谓词级单源＋prereg 判据可达性修复＋#103 执行前补面
+# Spec #120 · 测量有效性清偿批（measurement-validity-repairs · T2/T3）：prereg 判据可达性修复＋#103 执行前补面
 
-**日期**：2026-11-22｜ **系列**：v8.1 测量语义 lens 首批清偿｜ **状态**：Design（r1.4，2026-12-03 Revised）｜ **优先级**：🟠 P1
+**日期**：2026-11-22｜ **系列**：v8.1 测量语义 lens 首批清偿｜ **状态**：Design（r1.5，2026-12-03 · T2/T3 待用户裁定）｜ **优先级**：🟠 P1
+
+**拆分与待裁定（2026-12-03 · 用户裁决 B）**：
+- **T1 已拆出 → spec #127**（`2026-12-03-spec127-transition-predicate-single-source.md`，用户点名先 GO）。本文件 §1 T1／§2 验收 2／§3 T1 条目／§4 ④⑤ T1 条目／§5 T1 反查均为历史，施工以 #127 为准。
+- **待用户裁定（T2/T3 研究设计决策）**：
+  1. **T2 text_drift 处置**：`/novel-*/` 被 gitignore、`chapter-19-pre-rev.md` mtime 晚于审计，「改用审计时点版本」不可执行——只剩「排除该章 / 重评分 / 接受漂移」三选一；作废后 n<12 的回退规则（降 n / 补样 / 全研究暂停）须先定。
+  2. **T2 ICC 规则**：CI 上限 <0.5 才判无效（r1.4）下的统计活性未证——是否接受该规则或改门槛。
+  3. **T2 分层**：2/5/5 的章位/时间混杂（低带=最早两章）与选择偏差（按预测变量分层）、赢家诅咒（top-1）是否需要设计层修正。
+  4. **T3 holdout 分支**：#115 T2 的二选一（holdout vs per-card 确认）仍归 #115 plan；本件只钉两分支行为——分支选择本身待 #115 决定。
+  5. **T2 可达性注记**：A/D 档在 n=12/k=2 下的稀有度/功效注记是否需要更精确的模拟表。
+- **执行期修订（非用户决策，恢复施工时直接做）**：`档位` 列 header 别名族（`confidence∪档位`，`tools/report_longitudinal.py:115` 现按 `confidence` 绑定）；§5「全仓（除本 spec）→ 空」宽口径措辞失实（窄口径 0／宽口径 210 行）；资格集复用既有原语（`is_pure_chapter`/`check_audit_starve_verdict`）；NaN/全同分/tie-break 规则；选择偏差/赢家诅咒注记。
 
 **动机证据**（2026-11-22 四臂盲测＋GLM 逐条亲验，底账 `docs/superpowers/meta-review-protocol.md` 头部；盲测材料=#106 r1 原文〔git `1ff91d2d`〕/#103 活跃文本/外部锚定 prereg/#119 T2）：
 - **T1 面（三臂一致＋亲验证实）**：`src/shenbi/pipeline/review_checklist.py:362`（仅 import 常量 `TRANSITION_CAP_PER_1000`）＋`:391`（自算 `ceil(CAP×max(wc,1)/1000)`；「计数 ≥ 预算即 ERROR」的判定在**散文面** `skills/shenbi-review-group-craft/SKILL.md:237`，不在该代码块）vs `src/shenbi/gates/g4/chapter_drafting.py:1000-1001`（密度 `_density > CAP` FAIL）——「门 FAIL 章必不漏过评审」不变式依赖**两处独立维护的谓词表达**（门 `>` 密度 vs 评审 `≥` 计数）；另有**散文副本四处**（`skills/shenbi-chapter-drafting/anti-ai-reference.md:22`、`docs/framework/gates.md:61`、`docs/framework/style-directives.md:34`、`docs/framework/gate-calibration-proposals.md:64`〔历史「现状」栏〕）与 `review_checklist.py:388-390` 注释。全仓无 first-fail 函数、无门↔评审对齐性质测试（反查命令见 §5）。**r1.2 更正**：原「两次独立取的 wc 输入」已在 r1.1 自认不成立（`word_count_md` 调 `word_count_md_text`，同一函数族）；原引「#119 残余清单已登记『谓词多源三处不同轴』」经价值门复核为**误引**（#119 归档残余仅指变体名文件检测；grep 仅命中本 spec 自身），缺陷本身由本条证据独立成立。
@@ -56,7 +66,7 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
 
 ## 1. 任务分解
 
-### T1 · 谓词级单源＋门↔评审对齐性质测试（r1.2 重写，r1.3 补齐，r1.4 钉消费/复用）
+### T1 · 谓词级单源＋门↔评审对齐性质测试（已拆出 → #127；以下仅历史，本文件不再施工）
 - 单源模块（落点 `src/shenbi/gates/g4/chapter_drafting.py`，与 `TRANSITION_CAP_PER_1000` 同址、最小 import 面；plan 期若出现循环依赖改 `gates/shared.py`）导出**两个同源表达式**：
   - `transition_first_fail_count(wc: int) -> int = floor(CAP × max(wc, 1) / 1000) + 1`——门侧首个失败计数；与现行 `_density > CAP` **逐点等价**（含 wc=0 护栏：tc≥1 即失败）；
   - `transition_review_budget(wc: int) -> int = ceil(CAP × max(wc, 1) / 1000)`——评审侧预算（现行行为；整千 wc 处比门首个失败计数小 1 = #119 保守向裁定）。
