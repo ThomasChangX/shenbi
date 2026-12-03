@@ -1,17 +1,18 @@
-# Spec #120 · 测量有效性清偿批（measurement-validity-repairs · T2/T3）：prereg 判据可达性修复＋#103 执行前补面
+# Spec #120 · 测量有效性清偿批（measurement-validity-repairs · T2）：prereg 判据可达性修复
 
-**日期**：2026-11-22｜ **系列**：v8.1 测量语义 lens 首批清偿｜ **状态**：Design（r1.7，2026-12-03 · 第 5 轮驳斥后接口修订）｜ **优先级**：🟠 P1
+**日期**：2026-11-22｜ **系列**：v8.1 测量语义 lens 首批清偿｜ **状态**：Design（r1.8，2026-12-04 · T3 拆出；T2 最小核）｜ **优先级**：🟠 P1
 
 **拆分与用户裁定（2026-12-03）**：
 - **T1 已拆出 → spec #127**（`2026-12-03-spec127-transition-predicate-single-source.md`，用户点名先 GO；已完结 PR #413+#414）。本文件 §1 T1／§2 验收 2／§3 T1 条目／§4 ④⑤ T1 条目／§5 T1 反查均为历史，施工以 #127 为准。
+- **T3 已拆出 → spec #128**（`2026-12-04-spec128-highlight-qualification-interface.md`，2026-12-04 用户裁决 B：专家团三席一致建议 T2 最小核先行）。T3 全部义务（资格集四谓词＋文本版本谓词／第四源三态／holdout／`#103:25`／层级条／#103 spec 修订）迁至 #128；本文件 §1 T3 仅留指针，施工以 #128 为准。
 - **用户裁定（2026-12-03，专家团意见＋协调者 100% 亲验后；原「待裁定」五项全部落定）**：
   1. **T2 text_drift 处置 = A3 重抽样补章＋三档漂移规则**：`drift_material`（证据段缺失/场景级重写）→ 排除并按替换规则补章；`drift_minor`（个别句改写、证据段仍在）→ 保留＋披露；`unverifiable`（无 resonance 审计）→ 保留＋披露（低带 2/2 无锚，排除会消灭低带并致 ρ 膨胀 +0.12）。替换规则：同带、有审计、证据引文归一化存活、章号最近者；已验证替补：中带 ch15/ch17、高带 ch21/ch39（均证据 100% 存活；规则与 tie-break 见 r1.7）。**mtime 不作漂移判据**。
   2. **T2 ICC 规则 = B1＋B3**：主规则 ICC(2,2) 的 95% bootstrap CI 上限 <0.5 → 面板无效；点估计 <0.5 仅触发低信度敏感性附录（不作废）；ICC 输入矩阵钉死为 12×2、每格＝5 题原始分算术平均；ICC(2,2) 与 ICC(3,2) 并报；闸功效数披露（真 ICC 0.2→18.2%、0.3→15.8%、0.4→11.0%、0.5→6.3%、0.7→1.2%）。
   3. **T2 分层/选择偏差 = C5**：两评人配平读数序（rater1 章号升序、rater2 章号降序；场次趋势在面板均值中一阶抵消）；主 estimand 预注册为 12 章样本内 ρ（32 章外推仅 exploratory）；选择偏差量化入报告（样本/总体 sd 比 1.357，真 ρ=0.5/0.6/0.7 → E[样本 ρ̂] +0.09~+0.12）；分层 bootstrap 只作报告变体、不作偏差修正。
-  4. **T3 holdout 分支 = D1＋接口补钉**：分支选择仍归 #115 plan；本件只钉两分支行为，并补钉「同窗口」定义（#115 plan 未落地前 holdout 不激活）、判官版本（`judge_version`；落地前不可计算则退化为「窗内全部已评分章」并披露）、零接线判据（`drafting reads`＋`OPTIONAL_READS` 双面）、冷启动零候选、资格集四谓词来源。
+  4. **T3 holdout 分支 = D1＋接口补钉（已迁 #128；本件不施工）**：分支选择仍归 #115 plan；本件只钉两分支行为，并补钉「同窗口」定义（#115 plan 未落地前 holdout 不激活）、判官版本（`judge_version`；落地前不可计算则退化为「窗内全部已评分章」并披露）、零接线判据（`drafting reads`＋`OPTIONAL_READS` 双面）、冷启动零候选、资格集四谓词来源。
   5. **T2 可达性注记 = E1′ 先行＋模拟表延后**：文字注记先入 prereg（A≈28% 须带配置标签：「direct chapter 28.5%／direct double 13.2%／2/5/5 stratified double 27.8%」；`#115:14`「至多不否决」文案纪律入 prereg）；精确模拟表待 `analyze.py` r3 定稿后生成（参数化 n∈{10,11,12}，四维标注，脚本入库可复跑）。
 - **跨项订正（本版一并落实）**：A 档恢复 prereg r2 的效应量合取项 **ρ̂≥0.5**（r1.4 CI-only 表删除未记录，记 supersession）；解析附表标注 **Fisher-z 空间**口径（`z=atanh(ρ̂)`，`SE_z=1.06/√(n−3)`），防止被误读为 ρ 空间的线性 SE。
-- **执行期修订（非用户决策，恢复施工时直接做）**：`档位` 列 header 别名族（`confidence∪档位`，`tools/report_longitudinal.py:115` 现按 `confidence` 绑定）；§5「全仓（除本 spec）→ 空」宽口径措辞失实（窄口径 0／宽口径 210 行）；**资格集原语更正**：`is_pure_chapter` 仅文件名形态、`check_audit_starve_verdict` 仅饿死判定，均不覆盖「审计通过/非修订中/结构门过」——逐谓词来源见 §1 T3；NaN/全同分/tie-break 规则；选择偏差/赢家诅咒注记。
+- **执行期修订（非用户决策，恢复施工时直接做）**：`档位` 列 header 别名族（`confidence∪档位`，`tools/report_longitudinal.py:115` 现按 `confidence` 绑定）；§5「全仓（除本 spec）→ 空」宽口径措辞失实（窄口径 0／宽口径 210 行）；**资格集原语更正（已迁 #128）**：`is_pure_chapter` 仅文件名形态、`check_audit_starve_verdict` 仅饿死判定，均不覆盖「审计通过/非修订中/结构门过」——逐谓词来源见 #128 §1 T2；NaN/全同分/tie-break 规则；选择偏差/赢家诅咒注记。
 
 **动机证据**（2026-11-22 四臂盲测＋GLM 逐条亲验，底账 `docs/superpowers/meta-review-protocol.md` 头部；盲测材料=#106 r1 原文〔git `1ff91d2d`〕/#103 活跃文本/外部锚定 prereg/#119 T2）：
 - **T1 面（三臂一致＋亲验证实）**：`src/shenbi/pipeline/review_checklist.py:362`（仅 import 常量 `TRANSITION_CAP_PER_1000`）＋`:391`（自算 `ceil(CAP×max(wc,1)/1000)`；「计数 ≥ 预算即 ERROR」的判定在**散文面** `skills/shenbi-review-group-craft/SKILL.md:237`，不在该代码块）vs `src/shenbi/gates/g4/chapter_drafting.py:1000-1001`（密度 `_density > CAP` FAIL）——「门 FAIL 章必不漏过评审」不变式依赖**两处独立维护的谓词表达**（门 `>` 密度 vs 评审 `≥` 计数）；另有**散文副本四处**（`skills/shenbi-chapter-drafting/anti-ai-reference.md:22`、`docs/framework/gates.md:61`、`docs/framework/style-directives.md:34`、`docs/framework/gate-calibration-proposals.md:64`〔历史「现状」栏〕）与 `review_checklist.py:388-390` 注释。全仓无 first-fail 函数、无门↔评审对齐性质测试（反查命令见 §5）。**r1.2 更正**：原「两次独立取的 wc 输入」已在 r1.1 自认不成立（`word_count_md` 调 `word_count_md_text`，同一函数族）；原引「#119 残余清单已登记『谓词多源三处不同轴』」经价值门复核为**误引**（#119 归档残余仅指变体名文件检测；grep 仅命中本 spec 自身），缺陷本身由本条证据独立成立。
@@ -83,11 +84,24 @@
 - **Important 落实**：预算改「2 名主评人×12 章×10 分钟（4h）＋组织/清洗 2h＝6h」（作者不参与评分，不再计 3 人）；A 档落档率配置澄清（本设计 2/5/5 stratified double 含选择膨胀＝**27.8%**；direct double 13.2% 是 SRS 配置；direct chapter 28.5%）；替换样本（预计 ch16→ch15、ch12→ch21）的 sd 比/E[ρ̂] 在 r3 重算并披露（禁沿用原样本 1.357）；替换候选池扩为 mid ch15/ch17、high ch21/ch39（均证据 100% 存活）。
 - **⑤ 既有机制补列**：`tools/judge_reliability.py:215 anchor_position_counts`（92 分母实测，可直接复用）、`match_verdict_scoped`、`bundle_chapters`、`ChapterStatus.COMPLETE`/`steps_done`（四项均 ≥60% 覆盖，升格既有而非新建）。
 
+**r1.8 修订（2026-12-04 · 用户裁决 B 拆批；T3 迁 #128；T2 最小核＋专家团第二轮裁定）**：
+- **拆分**：T3 全部义务迁 `#128`；本文件只保留 T2。T2 最小核＝M1/M2/偏差/替换/M8/M9/ICC 输出键/包隔离/验收四元标签。
+- **A 档理由更正**：删除「防真 ρ=0.35 时 6.6% 落 A」理由（E1 1200 组 stratified double：加/不加合取项 A 落档率均 **5.67%**，edge cell 0/68，A 情形 min ρ̂=0.702；解析 6.69%）。合取项保留仅为 prereg r2:37 保真。**A 档语义**＝「95% 置信 ρ>0.2 且点估计≥0.5」，不得写成「ρ≥0.5 已验证」（#115/#103 消费文案同步）。
+- **偏差双标签**：名义 ρ=0.5/0.6/0.7 → **+0.081/+0.076/+0.066**；32 章实现总体（0.462/0.555/0.651）→ **+0.119/+0.120/+0.115**。原文 +0.09~+0.12 非笔误但标签混写，报告须双标签。
+- **替换样本重算**：ch16→ch15、ch12→ch21；sd 比 **1.312**（原 1.357）；名义偏差 **+0.038~+0.050**；position Spearman **0.565**；A 真 0.5/0.6/0.7 = **15.3%/28.0%/43.7%**；**替换原子重生成** item/key/order/template/scores-snapshot/SHA256（任务面新增）；候选统一 mid ch15/ch17、high ch21/ch39（ch21 实 4/4；删 ch43）。
+- **M1 去盲**：复用 `strip_narrative_body`（`gates/shared.py:411`，已剥 PRE/POST/META/SCENE）**再删 H1**（`^#\s*第\d+章$`）；reader 副本生成器（~28 行）进任务面；rater 包＝子目录 `rater-bundle/`（reader 副本/order/template/RATER_README），`key.csv`/`scores-snapshot.csv` 在外；负测加 `无 <!--SCENE-->`（实测 33 个）。
+- **M8 任务面**：每评人描述统计＋q1「继续读意愿」单列警示（rater2 倒序）＋±d 敏感界写入 T2 任务与 `analyze.py` 输出模板。
+- **M9 工件**：提交 ±d 模拟脚本/seed/model（seed 20261203、true 0.5、R=0.8、chapter bootstrap；输入全 12 章 Spearman 0.575）；无需重跑。
+- **ICC 输出键**：`analyze.py` 输出 `icc_point`/`icc_ci_upper`（供 #128 三态消费）；ICC 矩阵/CI 规则不变。
+- **`analyze.py` 实时 trend 删除**：删除 `:24` 的 `TREND = Path(...)` 读取路径，分析只读 `scores-snapshot.csv`（不是「加 snapshot 但保留实时读」）。
+- **盲评包隔离**：`ratings-rater*.csv`/`analysis.md` 加入 `.gitignore`（防一次 `git add -A` 破盲）。
+- **验收新增**：每个数字带 `(estimand, sample, model, parser)` 四元标签；同一数字出现两种可辩护口径即 FAIL。
+
 ---
 
 ## 0. 根因
 
-三个工件都定型于 v8.1 测量语义 lens 之前（PR #383，2026-11-22），且各自缺一道当时不存在的机制：T1——「单源」义务在 #119 T2 被执行为**常量级**，谓词与输入不在义务面（v8.1 L1「单源须覆盖谓词与输入」正是补此）；T2——预注册判据表未经「分支互斥穷尽＋给定 n 每档可达」检查（v8.1 L4）；T3——选章/入池/门控设计未经活性/闭环/层级检查（v8.1 L1/L2/L3）。本件＝lens 的**首批消费与清偿**：把盲测实证缺陷修在各自不可逆动作之前（T2 面板跑前、T3 spec 执行前、T1 行为面扩散前）。
+三个工件都定型于 v8.1 测量语义 lens 之前（PR #383，2026-11-22），且各自缺一道当时不存在的机制：T1——「单源」义务在 #119 T2 被执行为**常量级**，谓词与输入不在义务面（v8.1 L1「单源须覆盖谓词与输入」正是补此）；T2——预注册判据表未经「分支互斥穷尽＋给定 n 每档可达」检查（v8.1 L4）；T3——选章/入池/门控设计未经活性/闭环/层级检查（v8.1 L1/L2/L3；**T3 部分已迁 #128**）。本件＝lens 的**首批消费与清偿**：把盲测实证缺陷修在各自不可逆动作之前（T2 面板跑前；T3 见 #128；T1 已由 #127 交付）。
 
 r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**谓词表达本身**（而非只覆盖常量与预算公式），就会允许门/评审/散文三处各自沿 ±1 边界漂移——#119 T2 的保守向差一（整千严一词）是**有意裁定**，不能被「共享单一谓词」抹平，只能被「同源两表达式＋关系测试」钉住。T2 的判据表缺陷在**推断口径未先于表格钉死**（Pearson 近似冒充 Spearman）、**档界按 ρ̂ 区间写而非按 CI 维度写**（字面重叠）与**执行工具不编码判据**（analyze.py 无档位映射）。T3 的缺陷在**选章信号来自被测判官且无外部门控/无零候选告警**，且与 #115 T2 holdout 的既有约束未对账。
 
@@ -130,25 +144,14 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
   - `#115:49` 的 r3 指针已在（#115 r2），本件只核验、不重写。
 - 判据：机械划分检查——ρ̂∈{-1..1 步长 0.01}×(CI_low,CI_high) 形态枚举（CI_low≤CI_high；覆盖 A: 下限>0.2 且 ρ̂≥0.5／B: 下限>0 且非 A／C: 下限≤0 且上限≥0／D: 上限<0）验证每情形恰落一档，且 ICC 前置先判（一次性脚本，不入 tests）；四档均可达（A/D 需真效应较大：真 ρ=0.6 的 A 档 13.2–28.5% 视配置）；作者不在主分析路径（`roles.csv` 机械排除）；配平序/ICC CI（原始矩阵＋subject 重抽）/文本版本三档清单/scores-snapshot/近似「参考下界」标注/执行包同步在案；`just check` docs 面绿。
 
-### T3 · #103 执行前补面（spec 修订 r2）（r1.2 重写，r1.3 钉接口，r1.4 钉 shadow 落点/窗口/删除悬空引用）
-- `2026-11-15-spec103-highlight-distill.md` 修订（`Status:` 加 `Revised 2026-12-02`）：
-  - **选章合取项（完整保留）**：资格集（审计通过 ∧ 非修订中 ∧ 结构门过 ∧ 与当前草写章去重）∧ **非 `human_overridden`** ∧ **`confidence=high`**（按 `#103:25` 基率规则可降为参考列）∧ overall ≥ **截至当前窗的全书 running median**（绝对下限，不得用 +5 悬于上界）→ 窗内 top-1 by overall；**卷界卷 top-1 路径保留（同合取项）**；下限精确值由 #103 plan 在 [median, median+2] 内按当前分布附可达性算术定形；**零候选显式告警＋回退**：`highlight_selection_starved` WARN（带窗口/资格计数）＋本窗不选（沿用旧锚点），红测覆盖零候选路径；v2 零命中实证入动机；
-  - **第四源**：改名「判官偏好源（shadow）」；**三态（r1.7）**：`off`（面板前/无档位/D）→ `shadow`（有档位且 #115 T2 未落地；产出可落盘、零接线）→ `armed`（#115 T2 落地＋A 档＋用户令）；**档位→启停映射**（以 prereg r3 档为准）：A 可代理 → armed 候选（用户令＋#115 T2 约束）；B 弱代理 → shadow/rank-only（可作排序参考，不路由进 drafting）；C 证据不足 → shadow；D 不可代理 → off（kill 停用）；**shadow 落点＝`style/judge_preference_shadow.md`**——drafting contract 不读、style-learning anchors 候选池不消费（B/C 候选不进 `style/anchors.md`）；**「注入/路由零接线」判据＝`drafting reads` 清单与 `dispatch_helper.OPTIONAL_READS["shenbi-chapter-drafting"]` 双面均不含该文件**（r1.6：`OPTIONAL_READS` 是第二注入路径，须加负向测试）；未来接线须另立 spec（#115 T2/T3 通过后用户裁定）；
-  - **`#103:25` 处置定死**：**删除**其「ρ<0.3 → confidence 降为参考列」的放松条款；confidence 合取项仅保留 judge-reliability 基率 >50% 触发；外部锚失败只处置第四源；**显式记录 supersession：本处置取代 #110 T3 第二闸**；基率 ≤50% 项目的行为变化（外部锚失败不再降 confidence）如实登记；
-  - **与 `#115 T2` holdout 的统一语义**：`highlight_playbook` 与第四源**同受 #115 T2 约束**（其约束面本就覆盖 `highlight_playbook` 与 `style/anchors.md`）：**「同窗口」＝#115 plan 预注册的 holdout 评分窗（非生产弧窗）；#115 plan 落地前 holdout 分支不激活（两者均 shadow）**；holdout 分支下第四源（定义即同窗评分选章）不得启用、playbook 候选须排除该窗内被同一判官版本评过的章；**排除后候选为零 → `highlight_selection_starved` WARN＋本窗不产出（沿用旧卡），不得回退纳入已评章**；per-card T3 确认分支的**卡级机制归 #115 plan 定义**——不得把 12 章章级 T3 研究当卡级确认；#115 T2 落地前两者均默认 shadow（有档位时；无档位即 off；产出可落盘、注入/路由零接线）；分支选择仍按 #115:41「二选一，plan 期定，预注册」——本件只钉两分支下的行为（r1.3 修订语「二择一写死」更正为「两分支行为分别写死，分支选择归 #115 plan」）；
-  - **资格集**：审计通过 ∧ 非修订中 ∧ 结构门过 ∧ 与当前草写章去重；**其 G4 红测属 #103 执行面，不在本件施工**——本件只写入义务与判据；**四谓词来源逐一点名（r1.7）**：审计通过＝`match_verdict_scoped=="通过"`（`src/shenbi/gates/g4/verdict_fence.py`）＋`check_audit_starve_verdict` 无饿死（`src/shenbi/pipeline/llm_output_integrity.py:405`）；**另加文本版本谓词**：审计证据引文在当前章归一化存活（含省略号/／分段）——ch12 必须排除（window 1-12 top-1、81/通过，但证据 0/4）；非修订中＝章状态非 `IN_PROGRESS`，且 `pending_re_dispatches` 为空、`revision_count` 稳定（组合判定并披露）；结构门过＝`ChapterStatus.COMPLETE`＋`steps_done` 含必检步骤（**禁拿 per-skill G4 marker 当章级门**——`gate-markers/` 是 per-skill 文件；ch41 status=pending 须回填）；与当前草写章去重＝`bundle_chapters`（`chapter_loop.py:1528`）；
-  - **接口补钉（r1.6）**：**判官版本**——`truth/resonance_trend.md` 无版本列、审计无模型字段（`grep model` 0），「同一判官版本」当前不可计算；#115 T2 落地前 holdout 排除集退化为「该窗内所有已评分章」并披露，落地时补 `judge_version`（发布批次＋#123 T1 边界）；**冷启动零候选**——首窗零候选不读旧卡（不存在），写空 shadow＋`highlight_selection_starved` WARN，红测覆盖首次运行；
-  - **（r1.4 删除）原「配额上限（≤1/3）＋锚点血统代数登记（防「锚点的后代」自繁殖）保留」句**——`#103` 与全仓均无此条款（§5 反查），属误引；不再宣称「防自繁殖」；§3 风险措辞同步改「四缺陷＋门控」；
-  - **层级**：段级入池需段级可归因证据；否则降「**章级取证、段级摘录**」——仍输出 ≤300 字摘录，但归因证据只到章级（不声称段级可归因；**shadow/playbook 格式不变**——第四源从 style-learning anchors 移出、候选池不消费；playbook 卡新增 `归因层级` 字段（结构/节奏/语言三层））；
-  - 修订处以 v8.1 L1-L5 逐问格式记录（lens 首批消费者示范）。
-- INDEX 行状态同步（#103 → Design r2）＋依赖列加 `#120 T3`。
-- 判据：每处修订可追溯盲测发现编号（①②③④）；`Status:` Revised 标记；INDEX 计数/状态同步；`tools/lint_invariant_coverage.py` 过；shadow 文件不在 `drafting reads` 清单与 `OPTIONAL_READS["shenbi-chapter-drafting"]`（双面负向测试）；holdout 零候选回退有事件名与红测义务；窗口定义/判官版本/冷启动/文本版本谓词四补钉在案；分支选择归 #115 plan（#115:41）在案。
+### T3 · #103 执行前补面（已拆出 → spec #128；本文件不再施工）
+- **2026-12-04 用户裁决 B（专家团三席一致建议）**：T3 全部义务迁至 `2026-12-04-spec128-highlight-qualification-interface.md`（#128）——资格集四谓词＋文本版本谓词（`audit_evidence.drift_class`／`REQUIRED_STEPS`／`chapter_structurally_complete`／`pending_re_dispatch_for`／bundle leader 归一）、第四源三态（含 ICC 两输入）、holdout/判官版本/冷启动、`#103:25` 删除＋#110 supersession、`取证层级` 字段、#103 spec 修订。历史记录见 git 与 #120 账本；本节不再保留副本（防双源漂移）。
 
 ## 2. 验收
-1. T2/T3 判据全绿（T1 已拆至 #127，PR #413+#414 完结，不在本件验收面）；
+1. T2 判据全绿（T1 已拆至 #127；T3 已拆至 #128，均不在本件验收面）；
 2. ~~T1 行为差分＝零~~（已由 #127 交付）；
-3. T2 修复在人工面板启动前落地——若用户已组织面板，T2 改道为「跑后敏感性分析补节」并回价值门重裁；主面板人数/配平读数序/estimand/推断口径/ICC 矩阵层级与双构念/`roles.csv` 角色映射/文本版本三档清单/scores-snapshot/reader 副本去盲与 key 隔离在评分开始前定死；
-4. T3 修订入账后 #103 方可被取队执行（INDEX 依赖标注；分支选择仍归 #115 plan）。
+3. T2 修复在人工面板启动前落地——若用户已组织面板，T2 改道为「跑后敏感性分析补节」并回价值门重裁；主面板人数/配平读数序/estimand/推断口径/ICC 矩阵层级与双构念/`roles.csv` 角色映射/文本版本三档清单/scores-snapshot/rater-bundle 边界与替换原子重生成在评分开始前定死；
+4. #128 修订入账后 #103 方可被取队执行（INDEX 依赖标注；分支选择仍归 #115 plan）。
 
 ## 3. 风险与备选
 - **T1 floor+1 替代案**（全区间精确对齐、消灭一字翻转）仍不混入——改变 #119 整千保守向裁定；本件以「同一模块两个同源表达式＋性质测试钉关系」实现单源；如做替代案须独立差分＋真实章回放验收；
@@ -158,22 +161,22 @@ r1.2/r1.3 补充根因（价值门复核）：T1 的「单源」若不覆盖**�
 - **T2 配平读数序与 k=2（r1.6）**：两评人一升一降，场次趋势一阶抵消；仍接受「章位/分数带混杂」威胁（不做带级推断）。ICC(2,2) 假作废风险用 CI 上限规则＋**subject 重抽（原始评分矩阵 12×2 五题复合）**压住（禁双层重抽——k=2 时上限≈1 永不点火）；ICC 闸功效数如实披露（真 ICC 0.2→18.2%）；组织第三名读者可选（+2 人时，对 A 档仅 +1.3pp）；**rater2 倒序＝逆叙事语境（q1「继续读意愿」语义受损）**——报告须给每评人描述统计、q1 单列警示、±d 敏感界；
 - **T2 漂移三档与 A3 替换（r1.6）**：硬漂移仅 ch12/ch16（证据引文 0/4）；ch19/ch49 为一句改写（保留＋披露）；ch1/2/3 无审计锚（保留＋披露）。替换只选「同带＋有审计＋证据引文存活」的 ch15/ch43/ch39，替换集须在面板启动前定死；若用户不接受替换，回退 A1（n=10，2/4/4，A 档功效下降：真 ρ=0.7 时 52.8%→33.2%）；**替换样本的 sd 比/E[ρ̂] 在 r3 重算**（禁沿用原样本 1.357）；
 - **T2 D 档证据规则（r1.4）**：撤定位仅在 `CI_high < 0`（负相关）时触发；`CI_low ≤ 0 且 CI_high ≥ 0` 落 C（证据不足/维持 shadow，不撤定位）——避免 n=12 下把真 ρ=0.6 误杀（r1.3 表判 D 约 50-65%，两套复算）；
-- **T3 修订面**：盲测四缺陷＋门控，不再扩（r1.4 删除「防自繁殖/配额/血统」——#103 与全仓无此条款，属误引）；#103 其余面维持 r1 裁定；**#103 若在 #115 T2 落地前执行，playbook/第四源以 shadow 运行（AC 的「消费可证」改为 shadow 产出可证）**；
-- 执行顺序：T2（时间窗）→ T3（无窗口）；T1 已拆出（#127 完结）；T2/T3 无相互依赖，单 PR 或分 PR 由 plan 期定；**A 档合取项恢复（r1.6）**：A 需 `CI_low>0.2` 且 `ρ̂≥0.5`，r1.4 的 CI-only A 作废（supersession）；**scores-snapshot**：面板启动时冻结预测变量，分析不读实时 trend（防取数后重评静默改变预测变量）。
+- **T3 修订面（已迁 #128）**：见 `2026-12-04-spec128-highlight-qualification-interface.md`；本件不施工。
+- 执行顺序：T2（时间窗）；T1 已拆出（#127 完结）；T3 已拆出（#128，无窗口）；**A 档合取项恢复（r1.6）**：A 需 `CI_low>0.2` 且 `ρ̂≥0.5`，r1.4 的 CI-only A 作废（supersession）；**scores-snapshot**：面板启动时冻结预测变量，分析不读实时 trend（防取数后重评静默改变预测变量）。
 
-## 4. 立项预答（价值门 ④⑤ 前置 · r1.4 同步）
+## 4. 立项预答（价值门 ④⑤ 前置 · r1.8 同步；T3 条目迁 #128）
 
 **④ 博弈路径清单（假设修法全部实施，根因能否复发）**：
 - T1：①第三处消费方再手写公式 → 源码面扩面 grep（含不引常量的 `ceil(…/1000)`/`max(5,…//1000)`）＋散文措辞改「注入值，勿自算」；散文仍可能被 LLM 重算 → 已知边界（无可执行面，登记后续 lint）；②门侧绕开函数直改（`>`→`>=`）→ exact-cap PASS 测试；③缓存公式/CAP 传导断点 → 缓存存 wc、加载重算，缺字段 fail closed；④性质测试恒真（`ceil ≤ floor+1` 数学恒等）→ 降级为 regression_guard，红相由 exact-cap 与 wc=0/边界用例承担；⑤`docs/framework/gates.md:61`/`style-directives.md:34`/`gate-calibration-proposals.md:64` 文档漂移 → 同批清偿。
 - T2：①判据表事后改写适配 → 预注册冻结纪律＋r3 日期戳＋`analyze.py` 机械落档；②主面板被作者污染 → 作者按 prereg:46 完全 void（不入主分析/附表）＋`roles.csv` 整行排除＋README:18/:42 纪律对齐（k=2 的重述）；③低带 n=2 与章位混杂 → **配平读数序（C5）**＋威胁声明＋estimand 预注册＋±d 敏感界；④档界字面重叠 → 按 CI 双界 keyed 固定行序（A/B/C/D）＋A 档 ρ̂≥0.5 效应量门槛，逐情形恰落一档；⑤ICC 假作废 → CI 上限规则＋subject 重抽（原始矩阵 12×2 五题复合）＋ICC(2,2)/(3,2) 并报＋B3 敏感性附录；⑥解析近似被当接受阈值 → 明确 Fisher-z 口径与「参考下界（通常更高、非必然）」，判定以 bootstrap CI 为准；⑦同评人双臂不可识别 → 每评人单臂、跨评人配平；⑧D 档把未确认当证伪 → D 仅在 `CI_high<0` 撤定位，C＝下限≤0 且上限≥0 维持 shadow；⑨评分文本≠面板文本 → 三档（material/minor/unverifiable）＋审计引文归一化覆核＋A3 替换＋归一化 SHA256；⑩作者角色无映射 → `roles.csv`；⑪A 档效应量合取项误删 → 恢复 ρ̂≥0.5＋supersession；⑫预测变量取数后漂移 → `scores-snapshot.csv` 冻结；⑬场次趋势混杂 → 配平读数序＋报告敏感界；⑭判据表划分空洞（A 合取项使 `CI_low>0.2 且 ρ̂<0.5` 无档）→ B 改「CI_low>0 且非 A」；⑮盲评包不盲（12/12 含 `# 第N章`＋META、key 与模板同目录）→ reader 副本剥离＋key 移出 rater 包＋grep 负测；⑯ICC 低信度未接线 → 点估计<0.5 档位仅披露/第四源封顶 shadow，CI 上限<0.5 面板无效/第四源 off。
-- T3：①#103 执行期绕过资格集 → 资格集写入 #103 判据＋其 G4 红测属执行面；②shadow 消费面零路由（#106 先例）＋默认 off＋**落点独立文件 `style/judge_preference_shadow.md`（drafting 不读）**；③`#103:25` 与新门控方向相反 → 删除放松条款并记录 #110 supersession；④与 #115 T2 holdout 冲突 → playbook 与第四源同受约束、holdout 下第四源禁用、卡级机制归 #115 plan；⑤零候选回退缺失 → `highlight_selection_starved` 事件＋回退红测；⑥「未触及」敷衍逐问回执 → v8.1 已定无逐问回执＝无效复核；⑦选章漏合取项 → 非 overridden/confidence/卷界 top-1 逐项写回；⑧章级回退歧义 → 「章级取证、段级摘录」定义；⑨shadow 落 anchors.md 即真注入 → 独立文件＋anchors 候选池不消费；⑩holdout「同窗」未定义/候选归零 → 定义评分窗＋starved 回退；⑪「配额/血统保留」悬空 → 删除并改 §3 措辞。
+- T3：④⑤ 预答已随义务迁 `#128` §4（见该文件；不在本件复核面）。
 
 **⑤ 候选机制清单（buy-before-build）**：
 - T1：`gates/shared.py` 既有 helper 位（章体口径单源，备选落点）；`tests/property/gates/test_gate_invariants.py` hypothesis 框架（复用）；`test_transition_cap_single_source.py` 既有 pin 范式（扩面）；`lint_threshold_reconciliation`（仅裕度对账，不覆盖谓词面——#119 已证，非替代）。
 - T2：`reports/external-anchor-20261115/analyze.py`（既有分析脚本，升格编入判定映射/双层 bootstrap/ICC CI/scores-snapshot 读取）；#115 r2 L4 功率回执（已在，0.575 数字按 r3 注记失效）；#115:49 r3 指针（已在）；`scores-snapshot.csv` 为新增最小机制（只读快照，无既有等价物——不建新框架）；**r1.7 补列既有机制**：`tools/judge_reliability.py:215 anchor_position_counts`（92 分母实测）、`match_verdict_scoped`（verdict 解析）、`bundle_chapters`（去重）、`ChapterStatus.COMPLETE`/`steps_done`（结构门过）——四项均 ≥60% 覆盖，优先复用。
-- T3：#115 已含 holdout/外部锚定面——复用其约束作门控而非新建验证机制；告警先例＝`resonance_window_starved` WARN（#106）；资格集挂在既有 anchors 半操作化规则上而非并列新增第四源。
+- T3：候选机制清单已迁 `#128` §4（`match_verdict_scoped`/`check_audit_starve_verdict`/`bundle_chapters`/`ChapterStatus`/`CHAPTER_STEPS`/`strip_narrative_body`）。
 
-## 5. 价值门复核记录（r1.2-r1.6 · 2026-12-02/03）
+## 5. 价值门复核记录（r1.2-r1.8 · 2026-12-02/04）
 
 - 缺位主张反查（仓库根目录可直接执行；「空」=无输出）：
   - `grep -rn "first_failing" src/ tests/ tools/` → 空
