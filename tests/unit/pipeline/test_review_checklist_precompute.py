@@ -6,6 +6,13 @@ import json
 import math
 from pathlib import Path
 
+from hypothesis import given
+from hypothesis import strategies as st
+
+from shenbi.gates.g4.chapter_drafting import (
+    transition_first_fail_count,
+    transition_review_budget,
+)
 from shenbi.gates.shared import word_count_md
 from shenbi.pipeline.review_checklist import (
     generate_review_checklist,
@@ -40,7 +47,7 @@ def test_precompute_fields_present(tmp_path: Path) -> None:
     assert isinstance(cl.ai_marker_hits, dict)
     assert all(v >= 1 for v in cl.ai_marker_hits.values())
     assert cl.paragraph_cv is not None and cl.paragraph_cv >= 0  # real CV, not dead
-    assert cl.version == 2  # spec #105 T4c: window 3->10 bump
+    assert cl.version == 3  # spec #127 v3 bump
 
 
 def test_cache_version_mismatch_regenerates(tmp_path: Path) -> None:
@@ -58,9 +65,9 @@ def test_cache_version_mismatch_regenerates(tmp_path: Path) -> None:
     older = src.stat().st_mtime - 100
     os.utime(src, (older, older))
     cl = generate_review_checklist(tmp_path, 2)
-    assert cl.version == 2  # spec #105 T4c bump
+    assert cl.version == 3  # spec #127 v3 bump
     on_disk = json.loads(cache.read_text(encoding="utf-8"))
-    assert on_disk.get("version") == 2  # cache rewritten, not loaded stale
+    assert on_disk.get("version") == 3  # cache rewritten, not loaded stale
 
 
 def test_injection_json_carries_precompute(tmp_path: Path) -> None:
@@ -122,3 +129,71 @@ def test_precompute_strips_meta_blocks_before_counting(tmp_path: Path) -> None:
     assert cl.ai_marker_hits == {}, cl.ai_marker_hits
     # the prose's own transition word still counts
     assert cl.transition_count == 1, cl.transition_count
+
+
+def test_wc_zero_budget_is_one(tmp_path: Path) -> None:
+    chapters = tmp_path / "chapters"
+    chapters.mkdir()
+    (chapters / "chapter-1.md").write_text("---\n---\n\n", encoding="utf-8")
+    cl = generate_review_checklist(tmp_path, 1)
+    assert cl.transition_budget == 1
+    assert transition_review_budget(0) == 1
+    assert transition_first_fail_count(0) == 1
+
+
+@given(st.integers(min_value=0, max_value=30000))
+def test_review_budget_never_exceeds_gate_first_fail(wc: int) -> None:
+    assert transition_review_budget(wc) <= transition_first_fail_count(wc)
+
+
+def test_warm_cache_recomputes_budget_from_word_count(tmp_path: Path) -> None:
+    _project(tmp_path)
+    cold = generate_review_checklist(tmp_path, 2)
+    cache = tmp_path / "context" / "review-checklist-2.json"
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    assert data["word_count"] == word_count_md(tmp_path / "chapters" / "chapter-2.md")
+    assert "transition_budget" not in data
+    mtime_before = cache.stat().st_mtime
+    warm = generate_review_checklist(tmp_path, 2)
+    assert warm.transition_budget == cold.transition_budget
+    assert cache.stat().st_mtime == mtime_before  # warm load 不重写缓存
+
+
+def test_v3_cache_missing_word_count_regenerates(tmp_path: Path) -> None:
+    _project(tmp_path)
+    generate_review_checklist(tmp_path, 2)
+    cache = tmp_path / "context" / "review-checklist-2.json"
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    del data["word_count"]
+    cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    import os
+
+    src = tmp_path / "chapters" / "chapter-2.md"
+    older = src.stat().st_mtime - 100
+    os.utime(src, (older, older))
+    cl = generate_review_checklist(tmp_path, 2)
+    on_disk = json.loads(cache.read_text(encoding="utf-8"))
+    assert "word_count" in on_disk
+    assert "transition_budget" not in on_disk
+    assert cl.transition_budget > 0
+
+
+def test_warm_cache_recomputes_budget_with_current_cap(tmp_path: Path, monkeypatch) -> None:
+    _project(tmp_path)
+    generate_review_checklist(tmp_path, 2)
+    cache = tmp_path / "context" / "review-checklist-2.json"
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    data["transition_budget"] = 999  # 污染：warm path 若直读缓存即暴露
+    cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    import os
+
+    src = tmp_path / "chapters" / "chapter-2.md"
+    older = src.stat().st_mtime - 100
+    os.utime(src, (older, older))
+    import shenbi.gates.g4.chapter_drafting as cd
+
+    monkeypatch.setattr(cd, "TRANSITION_CAP_PER_1000", 2.0)
+    cl = generate_review_checklist(tmp_path, 2)
+    wc = word_count_md(src)
+    assert cl.transition_budget == cd.transition_review_budget(wc)
+    assert cl.transition_budget != 999

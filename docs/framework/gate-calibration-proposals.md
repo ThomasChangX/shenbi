@@ -61,7 +61,7 @@ payoff_density/quote_type/provenance_anchor 无红测，spec #118 T8 补负例�
 
 | 栏 | 内容 |
 |---|---|
-| 现状（数字） | 50/50 PASS；narrative 口径每章计数**中位 0 vs 阈值 max(5, wc//1000)=5**（历史放宽链 1/3000→1/1000 的注记见 spec #116 §0）；化合物（必然/果然/偶然…）全语料总命中仅 **3 次**——化合物扩展假说在本语料**不成立**（负结果，记档）。 |
+| 现状（数字） | 50/50 PASS；narrative 口径每章计数**中位 0 vs 当时绝对阈=5（已退役；现为 `TRANSITION_CAP_PER_1000` 密度口径）**（历史放宽链 1/3000→1/1000 的注记见 spec #116 §0）；化合物（必然/果然/偶然…）全语料总命中仅 **3 次**——化合物扩展假说在本语料**不成立**（负结果，记档）。 |
 | 提案 | **选项 A（retire）**：移除检查（连发射面）——中位 0 对阈值 5 表示门在真实散文上恒真，且无 Goodhart 对照面（r1/r2 零次 transition 逃生证据）；**选项 B（重标定）**：阈值 5 → 1-2（或改 per-1000 密度口径），保留防「转折词灌水」floor；**选项 C（维持＋分类）**：`floor-untested`，化合物不扩展（负结果锚）。 |
 | 红测 | `test_transition_flooded_real_chapter_fails_transition_gate`（每叙事段首轮注 不过，/此时，…→FAIL，证门能失败）；选项 A 落地批＝删门＋删行＋baseline 行转 `retired`（证据=本提案与用户裁定记录）。 |
 | 回滚 | retire/revert 或阈值回退＝单 commit。 |

@@ -57,7 +57,6 @@ def is_review_skill(skill: str) -> bool:
 
 
 import json
-import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,12 +96,14 @@ class ReviewChecklist:
     chapter: int
     transition_budget: int = 0
     transition_count: int = 0
+    word_count: int = 0
     ai_marker_hits: dict[str, int] = field(default_factory=dict)
     paragraph_cv: float | None = None
-    #: Cache format/behaviour version. v2 (spec #105 T4c): the ending window
-    #: widened 3 -> 10 — older in-flight caches carrying 3-entry windows must
-    #: be recomputed instead of served.
-    version: int = 2
+    #: Cache format/behaviour version. v3 (spec #127): cache stores the chapter
+    #: word_count and recomputes transition_budget on load — counting-caliber
+    #: changes (word_count_md_text / strip_narrative_body chain /
+    #: count_transition_words / segment_paragraphs) require a version bump.
+    version: int = 3
     ai_blacklist: list[str] = field(default_factory=list)
     fatigue_warnings: dict[str, Any] = field(default_factory=dict)
     voice_constraints: dict[str, Any] = field(default_factory=dict)
@@ -154,12 +155,23 @@ def generate_review_checklist(
                 # must regenerate, not load dataclass-default zeros.
                 data = json.loads(cache_path.read_text(encoding="utf-8"))
                 if data.get("version") == ReviewChecklist(chapter=chapter).version:
-                    return ReviewChecklist(**data)
-                log.info(
-                    "review_checklist_cache_version_stale",
-                    chapter=chapter,
-                    cached_version=data.get("version"),
-                )
+                    if "word_count" in data:
+                        from shenbi.gates.g4.chapter_drafting import (
+                            transition_review_budget,
+                        )
+
+                        data["transition_budget"] = transition_review_budget(data["word_count"])
+                        return ReviewChecklist(**data)
+                    log.info(
+                        "review_checklist_cache_word_count_missing",
+                        chapter=chapter,
+                    )
+                else:
+                    log.info(
+                        "review_checklist_cache_version_stale",
+                        chapter=chapter,
+                        cached_version=data.get("version"),
+                    )
             log.info(
                 "review_checklist_cache_stale",
                 chapter=chapter,
@@ -177,7 +189,7 @@ def generate_review_checklist(
     data = {
         "chapter": checklist.chapter,
         "version": checklist.version,
-        "transition_budget": checklist.transition_budget,
+        "word_count": checklist.word_count,
         "transition_count": checklist.transition_count,
         "ai_marker_hits": checklist.ai_marker_hits,
         "paragraph_cv": checklist.paragraph_cv,
@@ -290,6 +302,7 @@ def _build_checklist(
         chapter=chapter,
         transition_budget=precompute["transition_budget"],
         transition_count=precompute["transition_count"],
+        word_count=precompute["word_count"],
         ai_marker_hits=precompute["ai_marker_hits"],
         paragraph_cv=precompute["paragraph_cv"],
         ai_blacklist=_extract_ai_blacklist(genre_config),
@@ -358,8 +371,12 @@ def _deterministic_precompute(
     Merged into this checklist block (no second injected block). Denominator
     is ``word_count_md`` (same as G4, gates/shared) — NOT the legacy
     all-characters estimate.
+
+    Counting-caliber changes (word_count_md_text / strip_narrative_body call
+    chain / count_transition_words / segment_paragraphs) require bumping
+    ``ReviewChecklist.version`` (spec #127).
     """
-    from shenbi.gates.g4.chapter_drafting import TRANSITION_CAP_PER_1000
+    from shenbi.gates.g4.chapter_drafting import transition_review_budget
     from shenbi.gates.shared import (
         count_transition_words,
         strip_narrative_body,
@@ -385,10 +402,11 @@ def _deterministic_precompute(
     # in the META block). word_count_md_text already strips internally;
     # wc stays on its own helper for the G4-aligned denominator.
     body = strip_narrative_body(content) if content else ""
-    # spec #119 T2: 预算=首个失败计数，自 G4 TRANSITION_CAP_PER_1000 单源派生
-    # （#118 T4 后旧绝对阈 max(5, wc//1000) 与门密度口径失同步）；max(wc,1)
-    # 镜像门侧护栏——wc=0 退化态不产「零转折也 ERROR」假阳。
-    transition_budget = math.ceil(TRANSITION_CAP_PER_1000 * max(wc, 1) / 1000)
+    # spec #127: 预算=评审侧首个失败计数，与门侧首个失败计数同源
+    # （transition_review_budget / transition_first_fail_count 同模块；整千
+    # wc 处预算小 1=#119 保守向）。max(wc,1) 护栏在单源函数内——wc=0
+    # 退化态不产「零转折也 ERROR」假阳。
+    transition_budget = transition_review_budget(wc)
     transition_count = count_transition_words(body) if body else 0
     blacklist = _extract_ai_blacklist(genre_config)
     # Per-word counts: the per-chapter rule is ≤1 occurrence per word, so a
@@ -407,6 +425,7 @@ def _deterministic_precompute(
     return {
         "transition_budget": transition_budget,
         "transition_count": transition_count,
+        "word_count": wc,
         "ai_marker_hits": ai_marker_hits,
         "paragraph_cv": paragraph_cv,
     }
