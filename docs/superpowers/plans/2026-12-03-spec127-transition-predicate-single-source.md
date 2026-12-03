@@ -317,7 +317,7 @@ else:
     # 退化态不产「零转折也 ERROR」假阳。
 ```
 
-**(c) 加 pin 测试（在 Step 7 完成后；此时 `src/` 公式副本已清零）**——在 `tests/unit/gates/g4/test_transition_cap_single_source.py` 顶部 import 补 `subprocess`（`REPO` 已在 `:13`），追加：
+**(c) 加 pin 测试（在 Step 7 完成后；此时 `src/` 公式副本已清零）**——在 `tests/unit/gates/g4/test_transition_cap_single_source.py` 追加（`subprocess` 已在 `:6`、`REPO` 已在 `:13`，无需新增）：
 
 ```python
 def test_no_literal_formula_copies_outside_single_source() -> None:
@@ -416,6 +416,6 @@ git commit -m "fix: spec #127 转折谓词单源（双同源表达式＋缓存 w
 
 ## Self-Review
 
-- **Spec coverage**：spec §1 T1 的 8 个 bullet 均映射到 Task 1 Step 3/7/9/11；§2 三条 AC 全在覆盖表；§4 ④①-⑥ 对应 Step 1（exact-cap/pin/relation）、Step 5（缓存）、Step 9（散文）；无遗漏。
+- **Spec coverage**：spec §1 T1 的 8 个 bullet 均映射到 Task 1 Step 3/7/9/11；§2 三条 AC 全在覆盖表；§4 ④①-⑥ 对应 Step 1（exact-cap/relation）、Step 7(c)（pin）、Step 5（缓存）、Step 9（散文）；无遗漏。
 - **Placeholder scan**：无 TBD/「类似 Task N」；每步含真实代码/命令/期望输出。
 - **Type consistency**：`transition_first_fail_count(wc: int) -> int`、`transition_review_budget(wc: int) -> int` 在 Task 1 Step 1/3/5/7 一致；缓存键 `word_count` 在写/读/断言一致。
