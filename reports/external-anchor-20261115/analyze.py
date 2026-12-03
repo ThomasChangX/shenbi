@@ -34,7 +34,10 @@ def read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def normalize_text(text: str) -> str:
-    """Whitespace+punctuation-free form for SHA/void comparison."""
+    """Whitespace+punctuation-free form for SHA/void comparison.
+
+    Must match gen_reader_bundle.normalize (SHA 口径手工对齐；#128 落地后抽公共 helper).
+    """
     text = unicodedata.normalize("NFKC", text)
     return "".join(
         ch for ch in text if not ch.isspace() and not unicodedata.category(ch).startswith("P")
@@ -93,27 +96,6 @@ def rater_item_z(
 def raw_composite(table: dict[str, dict[str, float]], items: list[str]) -> np.ndarray:
     """Per-rater 5-item raw mean (ICC matrix input)."""
     return np.array([float(np.mean([table[i][q] for q in ITEMS])) for i in items], float)
-
-
-def spearman_ci(zmat: np.ndarray, y: np.ndarray, mode: str = "chapter") -> tuple[float, float]:
-    """Bootstrap CI for rho(panel, y); zmat is items x raters (rater_item_z)."""
-    rng = random.Random(SEED)
-    n, k = zmat.shape
-    vals: list[float] = []
-    for _ in range(5000):
-        rows = [rng.randrange(n) for _ in range(n)]
-        cols = [rng.randrange(k) for _ in range(k)] if mode == "double" else list(range(k))
-        panel = zmat[np.ix_(rows, cols)].mean(axis=1)
-        ys = y[rows]
-        if np.std(panel) == 0 or np.std(ys) == 0:
-            continue
-        r = stats.spearmanr(panel, ys).statistic
-        if not np.isnan(r):
-            vals.append(float(r))
-    if not vals:
-        return float("nan"), float("nan")
-    vals.sort()
-    return vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]
 
 
 def bootstrap_rho(
@@ -228,9 +210,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
     roles = read_roles(args.package / "roles.csv")
     ratings = read_ratings(args.ratings, roles)
     items = sorted(key)
+    bad = verify_bundle_sha(args.ratings, args.package / "items-sha256.json")
+    if len(bad) >= 3:
+        raise SystemExit(f"void >=3 chapters ({bad}); study paused (r3)")
+    bad_items = {name.removesuffix(".md") for name in bad}
+    items = [i for i in items if i not in bad_items]
     y = np.array([snap[key[i]]["overall"] for i in items], float)
     void = len(items) < 10
-    bad = verify_bundle_sha(args.ratings, args.package / "items-sha256.json")
     zmat = np.column_stack([rater_item_z(ratings[r], items) for r in ratings])
     raw = np.column_stack([raw_composite(ratings[r], items) for r in ratings])
     panel = zmat.mean(axis=1)
@@ -239,18 +225,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915
     icc_point = float(icc_2k(raw))
     _, icc_hi = icc_ci_subject(raw)
     icc32 = float(icc_3k(raw))
-    if bad:
-        void = True
-    if len(bad) >= 3:
-        raise SystemExit(f"void >=3 chapters ({bad}); study paused (r3)")
     tier = "VOID" if void else classify(rho, lo, hi, icc_point, icc_hi)
     four = {}
     for d in DIMS:
         v = np.array([snap[key[i]][d] for i in items], float)
+        lo_d, hi_d = bootstrap_rho(ratings, items, v, mode="double")
         four[d] = {
             "rho": float(stats.spearmanr(panel, v).statistic),
-            "ci_low": bootstrap_rho(ratings, items, v)[0],
-            "ci_high": bootstrap_rho(ratings, items, v)[1],
+            "ci_low": lo_d,
+            "ci_high": hi_d,
         }
     q1x = np.column_stack([rater_item_z(ratings[r], items, ITEMS[1:]) for r in ratings])
     q1o = np.column_stack([rater_item_z(ratings[r], items, [ITEMS[0]]) for r in ratings])

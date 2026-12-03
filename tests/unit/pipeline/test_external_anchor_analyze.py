@@ -50,14 +50,18 @@ def test_icc_2k_and_3k_consistent_matrix():
     assert math.isnan(m.icc_2k(np.ones((6, 2))))
 
 
-def test_spearman_ci_deterministic_perfect_rank():
+def test_bootstrap_rho_deterministic():
     m = load_module()
-    mat = np.tile(np.arange(1, 13, dtype=float)[:, None], (1, 2))
+    items = [f"item-{i:02d}" for i in range(1, 13)]
+    tables = {
+        r: {it: {q: 1.0 + ((i + j + len(q)) % 5) for q in m.ITEMS} for i, it in enumerate(items)}
+        for j, r in enumerate(("r1", "r2"))
+    }
     y = np.arange(1, 13, dtype=float)
-    lo1, hi1 = m.spearman_ci(mat, y, mode="chapter")
-    lo2, hi2 = m.spearman_ci(mat, y, mode="chapter")
-    assert (lo1, hi1) == (lo2, hi2)
-    assert 0.99 <= lo1 <= 1.0 and 0.99 <= hi1 <= 1.0
+    a = m.bootstrap_rho(tables, items, y, mode="chapter")
+    b = m.bootstrap_rho(tables, items, y, mode="chapter")
+    assert a == b
+    assert a[0] <= a[1]
 
 
 def _make_package(tmp: Path, constant: bool = False) -> Path:
@@ -115,3 +119,29 @@ def test_main_void_on_constant_panel(tmp_path):
     report = json.loads((pkg / "analysis.json").read_text(encoding="utf-8"))
     assert report["void"] is True
     assert report["tier"] == "VOID"
+
+
+def test_author_file_excluded(tmp_path):
+    m = load_module()
+    pkg = _make_package(tmp_path)
+    (pkg / "roles.csv").write_text(
+        "rater_id,role\nrater1,main_rater\nrater2,main_rater\nauthor,author\n", encoding="utf-8"
+    )
+    (pkg / "rater-bundle" / "ratings-author.csv").write_text(
+        (pkg / "rater-bundle" / "ratings-rater1.csv").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    assert m.main(["--package", str(pkg), "--ratings", str(pkg / "rater-bundle")]) == 0
+    report = json.loads((pkg / "analysis.json").read_text(encoding="utf-8"))
+    assert report["n_raters"] == 2
+
+
+def test_sha_mismatch_voids_one_chapter(tmp_path):
+    m = load_module()
+    pkg = _make_package(tmp_path)
+    (pkg / "items-sha256.json").write_text(
+        json.dumps({"items": {"item-01.md": "deadbeef"}}), encoding="utf-8"
+    )
+    assert m.main(["--package", str(pkg), "--ratings", str(pkg / "rater-bundle")]) == 0
+    report = json.loads((pkg / "analysis.json").read_text(encoding="utf-8"))
+    assert report["n_items"] == 11
+    assert report["void"] is False
