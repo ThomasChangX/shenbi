@@ -1,6 +1,6 @@
 # Spec #128 · 高光资格集与接口包（highlight-qualification-interface）：#103 执行前补面（T3 拆分）
 
-**日期**：2026-12-04｜ **系列**：拆分自 spec #120 T3（2026-12-03/04 用户裁决 B：T2/T3 分批；专家团三席一致建议）｜ **状态**：Design（r1，2026-12-04）｜ **优先级**：🟡 P2
+**日期**：2026-12-04｜ **系列**：拆分自 spec #120 T3（2026-12-03/04 用户裁决 B：T2/T3 分批；专家团三席一致建议）｜ **状态**：Design（r1.2，2026-12-04）｜ **优先级**：🟡 P2
 
 **关系**：
 - 上游：**#120 T2**（人工面板判据/档位输出 `icc_point`/`icc_ci_upper`）——本件第四源启停以面板档位为输入；**#115 plan**（holdout 分支选择与窗口定义）；**#123 T1**（判官版本边界）。
@@ -25,7 +25,7 @@
 - 新建 `src/shenbi/pipeline/audit_evidence.py`（~70 行）：
   - 表头名绑定：只取主评分表（含 `维度|得分|满分|证据`；无 `满分` 的 `### 锚点对照` 子表跳过）；行切分 `line.strip("|").split("|")`（兼容 ragged 行；**不用 `[1:-1]`**，其会丢无尾 `|` 行的尾格）。
   - 4 个判分维度行（情感落地/场景临场感/文笔质感/读者回报）；逐行引文按 `……`/`／` 分段后全部在当前章归一化（去空白/标点，『』=「」）存活。
-  - 分类（**顺序判定**）：`n_rows<4 → parse_fail`；`n_quotes==0 → unverifiable`；`evidence_ratio<0.5 → drift_material`；`evidence_ratio≥0.5 且 audit_ratio<1 → drift_minor`；两者=1 → `clean`。**定义**：`n_rows`＝主表 4 个判分维度行数；`n_quotes`＝4 行证据列引文总数（`……`/`／` 分段后计数）；`audit_ratio`＝存活引文数/`n_quotes`；`evidence_ratio`＝「该行全部引文分段存活」的维度行数/4。`parse_fail` 在资格集显式处置为**排除并披露**（不得由 `!= drift_material` 放行）。
+  - 分类（**顺序判定**）：**无审计文件 → unverifiable（先判，ch1/2/3 走此支）**；有审计但 `n_rows<4 → parse_fail`；`n_quotes==0 → unverifiable`；`evidence_ratio<0.5 → drift_material`；`evidence_ratio≥0.5 且 audit_ratio<1 → drift_minor`；两者=1 → `clean`。**定义**：`n_rows`＝主表 4 个判分维度行数；`n_quotes`＝4 行证据列引文总数（`……`/`／` 分段后计数）；`audit_ratio`＝存活引文数/`n_quotes`；`evidence_ratio`＝「该行全部引文分段存活」的维度行数/4。`parse_fail` 在资格集显式处置为**排除并披露**（不得由 `!= drift_material` 放行）。
 - **单源**：#120 T2 的 12 章 drift 分类一次性脚本与本模块共享同一规则表（r3 记录脚本与输出；#120 T2 任务面已列该交付）；本模块落地后用同一 golden 表回归对齐。
 - 判据：golden 表（12 章样本＋ch12/ch16/ch19/ch49/ch15/ch17/ch21/ch39 的已知存活率）红测；同一审计在 8 列/6 列/ragged 三种表形态下结果一致；`just check` 绿。
 
