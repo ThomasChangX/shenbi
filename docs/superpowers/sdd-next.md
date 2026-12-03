@@ -1,12 +1,14 @@
-# /sdd-next 引导协议（权威版 · v7.1）
+# /sdd-next 引导协议（权威版 · v8.2）
 
-> **权威与版本**：本文件是 `/sdd-next` 命令内容的唯一权威（2026-11-15 起入库，受 docs CI 门禁与 git 考古约束；`.zcode/commands/sdd-next.md` 仅为本机瘦指针，不入库）。流程细节以 `docs/superpowers/single-model-sdd-prompt.md`（**v8.1 自治版·核心区与 a-stock 同源**）为权威；本文件管启动面：第零步参数分诊、第一步起点判定、全程纪律、完成报告。
+> **权威与版本**：本文件是 `/sdd-next` 命令内容的唯一权威（2026-11-15 起入库，受 docs CI 门禁与 git 考古约束；`.zcode/commands/sdd-next.md` 仅为本机瘦指针，不入库）。流程细节以 `docs/superpowers/single-model-sdd-prompt.md`（**v8.2 席位版·Profile 级；核心区仍 v8.1、与 a-stock 同源**）为权威；本文件管启动面：第零步参数分诊、第一步起点判定、全程纪律、完成报告。
 >
 > **v7.1 变更**（2026-11-15 · /sdd-next 多专家深审 14 findings 全修）：①「已完成未归档」预检＋ARCHIVE-AS-DONE 清偿路线（实证：spec #97 完结后归档欠账半月、靠 PR #349 人工清偿）；②末块机械提取命令钉死；③完成报告增审查成本行；④入口本体入库（原 `.zcode/` 零版本控制为该轮审计唯一 C 级发现）。审计底账：GLM-5.3 六专家面板（评测科学／异模型执行者／红队 Goodhart／状态机形式化／Token·提示／人因），负结果显式——防劫持分诊、Iron Law 措辞限界、rubric 锚点存活率经逐项机械核验为通过。
 >
-> **元审层（2026-11-22）**：跨 spec 横切面评审与异血统第三方席位（DeepSeek／MiniMax·事件触发·双席独立·产出全回 GLM 亲验）走 `docs/superpowers/meta-review-protocol.md`——独立于本执行环路（2026-11-15 裁定⑥维持：异血统不入 SDD 环路）。
+> **元审层（2026-11-22）**：跨 spec 横切面评审与异血统第三方席位（DeepSeek／MiniMax·事件触发·双席独立）走 `docs/superpowers/meta-review-protocol.md`。
+>
+> **v8.2 变更**（2026-12-04 · 异血统席位入环路（shadow））：**2026-12-04 用户裁定取代 2026-11-15 裁定⑥**——异血统席位自本版起进入环路三接入点（价值门驳斥轮／audit loop／专家团），纪律单源 `meta-review-protocol.md` v2，本仓差异见 §Profile「席位与模型分档 ON·shadow」。启动面变更：①新增第二步席位核对；②会话推理档建议 `high`；③完成报告增席位行。核心区未动（仍 v8.1），a-stock 不受影响。
 
-按 `docs/superpowers/single-model-sdd-prompt.md`（v8.1 自治版）执行 SDD。本协议只做启动引导，流程细节以该文件为权威。
+按 `docs/superpowers/single-model-sdd-prompt.md`（v8.2 席位版）执行 SDD。本协议只做启动引导，流程细节以该文件为权威。
 
 ## 第零步 · 参数分诊（先于一切状态检查）
 
@@ -49,6 +51,19 @@
 4. `.superpowers/sdd/` 下若残留已终结工作态目录（progress.md 有终态），整个目录先移入 `.superpowers/sdd-archive-<slug>/`（对齐既有先例）再新建；**停泊态禁止归档**。工作目录名 = spec 基名（`scripts/sdd-workspace` 派生，plan 基名=spec 基名映射）
 5. 按单 spec 模式从阶段 0 执行到终止条件：GO 路线跑到阶段 12；REJECT 出 docs PR 完成驳斥归档、DEFER 以裁决报告终止、ARCHIVE-AS-DONE 以清偿归档 PR 终止——它们与修复合并是同等合格的交付，不硬修
 
+## 第二步 · 席位核对（v8.2；全新一份与断点续跑都做）
+
+异血统席位与验证席是用户级 ZCode agent 定义，本仓只存正本（`docs/superpowers/agents/`）。两道核对，任一不过先处理再进阶段 0：
+
+1. **正本一致**（漂移即停）：
+   ```bash
+   for f in docs/superpowers/agents/*.md; do cmp -s "$f" "$HOME/.zcode/agents/$(basename "$f")" || echo "DRIFT $f"; done
+   ```
+   有 `DRIFT` 输出 → 以正本为准覆盖（`mkdir -p ~/.zcode/agents && cp docs/superpowers/agents/*.md ~/.zcode/agents/`），并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
+2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。定义在 ZCode 进程启动时加载——刚装或刚改过定义的，**重启 ZCode 才生效，开新会话无效**。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
+
+另记一行进 progress.md：**本会话推理档**。建议 `high`——协调者自身的推理与产出是主会话峰值里最大的一块（三次实测占 42–57%）；非 high 只提示，不阻塞。
+
 ## 全程纪律
 
 - **串行**：上一份必须已 merge + main 更新；禁止并行开第二份（共享 worktree 与 `.superpowers/sdd/`）。第一步三探针就是本纪律的机制化执行，不得跳过
@@ -60,7 +75,7 @@
 
 ## 完成报告（每份的终点）
 
-阶段 12 结束（或 REJECT/DEFER/ARCHIVE-AS-DONE 终止）后，**先写 `.superpowers/sdd/progress.md` 最终状态块**（`## 最终状态` + merged PR #N / REJECTED 理由 / DEFER 依赖 / ARCHIVE-AS-DONE 清偿 PR #M），再输出最终消息。GO/REJECT/DEFER/ARCHIVE-AS-DONE 一切路线都必须写——progress.md 是唯一跨阶段状态载体（compaction 协议），overnight 批处理的五重终态校验直接依赖它；已发生反例（2026-08-24 SDD #5）：REJECT 短路线完成报告只留在会话输出、未写 progress.md，批处理熔断。最终消息必须包含：最终状态 + **审查成本行（v7.1：各阶段 audit_loop 轮数 / audit-T 计数 / 子 agent 会话数）** + 一句「本份完结——开新 session 输入 /sdd-next 跑下一份」。
+阶段 12 结束（或 REJECT/DEFER/ARCHIVE-AS-DONE 终止）后，**先写 `.superpowers/sdd/progress.md` 最终状态块**（`## 最终状态` + merged PR #N / REJECTED 理由 / DEFER 依赖 / ARCHIVE-AS-DONE 清偿 PR #M），再输出最终消息。GO/REJECT/DEFER/ARCHIVE-AS-DONE 一切路线都必须写——progress.md 是唯一跨阶段状态载体（compaction 协议），overnight 批处理的五重终态校验直接依赖它；已发生反例（2026-08-24 SDD #5）：REJECT 短路线完成报告只留在会话输出、未写 progress.md，批处理熔断。最终消息必须包含：最终状态 + **审查成本行（v7.1：各阶段 audit_loop 轮数 / audit-T 计数 / 子 agent 会话数）**＋**席位行（v8.2：各席累计 发现／证实／证伪／无法验证，费用或「订阅内」）** + 一句「本份完结——开新 session 输入 /sdd-next 跑下一份」。
 
 分支清理是完成报告的前置闭环，不是可选收尾：凡走了分支+PR 的路线（GO 修复合并 / REJECT 驳斥归档 PR / ARCHIVE-AS-DONE 清偿 PR），合并固定 `gh pr merge --squash --delete-branch`（删远端分支硬要求，v7 阶段 10 为权威），本地 `git branch -D <branch>` + `git remote prune origin`（v7 阶段 11）——「零残留」须**远端+本地双面成立**。squash 后 `-d` 必拒（分支非 main 祖先）；不 prune 的话已删远端分支的幽灵引用留在本地 `git branch -r`，跨 session 误导本命令第一步探针 2 的分支扫描（2026-11-10 清偿实录：13 条幽灵引用 + #320-#323 四条真实残留）。
 

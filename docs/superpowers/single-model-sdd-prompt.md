@@ -361,7 +361,7 @@ merged PR #N | REJECTED | DEFERRED | OPS（直办，docs PR #M）| ARCHIVE-AS-DO
 
 - **门禁**：权威源 `just check`（契约 lints + repo 一致性 + ruff + mypy + basedpyright + sync 幂等 diff + 两段 pytest）；**附加项**：`uv lock --check`（本分支改过 pyproject/uv.lock 时）；全部走 `just`/`uv run` 与 CI `uv run --frozen` 同构——系统 python 的验证不算证据
 - **infra 模块**：`src/shenbi/pipeline/`（dispatch_helper · chapter_loop · parallel_dispatch · 状态机）· `gates/g4/` · `contracts/` · `cost/` · `audit/` · `orchestration/` · `trace/`，及 `phase_runner.py` · `scoring.py` · `sync_contracts.py` · `safe_write.py` · `recovery.py`
-- **模型分档**：**OFF——2026-11-15 用户裁定单血统定案**（协调、infra 实现、四裁决、逐条 VERIFY 同源；异血统多样性归立项/元审会话层，先例 #115-#117，不入 SDD 执行环路）
+- **席位与模型分档**：**ON·shadow——2026-12-04 用户裁定**（取代 2026-11-15 裁定⑥「单血统定案」）。席位＝ZCode 用户级 agent 定义（`~/.zcode/agents/`，正本 `docs/superpowers/agents/`，启动时核对——缺失或漂移先装后跑）。本版接入的席位：`sdd-verifier`（GLM·high，**验证子 agent**，继承会话权限）· `reviewer`（MiniMax-M4·high，audit loop 探针审）· 血统席位 `sdd-seat-deepseek`（deepseek-v4-flash·high）＋`sdd-seat-minimax`（MiniMax-M4·high）；`implementer`／`finisher` 已定义，阶段 6 的分派切换随核心区瘦身版落地，此前 leaf／infra 分流照旧。**三接入点**：①阶段 1 步骤 4 驳斥轮——两血统席与同血统驳斥子 agent 同题异席并行，席位盲于其结论；②阶段 6 audit loop——fresh-context 审查子 agent 照跑，另派 `reviewer`＋`sdd-seat-deepseek` 探针审同一 review package；③专家团——触发·构成·评分契约见 `docs/superpowers/meta-review-protocol.md`。**验证**：audit_loop 步骤 5 的「协调者逐条 VERIFY」在本仓由 `sdd-verifier` 批验证执行（每批 ≤10 条主张，三态表：证实／证伪／无法验证，每条附可复现探针），协调者只裁表——无法验证的挂人工检查点，不进必修。**shadow 纪律**：证实的发现进必修，未证实的只记账本，同血统裁决逻辑不变（对照臂）；约 3 个 spec 后按各席证实率转 armed（门槛届时定）。**降级**：单次派发 15 分钟超时、传输错误重发一次；两次失败即记「席位缺席」照常进行并标注；全缺退回同血统评审并在下一个人工检查点报告。**付费**：常设授权（DeepSeek 按量，MiniMax 与 GLM 订阅内），逐次记花费，不设上限
 - **归档策略**：**双库分置**——spec → `docs/superpowers/specs/archive/`，plan → `docs/superpowers/plans/archive/`；`specs/INDEX.md` 删行（**编号 append-only 不重排不复用**——系列/依赖按编号交叉引用）+ `plans/INDEX.md` 同步
 - **分支命名**：`fix|feat|chore/spec-<N>-<slug>`（🟥🟠 findings 修复→fix，架构/批量清理→chore，新能力→feat；**不用 worktree**——个人单仓库分支隔离已足够）
 - **验收形态**：无前端——验收一律可执行化（fixtures 驱动测试 / 只读 gate CLI），无截图类证据
@@ -374,6 +374,8 @@ merged PR #N | REJECTED | DEFERRED | OPS（直办，docs PR #M）| ARCHIVE-AS-DO
 ---
 
 ## 变更史（执行者不读历史）
+
+> **v8.2 变更**（2026-12-04 · 异血统席位入环路（Profile 级，核心区仍 v8.1））：§Profile「模型分档 OFF」改「席位与模型分档 ON·shadow」——**2026-12-04 用户裁定取代 2026-11-15 裁定⑥**。席位定义走 ZCode 用户级 agent 定义（`~/.zcode/agents/`，正本 `docs/superpowers/agents/`）：本版接入 `sdd-verifier`／`reviewer`（MiniMax-M4）＋新建血统席位 `sdd-seat-deepseek`（deepseek-v4-flash）与 `sdd-seat-minimax`（MiniMax-M4）。三接入点：价值门驳斥轮（盲于同血统驳斥结论）· audit loop（探针审）· 专家团（三触发）。亲验执行者由协调者改为 `sdd-verifier` 探针批验证（三态表），裁决仍在协调者。纪律单源 `meta-review-protocol.md` v2；启动面增席位核对，见 `sdd-next.md`。**动机底账**：三次 SDD 实测（#119／#121／#125）主会话与子 agent 全为 GLM，峰值上下文 31.7 万／86.7 万／77.8 万 tok；2026-11-22 四臂盲测两席位各有 ≥4 项 GLM 双臂全漏的独有真发现；2026-12-02 另一会话的五席 panel（全 MiniMax-M3.1-Flash，同血统分领域）仍纠出协调者自身的错，但该轮新增字节的 69.8% 是协调者自己的逐条验证——故验证下沉为批处理。
 
 > **v8.1 变更**（2026-11-22 · 测量语义五问）：阶段 1 步骤 4 五问之外新增**触及面条件加问 L1-L5**（构念与口径／闭环与污染／活性与负荷去路／可判别性／时点保真）——spec 触及指标、阈值、门、评分、统计量时逐问必答，产出附逐问回执（同 ④⑤ 清单义务）。同批：`review-rubric.md` 设计级维度表增**维度 9 测量语义**（同一五问，阶段 3/5 子 agent 注入面）；元审层第三方席位协议另立 `docs/superpowers/meta-review-protocol.md`（不入执行环路，2026-11-15 裁定⑥维持）。**动机底账**：2026-11-22 四臂盲测（GLM×五问基线／GLM×五问+lens／DS-flash×lens／MiniMax×lens，四段脱敏材料）——基线五问强（历史缺陷类 6 中 5）但漏三类：**上限触顶后永久熄火**、**层级错位（A 级度量用于 B 级决策）**、**判据可达性算术**（n=12 下 0.3-0.5 档 CI 必跨 0=与撤回档重叠、0.575-0.695 无档可落；基线臂用不可行反例撑对结论=该弱点的活标本）；修订五问经 DS-flash/MiniMax 独立读数＋同日另两个独立会话三轮收敛定型。
 
