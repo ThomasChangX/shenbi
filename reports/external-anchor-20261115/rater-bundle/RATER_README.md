@@ -1,6 +1,18 @@
 # 盲评包（rater-bundle）
 
-1. 只读 `chapters/` 的 12 个样本，按 `order-raterN.csv` 顺序。
+## 纪律
+1. 只读 `chapters/` 的 12 个样本，按 `order-raterN.csv` 顺序；不要在文件名/备注写章号。
 2. 不打开 key.csv（不在本目录）；不读 resonance 报告/trend/prereg 判据表。
-3. 每章 5 项 1-7 分，填 `ratings-raterN-template.csv` → 另存 `ratings-raterN.csv`。
-4. PRE/POST/META 已剥离；样本无章号。
+3. 每章 10-15 分钟，一次读完再评分；样本无章号、无自检块。
+
+## 五项 rubric（1-7 分；1=非常低，4=中性，7=非常高）
+| q | 维度 | 问题 |
+|---|---|---|
+| q1 | 继续读意愿 | 读完这章，你想不想立刻读下一章？ |
+| q2 | 情绪冲击 | 这章有没有让你产生明确的情绪反应（揪心/爽/好笑/压抑等）？ |
+| q3 | 记忆点 | 合上页面后，你能记住至少一个具体画面/句子/动作吗？ |
+| q4 | 代入感 | 你是否感到「在场」而非在听概述？ |
+| q5 | 推荐意愿 | 你会不会把这一章推荐给同好？ |
+
+## 交付
+- 填 `ratings-raterN-template.csv`（item_id 已按阅读序预填）→ 另存 `ratings-raterN.csv`。

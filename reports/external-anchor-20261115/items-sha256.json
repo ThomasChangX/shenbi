@@ -1,5 +1,6 @@
 {
-  "generator_commit": "5c20a45c",
+  "generator_commit": "05f65910",
+  "generator_sha256": "d7c3a7ac2425b007935e629edececca6f099ef894decf9a6065210c563687915",
   "source_commit": "7a3bcace",
   "source_item_sha": {
     "item-01.md": "f0dc7eb8f566444df8789ac1b99a208c3a8d20782ace4ecb78df563a99117954",
@@ -14,6 +15,10 @@
     "item-10.md": "946b1912d28d1e3d120e85523d1631a90d71e025fe00ac018c863c7b9efcb2bb",
     "item-11.md": "6784b71f549987c5a28c33d88c6e4cf175fdafe933b448daae950e038a19c53c",
     "item-12.md": "8169295d66f7a57595f393e6e2de13cd9295ed4482c5e6450cfee3f822835790"
+  },
+  "replacement_source_sha": {
+    "item-06.md": "03995007e9071d6e17ac35e6931e59f7472f650a4a4ee34df61d48e857ab91ec",
+    "item-05.md": "6e0086937c89e4146da4719e4529b8d600746af3b44bcd46fdc6c28b32af964c"
   },
   "items": {
     "item-01.md": "b8a3c11b3df00e4eac53d84e332583fd235eac4145e101551b2dc5e3bc8d27ed",

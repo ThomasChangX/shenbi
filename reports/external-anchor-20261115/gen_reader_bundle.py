@@ -20,6 +20,7 @@ NOVEL = ROOT / "novel-xinghuo-vol1" / "chapters"
 H1 = re.compile(r"^#\s*第\d+章\s*$", re.MULTILINE)
 TEMPLATE_Q = ["q1_continue", "q2_emotion", "q3_memory", "q4_immersion", "q5_recommend"]
 REPLACED = {12: 21, 16: 15}
+REPLACED_ITEMS = {"item-05": 21, "item-06": 15}
 
 
 def normalize(text: str) -> str:
@@ -72,29 +73,59 @@ def main() -> int:
             w.writerows([item, *([""] * len(TEMPLATE_Q)), ""] for item in seq)
     (bundle / "RATER_README.md").write_text(
         "# 盲评包（rater-bundle）\n\n"
-        "1. 只读 `chapters/` 的 12 个样本，按 `order-raterN.csv` 顺序。\n"
+        "## 纪律\n"
+        "1. 只读 `chapters/` 的 12 个样本，按 `order-raterN.csv` 顺序；不要在文件名/备注写章号。\n"
         "2. 不打开 key.csv（不在本目录）；不读 resonance 报告/trend/prereg 判据表。\n"
-        "3. 每章 5 项 1-7 分，填 `ratings-raterN-template.csv` → 另存 `ratings-raterN.csv`。\n"
-        "4. PRE/POST/META 已剥离；样本无章号。\n",
+        "3. 每章 10-15 分钟，一次读完再评分；样本无章号、无自检块。\n\n"
+        "## 五项 rubric（1-7 分；1=非常低，4=中性，7=非常高）\n"
+        "| q | 维度 | 问题 |\n|---|---|---|\n"
+        "| q1 | 继续读意愿 | 读完这章，你想不想立刻读下一章？ |\n"
+        "| q2 | 情绪冲击 | 这章有没有让你产生明确的情绪反应（揪心/爽/好笑/压抑等）？ |\n"
+        "| q3 | 记忆点 | 合上页面后，你能记住至少一个具体画面/句子/动作吗？ |\n"
+        "| q4 | 代入感 | 你是否感到「在场」而非在听概述？ |\n"
+        "| q5 | 推荐意愿 | 你会不会把这一章推荐给同好？ |\n\n"
+        "## 交付\n"
+        "- 填 `ratings-raterN-template.csv`（item_id 已按阅读序预填）→ 另存 `ratings-raterN.csv`。\n",
         encoding="utf-8",
     )
-    commit = subprocess.run(
-        ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True
-    ).stdout.strip()
+    commit = (
+        subprocess.run(
+            [
+                "git",
+                "log",
+                "-1",
+                "--format=%h",
+                "--",
+                "reports/external-anchor-20261115/gen_reader_bundle.py",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        or "uncommitted"
+    )
+    gen_sha = hashlib.sha256((HERE / "gen_reader_bundle.py").read_bytes()).hexdigest()
     source = {}
+    replacement = {}
     for item in order:
         old = subprocess.run(
             ["git", "show", f"7a3bcace:reports/external-anchor-20261115/chapters/{item}.md"],
             capture_output=True,
             text=True,
+            check=True,
         ).stdout
         source[f"{item}.md"] = hashlib.sha256(normalize(old).encode()).hexdigest()
+        if item in REPLACED_ITEMS:
+            live = (NOVEL / f"chapter-{REPLACED_ITEMS[item]}.md").read_text(encoding="utf-8")
+            replacement[f"{item}.md"] = hashlib.sha256(normalize(live).encode()).hexdigest()
     (HERE / "items-sha256.json").write_text(
         json.dumps(
             {
                 "generator_commit": commit,
+                "generator_sha256": gen_sha,
                 "source_commit": "7a3bcace",
                 "source_item_sha": source,
+                "replacement_source_sha": replacement,
                 "items": manifest,
             },
             indent=2,
