@@ -52,20 +52,11 @@ Copied verbatim from spec #127 (all are binding on every step):
 
 - [ ] **Step 1: 写门侧失败测试（红）**
 
-在 `tests/unit/gates/g4/test_transition_cap_single_source.py` 追加（保留既有 import 与测试）：
+在 `tests/unit/gates/g4/test_transition_cap_single_source.py` 追加测试函数；**新 import 必须合并进文件顶部既有 import**（扩展 `:9` 的 `from shenbi.gates.g4.chapter_drafting import TRANSITION_CAP_PER_1000` 为多行并追加 `g4_chapter_drafting`/`transition_first_fail_count`/`transition_review_budget`；顶部补 `word_count_md`、`json`、`subprocess`、`Path` 若缺），**不得在函数后追加 import**（E402/F811 会红 `just check`）：
 
 ```python
-from shenbi.gates.g4.chapter_drafting import (
-    TRANSITION_CAP_PER_1000,
-    g4_chapter_drafting,
-    transition_first_fail_count,
-    transition_review_budget,
-)
-from shenbi.gates.shared import word_count_md
-
-
 def test_first_fail_and_budget_relation() -> None:
-    for wc in range(0, 30001):
+    for wc in range(30001):
         assert transition_review_budget(wc) <= transition_first_fail_count(wc)
 
 
@@ -103,7 +94,8 @@ def test_exact_cap_plus_one_fails(tmp_path: Path) -> None:
 
 def test_gate_consumes_single_source() -> None:
     src = (REPO / "src/shenbi/gates/g4/chapter_drafting.py").read_text(encoding="utf-8")
-    assert "tc >= transition_first_fail_count(ctx.wc)" in src
+    fn = src[src.index("def _check_transitions") :]
+    assert "tc >= transition_first_fail_count(ctx.wc)" in fn
 
 
 def test_no_literal_formula_copies_outside_single_source() -> None:
@@ -124,6 +116,7 @@ def test_no_literal_formula_copies_outside_single_source() -> None:
         .stdout.strip()
         .splitlines()
     )
+    # 白名单 = (chapter_drafting.py, 单源/退役注记 pattern)；其他文件任何命中即红。
     assert all("chapter_drafting.py" in ln for ln in out), out
 ```
 
@@ -194,22 +187,17 @@ Expected: PASS（含既有 `test_cap_constant_pinned` / `test_no_bare_copies_out
 (b) 追加：
 
 ```python
-from hypothesis import given
-from hypothesis import strategies as st
+**新 import 合并进文件顶部既有 import**（`json`/`os`/`Path`/`pytest` 已有则复用；`hypothesis`、`transition_first_fail_count`/`transition_review_budget`、`word_count_md` 加到顶部；不得在函数后追加 import）：
 
-from shenbi.gates.g4.chapter_drafting import (
-    transition_first_fail_count,
-    transition_review_budget,
-)
-from shenbi.gates.shared import word_count_md
-
-
+```python
 def test_wc_zero_budget_is_one(tmp_path: Path) -> None:
     chapters = tmp_path / "chapters"
     chapters.mkdir()
     (chapters / "chapter-1.md").write_text("---\n---\n\n", encoding="utf-8")
     cl = generate_review_checklist(tmp_path, 1)
     assert cl.transition_budget == 1
+    assert transition_review_budget(0) == 1
+    assert transition_first_fail_count(0) == 1
 
 
 @given(st.integers(min_value=0, max_value=30000))
@@ -223,8 +211,11 @@ def test_warm_cache_recomputes_budget_from_word_count(tmp_path: Path) -> None:
     cache = tmp_path / "context" / "review-checklist-2.json"
     data = json.loads(cache.read_text(encoding="utf-8"))
     assert data["word_count"] == word_count_md(tmp_path / "chapters" / "chapter-2.md")
+    assert "transition_budget" not in data
+    mtime_before = cache.stat().st_mtime
     warm = generate_review_checklist(tmp_path, 2)
     assert warm.transition_budget == cold.transition_budget
+    assert cache.stat().st_mtime == mtime_before  # warm load 不重写缓存
 
 
 def test_v3_cache_missing_word_count_regenerates(tmp_path: Path) -> None:
@@ -242,7 +233,8 @@ def test_v3_cache_missing_word_count_regenerates(tmp_path: Path) -> None:
     cl = generate_review_checklist(tmp_path, 2)
     on_disk = json.loads(cache.read_text(encoding="utf-8"))
     assert "word_count" in on_disk
-    assert cl.transition_budget > 0  # fail-closed 重算，不是默认 0/1
+    assert "transition_budget" not in on_disk
+    assert cl.transition_budget > 0
 
 
 def test_warm_cache_recomputes_budget_with_current_cap(tmp_path: Path, monkeypatch) -> None:
@@ -277,6 +269,7 @@ Expected: FAIL（`version` 断言仍 2、缓存无 `word_count`、warm path 直�
 
 - 删除顶部 `import math`（:60）。
 - `ReviewChecklist` 字段加：`word_count: int = 0`（放在 `transition_count` 之后）。
+- **`version: int = 2` 改为 `version: int = 3`**（:105；同步 `:102-104` 字段注释：「v3 (spec #127): cache stores word_count and recomputes transition_budget on load; counting-caliber changes require a version bump」）。
 - `_deterministic_precompute`（:362）把：
 
 ```python
@@ -307,10 +300,14 @@ Expected: FAIL（`version` 断言仍 2、缓存无 `word_count`、warm path 直�
         "word_count": wc,
 ```
 
-- `_build_checklist`（:289）构造加：
+- `_build_checklist`（:289）构造加（**在 `return ReviewChecklist(...)` 实参表内**）：
 
 ```python
-word_count = (precompute["word_count"],)
+    return ReviewChecklist(
+        chapter=chapter,
+        word_count=precompute["word_count"],
+        # ... 其余字段保持原样
+    )
 ```
 
 - cache write（:177-192）：把 `"transition_budget": checklist.transition_budget,` 替换为 `"word_count": checklist.word_count,`。
@@ -319,18 +316,18 @@ word_count = (precompute["word_count"],)
 ```python
 data = json.loads(cache_path.read_text(encoding="utf-8"))
 if data.get("version") == ReviewChecklist(chapter=chapter).version:
-    if "word_count" not in data:
-        log.info(
-            "review_checklist_cache_word_count_missing",
-            chapter=chapter,
-        )
-    else:
-        from shenbi.gates.g4.chapter_drafting import (
-            transition_review_budget,
-        )
+    if "word_count" in data:
+        from shenbi.gates.g4.chapter_drafting import transition_review_budget
 
         data["transition_budget"] = transition_review_budget(data["word_count"])
         return ReviewChecklist(**data)
+    log.info("review_checklist_cache_word_count_missing", chapter=chapter)
+else:
+    log.info(
+        "review_checklist_cache_version_stale",
+        chapter=chapter,
+        cached_version=data.get("version"),
+    )
 ```
 
 - `:388-390` 注释改为：
@@ -358,20 +355,17 @@ Expected: PASS（含既有 6 处手工构造与 mtime 测试）
 - `skills/shenbi-chapter-drafting/anti-ai-reference.md:22` 改为：
 
 ```
-转折词密度由 G4 门按 `TRANSITION_CAP_PER_1000` 密度口径判定（自 G4 单源派生）；起草侧不要按绝对阈值自查（旧绝对阈口径已退役）。
+转折词预算与 G4 同源（spec #127 密度口径）：`TRANSITION_CAP_PER_1000` 由 G4 单源导出；以下词合计 ≥ 预算即 ERROR（预算=评审侧首个失败计数）；起草侧不要自行计算，旧绝对阈口径已退役。
 ```
 
 - `docs/framework/gates.md:61` 的「门限 1/1000（chapter_drafting.py `max(5, wc//1000)`，:931 注释自认 relaxed for automated gen）」改为「门限 1/1000（`chapter_drafting.py` 的 `TRANSITION_CAP_PER_1000` 定义处；阈值单源见 spec #127）」。
 - `docs/framework/style-directives.md:34` 的「然/不过/此时/突然/终于/于是 ≤ `max(5, 章字数//1000)`」改为「然/不过/此时/突然/终于/于是 ≤ `TRANSITION_CAP_PER_1000` 密度口径（见 `docs/framework/gates.md`）」。
-- `docs/framework/gate-calibration-proposals.md:64` 的「中位 0 vs 阈值 max(5, wc//1000)=5」改为「中位 0 vs 旧绝对阈（已退役，现为 `TRANSITION_CAP_PER_1000` 密度口径）=5」。
-- `tests/fixtures/gate-power/README.md:92` 的「转折词全章计数 > max(5, wc//1000)」改为「转折词全章计数 > `TRANSITION_CAP_PER_1000` 密度口径」。
+- `docs/framework/gate-calibration-proposals.md:64` 的「中位 0 vs 阈值 max(5, wc//1000)=5」改为「中位 0 vs 当时绝对阈=5（已退役；现为 `TRANSITION_CAP_PER_1000` 密度口径）」。
+- `tests/fixtures/gate-power/README.md:92` 的「转折词全章计数 > max(5, wc//1000)」改为「转折词全章密度 > `TRANSITION_CAP_PER_1000`」。
 
-- [ ] **Step 10: 全量门禁**
+- [ ] **Step 10: 暂存改动（先于门禁）**
 
-Run: `just check`
-Expected: EXIT=0（lint/type/生成物/两段 pytest 全绿）
-
-- [ ] **Step 11: Commit**
+`just check` 的生成物 diff 检查（`git diff --exit-code -- docs/framework/ skills/` 等）要求改动已暂存——先 `git add` 全部路径（#126 先例：先暂存/提交再跑门禁）：
 
 ```bash
 git add src/shenbi/gates/g4/chapter_drafting.py src/shenbi/pipeline/review_checklist.py \
@@ -380,6 +374,22 @@ git add src/shenbi/gates/g4/chapter_drafting.py src/shenbi/pipeline/review_check
   skills/shenbi-review-group-craft/SKILL.md skills/shenbi-chapter-drafting/anti-ai-reference.md \
   docs/framework/gates.md docs/framework/style-directives.md \
   docs/framework/gate-calibration-proposals.md tests/fixtures/gate-power/README.md
+```
+
+- [ ] **Step 11: 全量门禁＋spec 判据 grep**
+
+Run: `just check`
+Expected: EXIT=0（lint/type/生成物/两段 pytest 全绿）
+
+Run: `git grep -n "TRANSITION_CAP_PER_1000" src/`
+Expected: 仅 `chapter_drafting.py`（定义＋两函数＋门消费）与 `review_checklist.py`（函数消费/注释）
+
+Run: `git grep -rn "max(5," src/ docs/framework/ skills/ tests/fixtures/gate-power/README.md`
+Expected: 仅 `chapter_drafting.py` 的退役注记（白名单）；无其他文件命中
+
+- [ ] **Step 12: Commit**
+
+```bash
 git commit -m "fix: spec #127 转折谓词单源（双同源表达式＋缓存 wc 传导＋散文副本清偿）"
 ```
 
@@ -389,13 +399,13 @@ git commit -m "fix: spec #127 转折谓词单源（双同源表达式＋缓存 w
 
 | AC（spec §2） | Task | 测试/证据 |
 |---|---|---|
-| AC1 T1 判据全绿 | Task 1 Step 4/8/10 | 门/评审测试＋`just check` |
-| AC2 行为差分＝零 | Task 1 Step 1/3 | `test_first_fail_and_budget_relation`、`test_exact_thousand_boundaries`、exact-cap 两臂、既有边界表 |
-| AC2 缓存重算/缺字段传导 | Task 1 Step 5/7 | 缓存红线三例 |
-| AC3 `just check` 全绿 | Task 1 Step 10 | 命令输出 |
+| AC1 T1 判据全绿 | Task 1 Step 4/8/11 | 门/评审测试＋`just check`＋两条 spec 判据 grep |
+| AC2 行为差分＝零 | Task 1 Step 1/3 | `test_first_fail_and_budget_relation`、`test_exact_thousand_boundaries`、`test_wc_zero_budget_is_one`、exact-cap 两臂、既有边界表 |
+| AC2 缓存重算/缺字段传导 | Task 1 Step 5/7 | 缓存红线三例（含 schema-removal 与 warm-path 钉） |
+| AC3 `just check` 全绿 | Task 1 Step 11 | 命令输出 |
 
 ## Self-Review
 
-- **Spec coverage**：spec §1 T1 的 8 个 bullet 均映射到 Task 1 Step 3/7/9/10；§2 三条 AC 全在覆盖表；§4 ④①-⑥ 对应 Step 1（exact-cap/pin/relation）、Step 5（缓存）、Step 9（散文）；无遗漏。
+- **Spec coverage**：spec §1 T1 的 8 个 bullet 均映射到 Task 1 Step 3/7/9/11；§2 三条 AC 全在覆盖表；§4 ④①-⑥ 对应 Step 1（exact-cap/pin/relation）、Step 5（缓存）、Step 9（散文）；无遗漏。
 - **Placeholder scan**：无 TBD/「类似 Task N」；每步含真实代码/命令/期望输出。
 - **Type consistency**：`transition_first_fail_count(wc: int) -> int`、`transition_review_budget(wc: int) -> int` 在 Task 1 Step 1/3/5/7 一致；缓存键 `word_count` 在写/读/断言一致。
