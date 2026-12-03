@@ -1,6 +1,15 @@
 # Spec #127 · 转折谓词单源（transition-predicate-single-source）：同模块双同源表达式＋门↔评审对齐性质测试＋散文副本清偿
 
-**日期**：2026-12-03｜ **系列**：测量有效性清偿批（自 #120 T1 拆出，用户裁决 B：T1 先 GO）｜ **状态**：Proposed（2026-12-03）｜ **优先级**：🟠 P1
+**日期**：2026-12-03｜ **系列**：测量有效性清偿批（自 #120 T1 拆出，用户裁决 B：T1 先 GO）｜ **状态**：Design（r1.1，2026-12-03 Revised）｜ **优先级**：🟠 P1
+
+**r1.1 修订（2026-12-03 · 价值门 fresh-context 驳斥：问题存活、解法有条件存活，7 项先修）**：
+1. **exact-cap 测试校准**：测试内必须断言 `word_count_md(ch) == 3000`（或按计数函数反推 filler）——校准构造 `"不过"+"字"*2990+"此时"+"字"*4+"终于"` 实测 wc=3000/tc=3/密度 1.0；naive「3 转折＋3000 filler」实测 wc=3006/密度 0.998，`>`→`>=` 与 `ceil` 变异均存活（测试恒真）。
+2. **gates.md 去行号**：删除 `:931` 引用（不改成新行号——本批重构会再次漂移；改为「见 `chapter_drafting.py` 的 `TRANSITION_CAP_PER_1000` 定义处」）。
+3. **评审面措辞去 CAP 依赖**：「整千 wc 处比预算大 1」是 CAP=1.0 专属表述，改为「预算 ≤ 门侧首个失败计数，可能小 1（保守向），以注入值为准」。
+4. **缺位主张收窄**：「无同文件对齐测试」改为「无**谓词级**对齐性质测试」——`test_review_checklist_precompute.py` 已 import 门常量并以 `ceil` oracle 钉住评审预算（常量级，非谓词级）。
+5. **缓存输入口径边界**：`word_count` 是快照；**计数口径函数变更不在自动传导面**——须 bump `version`（在函数 docstring 与测试注释登记）；CAP/预算公式变更由加载重算覆盖。
+6. **实施清单补两项**：删除 `review_checklist.py:60` 的 `import math`（否则 ruff F401）；`ReviewChecklist.word_count` 必须带默认值（`test_review_checklist.py` 有 4 处手工构造）。
+7. **fixture 豁免声明**：`tests/fixtures/audits/chapter-1-anti-ai.md:16` 的 `max(5, word_count//1000)` 是 2026-10-26 真实审计输出（G0.9 禁改）——显式排除，不纳入「散文副本清偿」。
 
 **拆分来源**：本 spec 即 #120 r1.4 的 T1（谓词级单源）全文迁移，并按第四轮价值门亲验补三项修正（fixture README 副本、gates.md 行号、草写面/评审面措辞分开）。#120 仅保留 T2/T3，见该文件「拆分与待裁定」节。
 
@@ -27,16 +36,17 @@
   - `transition_review_budget(wc: int) -> int = ceil(CAP × max(wc, 1) / 1000)`——评审侧预算（现行行为；整千 wc 处比门首个失败计数小 1 = #119 保守向裁定）。
   - **行为零变化是硬约束**：不接受把门侧改为 `ceil` 谓词（会把 `density == CAP` 从 PASS 改 FAIL），也不接受把评审预算改为 `floor+1`（撤销整千保守向——floor+1 全区间替代案仍登记在 §3，不混入本件）。
 - `review_checklist.py:391` 改为消费 `transition_review_budget(wc)`、删本地 `math.ceil` 与常量 import；`:388-390` 注释同步改指新函数；门侧 `_check_transitions` 判定改为 `tc >= transition_first_fail_count(ctx.wc)`（`_density` 仅保留用于 mf 报文与 density 显示；mf 报文形与密度显示不变）。
-- **缓存传导**：缓存 JSON 增 `word_count` 字段；加载时用**当前函数**重算 `transition_budget`（CAP/公式变更自动生效，不依赖人工 bump）；`version` 2→3（schema 变更）；**v3 缓存缺 `word_count` → 视为旧格式重算（fail closed，禁止默认 0 静默算出 budget=1）**；既有断言 `version == 2` 的测试同步改 3（至多改常量面）。
+- **缓存传导**：缓存 JSON 增 `word_count` 字段；加载时用**当前函数**重算 `transition_budget`（CAP/预算公式变更自动生效，不依赖人工 bump）；`version` 2→3（schema 变更）；**v3 缓存缺 `word_count` → 视为旧格式重算（fail closed，禁止默认 0 静默算出 budget=1）**；既有断言 `version == 2` 的测试同步改 3（至多改常量面）。**边界**：`word_count` 是快照——**计数口径函数（`word_count_md_text`/`strip_narrative_body`）变更不在自动传导面，须 bump `version`**（在函数 docstring 与测试注释登记）。**实施细节**：删除 `review_checklist.py:60` 的 `import math`（否则 ruff F401）；`ReviewChecklist.word_count: int = 0` 必须带默认值（`test_review_checklist.py` 有 4 处手工构造）。
 - 测试（复用既有文件，不新起独立性质文件）：在 `tests/unit/pipeline/test_review_checklist_precompute.py` 上扩写——保留既有 999/1000/4999/6000/9000 边界表（含 wc=6000→budget 6、tc=6 review ERROR vs gate PASS 的保守向注记）与 `version` 断言（改 3），新增 **wc=0 显式用例**（budget=1、first_fail=1——`max(wc,1)` 护栏被误删时此用例必红）与 wc∈0..30000（hypothesis）的 `transition_review_budget(wc) ≤ transition_first_fail_count(wc)` 关系断言。**test_kind=regression_guard**——现行实现已满足不等式，无红相可烧，禁止伪装 tdd_red_green。
-- 门侧 exact-cap PASS 测试（落既有 `tests/unit/gates/g4/test_transition_cap_single_source.py`，与 `test_density_caliber_recaptured` 同文件扩写）：wc=3000、tc=3（density 恰等 CAP）→ PASS；tc=4 → FAIL（杀 `>`→`>=` 变异）。
+- 门侧 exact-cap PASS 测试（落既有 `tests/unit/gates/g4/test_transition_cap_single_source.py`，与 `test_density_caliber_recaptured` 同文件扩写）：wc=3000、tc=3（density 恰等 CAP）→ PASS；tc=4 → FAIL（杀 `>`→`>=` 与 `ceil` 变异）。**测试内必须断言 `word_count_md(ch) == 3000`**（校准构造：`"不过"+"字"*2990+"此时"+"字"*4+"终于"`；否则 naive「3 转折＋3000 filler」得 wc=3006/密度 0.998，测试恒真）。
 - 源码面 pin 扩面（`tests/unit/gates/g4/test_transition_cap_single_source.py`）：
   - `X = 数值` 赋值副本仅允许单源模块；
   - **不引常量的字面公式**：`src/` 内 `ceil(` 行含 `/ ?1000`、或 `max(5,` 与 `// ?1000` 同式（白名单：单源模块与新函数；已退役注释按 plan 白名单显式登记）→ 判红。
 - 散文/文档同步（**分面措辞，不带可漂移数值**）：
-  - 评审面 `skills/shenbi-review-group-craft/SKILL.md:237`：「预算由框架注入（评审侧首个失败计数）；门侧首个失败计数在整千 wc 处比预算大 1（保守向）；勿自行计算」；
+  - 评审面 `skills/shenbi-review-group-craft/SKILL.md:237`：「预算由框架注入（评审侧首个失败计数）；预算 ≤ 门侧首个失败计数，可能小 1（保守向），以注入值为准；勿自行计算」；
   - 草写面 `skills/shenbi-chapter-drafting/anti-ai-reference.md:22`（**不接收注入**）：「门按 `TRANSITION_CAP_PER_1000` 密度判定；起草侧勿用退役绝对阈 `max(5, wc//1000)`」——不写「预算由框架注入」；
-  - `docs/framework/gates.md:61` 改指 `TRANSITION_CAP_PER_1000` 密度单源并修正 `:931` 陈旧行号；`docs/framework/style-directives.md:34` 改密度口径；`docs/framework/gate-calibration-proposals.md:64`「现状」栏标注已退役/改指；`tests/fixtures/gate-power/README.md:92` 的 `max(5, wc//1000)` 改密度口径。
+  - `docs/framework/gates.md:61` 改指 `TRANSITION_CAP_PER_1000` 密度单源并**删除 `:931` 行号引用**（改为「见 `chapter_drafting.py` 的定义处」——不改成新行号）；`docs/framework/style-directives.md:34` 改密度口径；`docs/framework/gate-calibration-proposals.md:64`「现状」栏标注已退役/改指；`tests/fixtures/gate-power/README.md:92` 的 `max(5, wc//1000)` 改密度口径。
+  - **fixture 豁免**：`tests/fixtures/audits/chapter-1-anti-ai.md:16` 的 `max(5, word_count//1000)` 是 2026-10-26 真实审计输出（G0.9 禁改）——显式排除，不纳入本批散文副本清偿。
 - 判据：`git grep -n "TRANSITION_CAP_PER_1000" src/` 仅命中单源模块及其消费方；扩面 grep 测试绿；性质测试（含 wc=0）绿；exact-cap PASS 测试绿；缓存缺字段重算测试绿；既有 re-pin/边界表零行为变化（至多改 import/version 面）；`git grep -rn "max(5," src/ docs/framework/ skills/ tests/fixtures/gate-power/README.md` 仅剩退役注记（白名单）；`just check` 全绿。
   - 已知边界：SKILL 散文不可机器执行——单源义务到「注入预算＋措辞不携带可漂移数值」为止；更强约束（散文/AST lint）另立项。
 
@@ -69,8 +79,9 @@
 - 缺位主张反查（仓库根目录可直接执行；「空」=无输出）：
   - `grep -rn "first_failing" src/ tests/ tools/` → 空
   - `grep -rEn "range\([^)]*30000|for wc in" tests/` → 空
-  - `comm -12 <(grep -rl "g4_chapter_drafting" tests/ | sort) <(grep -rl "review_checklist" tests/ | sort)` → 空（无同文件对齐测试）
-- 散文副本：`grep -rn "max(5," src/ docs/framework/ skills/ tests/fixtures/gate-power/` → src 三处退役注记/待改注释＋`style-directives:34`＋`gate-calibration-proposals:64`＋`gates.md:61`＋`tests/fixtures/gate-power/README.md:92`；本件同批清偿。
+  - `comm -12 <(grep -rl "chapter_drafting" tests/ | sort) <(grep -rl "review_checklist" tests/ | sort)` → 命中 `tests/unit/pipeline/test_review_checklist_precompute.py`（**仅常量级 oracle**：import 常量＋`ceil` 复算评审预算；**无谓词级对齐性质测试**——本件新增）；
+- 散文副本：`grep -rn "max(5," src/ docs/framework/ skills/ tests/fixtures/gate-power/` → src 三处退役注记/待改注释＋`style-directives:34`＋`gate-calibration-proposals:64`＋`gates.md:61`＋`tests/fixtures/gate-power/README.md:92`；本件同批清偿。**排除** `tests/fixtures/audits/chapter-1-anti-ai.md:16`（真实审计输出，G0.9 禁改）。
+- exact-cap 构造校准（协调者实算）：校准式 `"不过"+"字"*2990+"此时"+"字"*4+"终于"` → wc=3000、tc=3、密度 1.0；naive「3 转折＋3000 filler」→ wc=3006、密度 0.998——测试须断言 wc==3000，否则变异存活。
 - 缓存：`find . -name "review-checklist-*.json"` = 36（活跃 26＋v2 归档 10），均 version=1。
 - 逐点等价：四轮价值门期间已全枚举（wc 0..30000、tc 0..39 零反例；`density > CAP` ⇔ `tc >= floor(x)+1`）。
 - 面注入边界：`REVIEW_SKILLS` 不含 `shenbi-chapter-drafting`（`review_checklist.py:22-56`）；`dispatch_helper.py:1354` 仅对 review skill 注入——草写面措辞不得声称注入。
