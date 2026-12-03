@@ -1,7 +1,7 @@
 {
   "label": {
-    "estimand": "rho",
-    "sample": "replaced-12",
+    "estimand": "drift_class",
+    "sample": "16 chapters (12 sample + 4 diagnostics)",
     "model": "sim-20261203",
     "parser": "quote-block-v1"
   },

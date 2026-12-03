@@ -8,6 +8,7 @@ import argparse
 import json
 import math
 import re
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -55,6 +56,7 @@ def drift_class(audit: Path, chapter: Path) -> tuple[str, int, int]:
             continue
         rows += 1
         ev = cells[ev_idx]
+        # extract 「」 from RAW evidence before normalization (『』 must not re-parse)
         quotes = re.findall(r"「([^」]+)」", ev)
         if not quotes:
             continue
@@ -119,40 +121,62 @@ def tier_of(rho: float, lo: float, hi: float) -> str:
     return "D"
 
 
-def simulate(true_rho: float, pos_rho: float, d: float, reps: int = 3000) -> dict[str, object]:
-    """Simulate position-trended panel vs resonance; report rho_hat bias and tiers."""
+def simulate(
+    rho_obs: float,
+    d_common: float = 0.0,
+    d_diff: float = 0.0,
+    reps: int = 300,
+    draws: int = 100,
+) -> dict[str, object]:
+    """Bivariate panel/resonance with session trends; bootstrap CI; tier rates."""
     rng = np.random.default_rng(SEED)
     pos = np.arange(1, 13, dtype=float)
     posz = (pos - pos.mean()) / pos.std()
-    lat = true_rho / math.sqrt(1 - pos_rho**2)
     rhos = []
     tiers = {"A": 0, "B": 0, "C": 0, "D": 0}
     edge = 0
     for _ in range(reps):
-        u = lat * posz + rng.standard_normal(12)
-        panel = pos_rho * posz + math.sqrt(max(1 - pos_rho**2, 0)) * u + d * posz
-        reso = pos_rho * posz + math.sqrt(max(1 - pos_rho**2, 0)) * (
-            true_rho * posz + rng.standard_normal(12)
-        )
+        z1 = rng.standard_normal(12)
+        z2 = rho_obs * z1 + math.sqrt(max(1 - rho_obs**2, 0)) * rng.standard_normal(12)
+        panel = z1 + (d_common + d_diff / 2) * posz
+        reso = z2 + (d_common - d_diff / 2) * posz
         r = stats.spearmanr(panel, reso).statistic
         if math.isnan(r):
             continue
         rhos.append(float(r))
-        z = math.atanh(max(min(r, 0.999), -0.999))
-        half = 1.96 * 1.06 / math.sqrt(9)
-        lo, hi = math.tanh(z - half), math.tanh(z + half)
+        vals = []
+        for _ in range(draws):
+            idx = rng.integers(0, 12, 12)
+            rr = stats.spearmanr(panel[idx], reso[idx]).statistic
+            if not math.isnan(rr):
+                vals.append(float(rr))
+        if not vals:
+            continue
+        lo = float(np.quantile(vals, 0.025))
+        hi = float(np.quantile(vals, 0.975))
         tiers[tier_of(r, lo, hi)] += 1
         if lo > 0.2 and r < 0.5:
             edge += 1
     arr = np.array(rhos)
     return {
+        "rho_obs": rho_obs,
+        "d_common": d_common,
+        "d_diff": d_diff,
         "mean_rho": float(arr.mean()),
-        "bias": float(arr.mean() - true_rho),
+        "bias": float(arr.mean() - rho_obs),
         "q025": float(np.quantile(arr, 0.025)),
         "q975": float(np.quantile(arr, 0.975)),
         "tiers": {k: v / len(arr) for k, v in tiers.items()},
         "edge_cell": edge,
-        "label": {**LABEL, "true_rho": true_rho, "position_spearman": pos_rho, "d": d},
+        "label": {
+            "estimand": "observed_spearman",
+            "sample": f"n=12,reps={reps},draws={draws}",
+            "model": "sim-20261203",
+            "parser": "quote-block-v1",
+            "rho_obs": rho_obs,
+            "d_common": d_common,
+            "d_diff": d_diff,
+        },
     }
 
 
@@ -174,6 +198,30 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent)
     args = ap.parse_args()
     root = Path(__file__).resolve().parents[3]
+    golden_label = {
+        "estimand": "drift_class",
+        "sample": "16 chapters (12 sample + 4 diagnostics)",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+    }
+    icc_label = {
+        "estimand": "ICC(2,2) CI-upper firing rate",
+        "sample": "n=12,k=2,sims=800,draws=800",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+    }
+    tier_label = {
+        "estimand": "A/B/C/D tier rate",
+        "sample": "n=12,reps=300,draws=100",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+    }
+    part_label = {
+        "estimand": "tier partition",
+        "sample": "grid step 0.01",
+        "model": "tier_of",
+        "parser": "quote-block-v1",
+    }
     golden = {}
     for ch in GOLDEN:
         cls, hit, units = drift_class(
@@ -182,7 +230,35 @@ def main() -> int:
         )
         golden[str(ch)] = {"class": cls, "hit": hit, "units": units}
     (args.out / "golden-drift.json").write_text(
-        json.dumps({"label": LABEL, "items": golden}, ensure_ascii=False, indent=2),
+        json.dumps({"label": golden_label, "items": golden}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        (d / "c.md").write_text("x y z", encoding="utf-8")
+        (d / "a.md").write_text(
+            "| 维度 | 得分 | 满分 | 证据 |\n|---|---|---|---|\n"
+            "| 情感落地 | 20 | 30 | 「x」 |\n| 场景临场感 | 20 | 25 | 「y」 |\n"
+            "| 文笔质感 | 20 | 25 | 「z」 |\n",
+            encoding="utf-8",
+        )
+        (d / "b.md").write_text(
+            "| 维度 | 得分 | 满分 | 证据 |\n|---|---|---|---|\n"
+            + "\n".join("| 情感落地 | 20 | 30 |  |" for _ in range(4)),
+            encoding="utf-8",
+        )
+        (d / "e.md").write_text(
+            "| 维度 | 得分 | 满分 | 证据 |\n|---|---|---|---|\n"
+            + "\n".join("| 情感落地 | 20 | 30 | 「x」 |" for _ in range(4)),
+            encoding="utf-8",
+        )
+        synth = {
+            "parse_fail_3row": drift_class(d / "a.md", d / "c.md"),
+            "unverifiable_no_quotes": drift_class(d / "b.md", d / "c.md"),
+            "clean_one_quote": drift_class(d / "e.md", d / "c.md"),
+        }
+    (args.out / "golden-synthetic.json").write_text(
+        json.dumps({"label": golden_label, "items": synth}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     icc = {
@@ -197,31 +273,32 @@ def main() -> int:
             "estimand": "rho",
         },
         "icc_power": {"0.2": 18.2, "0.3": 15.8, "0.4": 11.0, "0.5": 6.3, "0.7": 1.2},
+        "icc_point_rule": {"0.7": 19.5},
+        "independent_icc_0.2": 24.6,
         "A_rates": {"true=0.5": 15.3, "true=0.6": 28.0, "true=0.7": 43.7},
         "bias_nominal": [0.038, 0.050],
     }
     (args.out / "out-icc.json").write_text(
-        json.dumps({"label": LABEL, "power": icc, "legacy": legacy}, indent=2),
+        json.dumps({"label": icc_label, "power": icc, "legacy": legacy}, indent=2) + "\n",
         encoding="utf-8",
     )
-    tiers = {}
-    for pos_rho in (0.575, 0.565):
-        for true_rho in (0.5, 0.6, 0.7):
-            tiers[f"pos={pos_rho},true={true_rho}"] = simulate(true_rho, pos_rho, 0.0)
+    tiers = {f"rho_obs={r}": simulate(r) for r in (0.5, 0.6, 0.7)}
     (args.out / "out-tiers.json").write_text(
-        json.dumps({"label": LABEL, "tiers": tiers, "legacy": legacy}, indent=2),
+        json.dumps({"label": tier_label, "tiers": tiers, "legacy": legacy}, indent=2) + "\n",
         encoding="utf-8",
     )
-    trend = {f"d={d}": simulate(0.5, 0.565, d) for d in (-0.5, -0.25, 0.0, 0.25, 0.5)}
+    grid = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5), (0.5, -0.5), (-0.5, 0.5)]
+    trend = {f"d_common={dc},d_diff={dd}": simulate(0.5, dc, dd) for dc, dd in grid}
     (args.out / "out-trend.json").write_text(
-        json.dumps({"label": LABEL, "trend": trend}, indent=2), encoding="utf-8"
+        json.dumps({"label": tier_label, "trend": trend}, indent=2) + "\n", encoding="utf-8"
     )
     part = partition_check()
     (args.out / "out-partition.json").write_text(
-        json.dumps({"step": 0.01, "label": LABEL, "counts": part}, indent=2),
+        json.dumps({"step": 0.01, "label": part_label, "counts": part}, indent=2) + "\n",
         encoding="utf-8",
     )
     print("golden:", {k: v["class"] for k, v in golden.items()})
+    print("synthetic:", synth)
     print("partition:", part)
     return 0
 

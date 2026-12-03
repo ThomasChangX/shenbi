@@ -1,7 +1,7 @@
 {
   "label": {
-    "estimand": "rho",
-    "sample": "replaced-12",
+    "estimand": "ICC(2,2) CI-upper firing rate",
+    "sample": "n=12,k=2,sims=800,draws=800",
     "model": "sim-20261203",
     "parser": "quote-block-v1"
   },
@@ -35,6 +35,10 @@
       "0.5": 6.3,
       "0.7": 1.2
     },
+    "icc_point_rule": {
+      "0.7": 19.5
+    },
+    "independent_icc_0.2": 24.6,
     "A_rates": {
       "true=0.5": 15.3,
       "true=0.6": 28.0,

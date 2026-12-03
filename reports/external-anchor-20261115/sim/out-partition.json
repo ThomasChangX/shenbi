@@ -1,9 +1,9 @@
 {
   "step": 0.01,
   "label": {
-    "estimand": "rho",
-    "sample": "replaced-12",
-    "model": "sim-20261203",
+    "estimand": "tier partition",
+    "sample": "grid step 0.01",
+    "model": "tier_of",
     "parser": "quote-block-v1"
   },
   "counts": {

@@ -104,6 +104,7 @@ def main() -> int:
         ).stdout.strip()
         or "uncommitted"
     )
+    # generator_commit = 最后修改本文件的提交；generator_sha256 = 运行版本精确哈希（以 sha 为准）
     gen_sha = hashlib.sha256((HERE / "gen_reader_bundle.py").read_bytes()).hexdigest()
     source = {}
     replacement = {}

@@ -652,6 +652,8 @@ git commit -m "feat(spec-120): analyze.py r3（k/双层bootstrap/ICC(2,2)/(3,2)/
 
 ### Task 3: 盲评执行包重建（infra，characterization）
 
+> **已执行（2026-12-04，commit 8ca87982）**：最终代码以仓库文件为准（`gen_reader_bundle.py`／`rater-bundle/RATER_README.md`／`README.md`）。audit-T3 后修订：RATER_README 含五项 rubric 题面；根 `order-rater*.csv`/`ratings-rater*-template.csv` 已删除（唯一包＝bundle）；README 全节 r3（样本/纪律/交付/void/文件）；manifest 增 `generator_sha256` 与 `replacement_source_sha`；git 子进程 `check=True`。下方 Step 1/3 为初始版，重跑前先对照上述修订。**provenance 语义**：`generator_commit`＝最后修改 gen 的提交；`generator_sha256`＝运行版本精确哈希（以 sha 为准）。
+
 **Files:**
 - Create: `reports/external-anchor-20261115/gen_reader_bundle.py`
 - Create（脚本产物）: `rater-bundle/`（reader 副本/order/template/RATER_README）、`scores-snapshot.csv`、`roles.csv`、`items-sha256.json`
@@ -1126,7 +1128,7 @@ assert p["counts"]["none"] == 0, p
 print("golden+partition OK")
 PY
 ```
-Expected：`golden+partition OK`；`out-icc.json` 含 `plain`/`rater-shift` 两模型；`out-tiers.json` 含 `pos=0.575`/`0.565` 两列；每个 out 文件含 `label`。
+Expected：`golden+partition OK`；`out-icc.json` 含 `plain`/`rater-shift` 两模型；`out-tiers.json` 含 `rho_obs=0.5/0.6/0.7`；`out-trend.json` 含 d_common/d_diff 网格；`golden-synthetic.json` = parse_fail_3row / unverifiable_no_quotes / clean_one_quote；每个 out 文件含 `label`；`legacy` 含 E1 读数（18.2/15.8/11.0/6.3/1.2、A 15.3/28.0/43.7、bias [0.038,0.050]、icc_point_rule 19.5、independent_icc_0.2 24.6）。
 
 - [ ] **Step 3: Commit**
 
