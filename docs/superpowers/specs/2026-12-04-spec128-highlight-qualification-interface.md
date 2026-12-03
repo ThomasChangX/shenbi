@@ -6,7 +6,7 @@
 - 上游：**#120 T2**（人工面板判据/档位输出 `icc_point`/`icc_ci_upper`）——本件第四源启停以面板档位为输入；**#115 plan**（holdout 分支选择与窗口定义）；**#123 T1**（判官版本边界）。
 - 下游：**#103**（本件修订其 spec 后方可执行）。
 
-**动机证据**（#120 r1.2-r1.7 四轮复核＋第 6 轮 fresh-context 驳斥，详见 #120 账本与 `/tmp/sdd120_r6/refute.md`；关键实证）：
+**动机证据**（#120 r1.2-r1.8 复核＋第 6 轮 fresh-context 驳斥；完整记录在 #120 工作区账本，摘要见 #120 spec 的 r1.7/r1.8 变更记录；关键实证）：
 - `docs/superpowers/specs/2026-11-15-spec103-highlight-distill.md:24` 的 median+5 选章：v1 实测 32 行 median 79/sd 2.40 → +5=+2.1σ；v1 全书 running median 口径的窗计数 0/1/1/1/0（命中 ch19/33/39）；v2 归档 10 行 median 84/max 88 → +5=89 全书零命中（磁盘复核 `novel-xinghuo-vol1-v2-archived/truth/resonance_trend.md`）；`grep 零候选` 在 #103 全文零字。
 - 层级错位：章级 resonance 分 → 段级范文（生态谬误）；入池无资格集（审计未过/修订中/结构门 FAIL 章可入池）；`#103:25` 的 ρ<0.3 放松条款与门控方向相反；`skills/shenbi-style-learning/SKILL.md:267-289` 是既有三源 anchors（#103:34 第四源未落地）。
 - **第 6 轮驳斥实证的可执行性缺口**（全部经协调者亲验）：
