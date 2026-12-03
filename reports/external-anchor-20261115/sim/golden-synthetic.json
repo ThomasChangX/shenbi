@@ -1,0 +1,30 @@
+{
+  "label": {
+    "estimand": "drift_class",
+    "sample": "synthetic",
+    "model": "sim-20261203",
+    "parser": "quote-block-v1"
+  },
+  "items": {
+    "parse_fail_3row": [
+      "parse_fail",
+      3,
+      3
+    ],
+    "unverifiable_no_quotes": [
+      "unverifiable",
+      0,
+      0
+    ],
+    "clean_one_quote": [
+      "clean",
+      4,
+      4
+    ],
+    "half_rows_with_quotes": [
+      "drift_minor",
+      1,
+      2
+    ]
+  }
+}
