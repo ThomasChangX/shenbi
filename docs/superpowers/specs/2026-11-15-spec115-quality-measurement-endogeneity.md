@@ -45,10 +45,10 @@
 **判据**：红测（合成「分数升+风格压缩」序列触发报告行；现状 vol1 回放仅报告）；`git grep` holdout/`self_reinforcement_suspect` 接线；off 模式差分零行为变化。
 
 ### T3 · 外部读者判据锚定（预注册，人工面板，非付费 API）
-- 落盘 `docs/research/2026-11-15-quality-external-anchor-prereg.md`：12 章分层（r2 更正：2/5/5——原文「低/中/高各 4」已不可满足，见动机行补充证据），3 名盲评人（不知 resonance 分），5 维读者反应 rubric（继续读意愿/情绪冲击/记忆点/代入感/推荐意愿），ICC + Spearman ρ vs resonance overall；
+- 落盘 `docs/research/2026-11-15-quality-external-anchor-prereg.md`：12 章分层（r2 更正：2/5/5——原文「低/中/高各 4」已不可满足，见动机行补充证据），2 名主评人（作者不参与；k=2；不知 resonance 分），5 维读者反应 rubric（继续读意愿/情绪冲击/记忆点/代入感/推荐意愿），ICC + Spearman ρ vs resonance overall；
 - 预注册判据（r2：**以 prereg r3〔#120 T2〕为准**，下列为 r1 原文）：ρ≥0.5=resonance 可作读者代理；0.3≤ρ<0.5=弱代理（只能作 rank 信号）；ρ<0.3=不可作读者代理（撤 #103 的「读者信号」定位）；
 - `quality_floor_abs`：本面板 z 化均值不支撑 absolute floor；如需 absolute floor，须另用原始 1-7 复合分并单独预注册（分位值**先于**看数据声明，plan 期钉死；不得看完再定）；
-- 预算：6 人时（3 人 × 12 章 × 10 分钟）+ **$0 API**；停机：任一评委中途看到 resonance 报告 → 该评委作废；章文件研究期变更 → 该章作废。
+- 预算：4 人时阅读（2 人 × 12 章 × 10 分钟）＋组织/清洗 2 小时；**$0 API**；停机：任一评委中途看到 resonance 报告 → 该评委作废；章文件研究期变更 → 该章作废。
 
 **判据**：预注册文档存在且含臂/判据/停机/预算四节；无派发。
 
