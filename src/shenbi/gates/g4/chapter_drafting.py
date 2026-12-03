@@ -4,6 +4,7 @@ from __future__ import annotations
 from shenbi.truth_format import find_hook_ids, split_frontmatter  # spec #85 T5/T6
 from shenbi.status import GateStatus
 from typing import Any
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -970,6 +971,27 @@ def _check_post_block(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str])
 TRANSITION_CAP_PER_1000 = 1.0
 
 
+def transition_first_fail_count(wc: int) -> int:
+    """First transition-word count that fails the G4 density cap.
+
+    Exact first-failing count for ``density > TRANSITION_CAP_PER_1000``:
+    ``count > CAP * max(wc, 1) / 1000`` iff ``count >= floor(...) + 1``.
+    Spec #127: single source with ``transition_review_budget``.
+    """
+    return math.floor(TRANSITION_CAP_PER_1000 * max(wc, 1) / 1000) + 1
+
+
+def transition_review_budget(wc: int) -> int:
+    """Review-side transition budget (first-failing count, #119 conservative margin).
+
+    ``ceil(CAP * max(wc, 1) / 1000)`` — equals the gate first-fail count except
+    at exact-thousand wc for CAP=1.0, where it is one smaller (spec #119 T2
+    conservative-by-one adjudication). Spec #127: single source with
+    ``transition_first_fail_count``.
+    """
+    return math.ceil(TRANSITION_CAP_PER_1000 * max(wc, 1) / 1000)
+
+
 def _check_transitions(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]) -> None:
     """Transition density + spec #83 T1 POST 交叉/字数精度."""
     # Transition word density ≤ 1/1000 (relaxed from 1/3000 for automated gen)
@@ -996,8 +1018,9 @@ def _check_transitions(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
             {"id": "cd.post_wordcount_precision", "file": ctx.fp, "s": GateStatus.WARN, "r": _wcp}
         )
     # spec #118 T4 裁定 B: per-1000 密度封顶（绝对阈 max(5, wc//1000) 退役）。
+    # spec #127: 判定消费单源 first-fail 计数；_density 仅保留给 must_fix 报文。
     _density = tc / max(ctx.wc, 1) * 1000
-    if _density > TRANSITION_CAP_PER_1000:
+    if tc >= transition_first_fail_count(ctx.wc):
         mf.append(f"G4.transition:{ctx.fp}:{tc}次→{_density:.2f}/千字>{TRANSITION_CAP_PER_1000}")
     else:
         c.append(
