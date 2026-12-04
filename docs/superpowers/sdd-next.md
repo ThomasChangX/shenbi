@@ -6,7 +6,7 @@
 >
 > **元审层（2026-11-22）**：跨 spec 横切面评审与异血统第三方席位（DeepSeek／MiniMax·事件触发·双席独立）走 `docs/superpowers/meta-review-protocol.md`。
 >
-> **v8.2 变更**（2026-12-04 · 异血统席位入环路（shadow））：**2026-12-04 用户裁定取代 2026-11-15 裁定⑥**——异血统席位自本版起进入环路三接入点（价值门驳斥轮／audit loop／专家团），纪律单源 `meta-review-protocol.md` v2，本仓差异见 §Profile「席位与模型分档 ON·shadow」。启动面变更：①新增第二步席位核对；②会话推理档建议 `high`；③完成报告增席位行。核心区未动（仍 v8.1），a-stock 不受影响。
+> **v8.2 变更**（2026-12-04 · 异血统席位入环路（shadow））：**2026-12-04 用户裁定取代 2026-11-15 裁定⑥**——异血统席位自本版起进入环路三接入点（价值门驳斥轮／audit loop／专家团），纪律单源 `meta-review-protocol.md` v2，本仓差异见 §Profile「席位与血统 ON·shadow」（档位仍 OFF，见同节「模型分档」条）。启动面变更：①新增第二步席位核对；②会话推理档建议 `high`；③完成报告增席位行。核心区未动（仍 v8.1），a-stock 不受影响。
 
 按 `docs/superpowers/single-model-sdd-prompt.md`（v8.2 席位版）执行 SDD。本协议只做启动引导，流程细节以该文件为权威。
 
@@ -53,13 +53,27 @@
 
 ## 第二步 · 席位核对（v8.2；全新一份与断点续跑都做）
 
-异血统席位与验证席是用户级 ZCode agent 定义，本仓只存正本（`docs/superpowers/agents/`）。两道核对，任一不过先处理再进阶段 0：
+异血统席位与验证席是用户级 ZCode agent 定义，本仓只存正本（`docs/superpowers/agents/`）。三道核对，任一不过先处理再进阶段 0：
 
-1. **正本一致**（漂移即停）。前置：工作树须干净（`git status --porcelain` 空）并记录 `git rev-parse --abbrev-ref HEAD`——正本＝**当前检出**的 `docs/superpowers/agents/`（PR 合并前在分支上是预期状态）；工作树脏或检出在无关分支时**不要覆盖**：
+1. **正本一致**（漂移即停）。前置：记录 `git rev-parse --abbrev-ref HEAD`；正本＝**当前检出**的 `docs/superpowers/agents/`（PR 合并前在分支上是预期状态）。**比对时剔除 `model:` 行**——正本钉的是本机 provider 绑定，换机器必须改本地这一行；若按全文比对，改本地行反而会报 DRIFT、而补救命令又把它覆盖回去。另只看该目录的未提交改动（其它路径的脏改动不阻塞）：
    ```bash
-   for f in docs/superpowers/agents/*.md; do cmp -s "$f" "$HOME/.zcode/agents/$(basename "$f")" || echo "DRIFT $f"; done
+   git status --porcelain -- docs/superpowers/agents   # 有输出 → 先问用户，不要覆盖
+   for f in docs/superpowers/agents/*.md; do
+     b=$(basename "$f"); t="$HOME/.zcode/agents/$b"
+     [ -e "$t" ] || { echo "MISSING $b"; continue; }
+     diff -q <(grep -v '^model:' "$f") <(grep -v '^model:' "$t") >/dev/null || echo "DRIFT $b"
+   done
    ```
-   有 `DRIFT` 输出 → **先报告并请用户确认**（不要静默覆盖用户全局目录）；确认后先备份再覆盖：`mkdir -p ~/.zcode/agents.bak-$(date +%F) && cp ~/.zcode/agents/*.md ~/.zcode/agents.bak-$(date +%F)/ && cp docs/superpowers/agents/*.md ~/.zcode/agents/`；**覆盖后必须重启 ZCode 才生效**（注册表在进程启动时加载）；并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
+   有 `DRIFT`／`MISSING` 输出 → **先报告并请用户确认**（不要静默覆盖用户全局目录）。确认后备份已存在的定义再覆盖，**并保留本机 `model:` 行**：
+   ```bash
+   mkdir -p "$HOME/.zcode/agents" "$HOME/.zcode/agents.bak-$(date +%F)"
+   for f in docs/superpowers/agents/*.md; do
+     b=$(basename "$f"); t="$HOME/.zcode/agents/$b"
+     if [ -e "$t" ]; then cp "$t" "$HOME/.zcode/agents.bak-$(date +%F)/"; keep=$(grep '^model:' "$t" || true); else keep=""; fi
+     awk -v m="$keep" '/^model:/ { print (m != "" ? m : $0); next } { print }' "$f" > "$t.new" && mv "$t.new" "$t"
+   done
+   ```
+   **覆盖后必须重启 ZCode 才生效**（注册表在进程启动时加载）；并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
 2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。定义在 ZCode 进程启动时加载——刚装或刚改过定义的，**重启 ZCode 才生效，开新会话无效**。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
    **provider 绑定**：正本 `model:` 行是**本机 provider 绑定**（`account:` 前缀仅桌面端有；UUID provider 因机器而异）——本仓是公开仓，其他机器克隆后须先改这一行，否则该席派发会报 provider 不存在
 3. **会话权限模式与协调者血统**：记一行本会话 mode（应用库 `session.permission`，如 `{"mode":"yolo"}`）与协调者模型。非 yolo（acceptEdits／plan）时 `scout`／`implementer`／`finisher`／`sdd-verifier` 的 **Bash 可能整体未授权**（2026-12-04 实测：acceptEdits 下 Bash 整体未授权；plan 下只放行纯只读命令）——它们正文要求的跑测试／提交／探针会静默做不到；此时按 `meta-review-protocol.md` §5.2 降级（探针交协调者亲验）并在 progress.md 记 deviation，**不静默**。席位血统判据相对协调者（见 `meta-review-protocol.md` §4.3）：协调者非 GLM 时 `sdd-seat-minimax`／`reviewer` 视为同血统
