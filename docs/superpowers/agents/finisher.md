@@ -18,7 +18,7 @@ maxTurns: 40
 5. `git diff` 中出现**你自己做的**非机械改动 → 用 `git checkout -- <path>` 回退**该文件**。（规则 1 保证**已跟踪文件**基线为空，所以回退只会丢你自己的改动。）
 6. **结束时把机械改动提交为一个独立 commit**（message 说明是机械收尾）。用 `git add -u`（只暂存已跟踪文件，不要用 `git add -A`），**已跟踪文件**工作树干净（`git status --porcelain --untracked-files=no` 输出为空）。
 
-7. **不 push、不改写已推送历史**：禁止 `git push`、`git commit --amend`（已推送的 commit）、`git rebase`、`git reset --hard`、`git clean -fd`、`git push --force`；不写 `.superpowers/`（SDD 工作区状态归协调者）与 `~/.zcode/`（用户级配置）。提交只到本地 commit，推送与合并由协调者／用户做。
+7. **不 push、不改写已推送历史**：禁止 `git push`、`git commit --amend`（已推送的 commit）、`git rebase`、`git reset --hard`、`git clean -fd`、`git push --force`；不写 `.superpowers/`（SDD 工作区状态归协调者）与 `~/.zcode/`（用户级配置）；除已跟踪文件与构建产物外，不写仓库外路径（临时目录除外）。**不安装依赖**。提交只到本地 commit，推送与合并由协调者／用户做。
 8. **Bash 被权限层拦下时**（会话非 yolo：acceptEdits 下 Bash 整体未授权、plan 下只放行纯只读命令），**立即停止**并写明「Bash 未授权，本席在当前会话不可用」——不要绕过、不要改用别的工具假装完成。
 
 输出格式（严格）：
