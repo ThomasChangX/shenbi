@@ -397,15 +397,38 @@ ROOT=/tmp/sdd_panel   # 换成你的夹具根目录
 再在同一个临时 HOME 里**连跑两次**安装（两次之间改掉**本地**一个 `model:` 值——安装片段保留本机 `model:` 行，改正本不会覆盖它）：出现两个带时分秒的备份目录，
 首份备份里仍是第一次安装前的原件。预期：8 个安装件正文与正本逐字一致。
 
+**夹具（2026-12-05 入库，不依赖 `/tmp`）**：`audit-runs/2026-12-04-panel-1/fixtures/p8_test8.sh`——第八轮场景脚本（58 行，逐字节抢救，sha256 见同目录 `README-sandbox.md`）。它自建临时 HOME（`mktemp -d /tmp/sdd_p8.XXXXXX`）、用 `awk` 从仓内 `sdd-next.md` 抽安装／比对片段，**不碰真实 `~/.zcode`**；覆盖 ⓪ 确认闸＋①–④ 四场景＋⑤ 同一 HOME 两代备份。
+
+（夹具路径**只给路径、不给链接**：`mkdocs.yml:68-69` 的 `exclude_docs` 排除了 `superpowers/audit-runs/`，从本文链过去在站点里是死链，pre-push 的 mkdocs 门禁也会判死链。）
+
+- **异地重跑须改一行**：脚本第 5 行 `REPO=/Users/xiaotiac/Documents/GitHub/shenbi` 是 2026-12-04 那台机器的绝对路径。改了 sha256 就变——它是**证据工件**，不是可直接执行的工具。
+- 桩 `gh` 与 P8 无关（属 P10 的沙箱三件），但同目录备有 `gh-stub`，用法见 P10。
+- 复核：脚本自身打印 `n/8 cmp` 与安装件前后 sha；协调者另按 §3「留基线」确认真实 `~/.zcode/agents/` 与 `docs/superpowers/agents/` 零变化。
+
 ### P9 注册表加载（修改 vs 新增）
 
 在真实应用里：①给一个既有席位正文末尾追加一行惰性标记，**同一轮内**立即派发 → 派发快照里**没有**该标记；
 隔一轮再派发 → 快照里有。②新建一个定义文件，隔一轮派发 → Agent 工具仍报 not found。测完把文件恢复原字节
 （比对 `shasum`）。预期即上述两条：**修改隔轮生效、不必重启；新增须重启**。
 
+**夹具（真实应用探针，无沙箱）**：P9 量的是**注册表每轮重读的加载时点**（协议 §2），因此**不能**在隔离副本里跑——它必须改真实 `~/.zcode/agents/` 下的定义。夹具＝①一个既有席位正文的改动（末尾追加一行惰性标记 `<!-- probe-inert-marker -->`）＋改动前的 `shasum -a 256` 基线；②一个**新建**的定义文件（`~/.zcode/agents/zz-probe-new.md`，测完即删）。
+
+派发原文（**2026-12-05 新写、未实跑**——2026-12-04 20:13–20:14 那次实测未留存逐字 prompt，台账结论见 §5 该行）：
+
+> 请只回复一行：`REGISTRY_PROBE_OK`。不要读文件、不要跑命令、不要写任何东西。
+
+（prompt 刻意无信息量：本探针量的是快照里的**正文版本**，不是席位行为；用最小 prompt 把成本压到一行。）
+
+复核（§1 纪律 3）：派发后立刻读 `~/.zcode/cli/agents/<会话 id>/<agentId>/metadata.json` 的 `profileSnapshot.systemPrompt`——同轮派发**无**标记、隔一轮派发**有**标记；同时看 `profileSnapshot.modelSelection` 确认血统；新建定义隔一轮派发时 Agent 工具报 not found。测完把定义恢复原字节并 `shasum` 比对（新增文件删除后 `ls ~/.zcode/agents/` 应与基线一致）。
+
 ### P10 `/sdd-next` 冷启动 · `progress.md` 时序
 
 验证启动面第二步「不得提前创建 `progress.md`——首行必须是阶段 0 写的 ledger 标题」。在**隔离副本**里跑（不碰真实仓；副本去掉 `origin`，任何 push 都推不出去）。先起观察器，再起无界面进程：
+
+**沙箱变体（2026-12-05 入库；推荐——三探针全干净、队头可控）**：裸 origin＋桩 `gh`＋虚拟 spec 三件的搭建步骤与夹具路径见 `audit-runs/2026-12-04-panel-1/fixtures/README-sandbox.md` §2（`git init --bare`＋push、`gh-stub` → `bin/gh`、虚拟 spec `2026-12-04-spec901-sandbox-cold-start-probe.md`）。裸 origin 的对象**不入库**（不可复现且无信息量），按该 README 重建即可。
+
+- 上面的 `git clone --no-hardlinks` 隔离副本仍可用，但它带着真实仓的 `specs/` 与分支史，三探针可能命中「未合入分支／open PR」而**按设计停在第一步**——那样就拿不到时序读数（2026-12-04 21:24 实测：未达阶段 0）。
+- **不要拿重跑当验收**：冷启动一跑约 2.27M tok（2026-12-04 P10 实测）。目录自足的验收是 `cmp`／`shasum` 逐字节比对夹具。
 
 ```bash
 COLD=/tmp/sdd_cold && git clone --no-hardlinks <本仓路径> "$COLD/repo" && cd "$COLD/repo" && git remote remove origin
@@ -484,3 +507,5 @@ while True:
 台账只追加不改写；协议 §9 另有按轮次的账本行。
 
 更正注（2026-12-04 第八轮评分后）：上表 14:2x 的「P1 无界面版 9 条」应为 10 条（派发原文见 P1 一节；7 证实＋3 无法验证＝10）。第八轮 DeepSeek 席指出。
+
+更正注（2026-12-05 Phase 0.5b）：P8／P9／P10 的夹具已入库 `docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/`（`p8_test8.sh`／`gh-stub`／虚拟 spec／`cost_snapshot_r8.py`／`round8-cost.json`，sha256 见该目录 `README-sandbox.md`）；裸 origin 不入库，按该 README §2 重建。三节已补夹具路径与派发原文说明——其中 **P9 的派发原文为 2026-12-05 新写、未实跑**（20:13–20:14 那次未留存逐字 prompt）。上表各行未改写。

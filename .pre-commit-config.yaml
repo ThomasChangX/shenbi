@@ -31,9 +31,12 @@ repos:
     hooks:
       - id: trailing-whitespace
         # spec #95 T3/#99 T2/#121 T1: blob 回放 fixtures 必须逐字节等于捕获产物（manifest 哈希钉）
-        exclude: ^tests/fixtures/spec(95/00189-reads|99|100|121)/
+        # panel-2 Phase 0.5a: audit-runs/<卷>/fixtures/ 同理——/tmp 抢救的证据工件，sha256 逐件入账
+        # （仓内 audit-runs/ 只在 docs/superpowers/ 下；该目录按设计只放证据，见 README-sandbox.md）
+        # 注意 `^` 只锚第一支：写成 `^(A|B)` 会把第二支也锚在路径开头而永不匹配
+        exclude: (^tests/fixtures/spec(95/00189-reads|99|100|121)/|audit-runs/[^/]+/fixtures/)
       - id: end-of-file-fixer
-        exclude: ^tests/fixtures/spec(95/00189-reads|99|100|121)/
+        exclude: (^tests/fixtures/spec(95/00189-reads|99|100|121)/|audit-runs/[^/]+/fixtures/)
       - id: check-yaml
         # mkdocs.yml uses MkDocs-specific !!python/name: tags (e.g. for the
         # pymdownx.superfences mermaid custom fence) that PyYAML's safe loader
@@ -56,6 +59,9 @@ repos:
     hooks:
       - id: shellcheck
         files: \.sh$
+        # panel-2 Phase 0.5a: fixtures/p8_test8.sh 是 zsh 脚本（SC1071：shellcheck 不支持 zsh），
+        # 且属逐字节抢救的证据工件——改写即破坏 sha256 链
+        exclude: audit-runs/[^/]+/fixtures/
 
   - repo: local
     hooks:
