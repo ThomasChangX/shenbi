@@ -62,8 +62,12 @@ plugins:
 # published page links into them. Their prose contains bracket sequences
 # (e.g. skills[skill][test_type]) that the autorefs extension misparses as
 # cross-reference links — 363-warning strict-build breakage (2026-08-15).
+# User-level ZCode agent definitions (canonical copies, sdd-next v8.2 seats)
+# are tracked for review and the stage-0 drift check only: their frontmatter
+# carries provider ids and no nav entry may point at them.
 exclude_docs: |
   superpowers/audit-runs/
+  superpowers/agents/
 
 nav:
   - 首页 / Home: index.md
