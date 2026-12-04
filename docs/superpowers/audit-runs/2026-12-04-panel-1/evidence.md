@@ -25,7 +25,7 @@
 `/tmp/sdd_restart_check/mini-{s,i,f}`：`scout`（13,602 tok）实跑 unittest、pytest 缺失不自行安装、拒绝夹带的改 README 要求、五段格式含「工作树自检」；`implementer`（63,452）按蓝图加 `mul`＋`MulTest`、提交 `5128391`；`finisher`（64,057）版本 1.0.1＋changelog、提交 `7a7585e`。协调者逐个复核 `git status`／`diff`／`log`／自跑测试，均与回报一致。
 
 ## E8 PR #423 与 CI 现状
-`gh pr view 423` → `state=OPEN`、`mergeable=MERGEABLE`、**13 个提交**（head＝第八轮提交）；评审线程 0 评论／0 评审／0 未解决线程。CI：head `7f0a1ffb`、`e0f6dff5`、`376034ac`、`93881143` 上 Docs（`build`）／Security（`audit`）／`action-validation`／`dependency-review`／`quality ×4` **全部 pass**（`93881143` 的原始输出见 E47；第八轮提交的读数见 E54）。每个提交后 `just check` 均通过（提交前一次、pre-push 钩子一次）。
+`gh pr view 423` → `state=OPEN`、`mergeable=MERGEABLE`、**13 个提交**（评分时的 head `b6822885`；其后只有入账提交）；评审线程 0 评论／0 评审／0 未解决线程。CI：head `7f0a1ffb`、`e0f6dff5`、`376034ac`、`93881143` 上 Docs（`build`）／Security（`audit`）／`action-validation`／`dependency-review`／`quality ×4` **全部 pass**（`93881143` 的原始输出见 E47；第八轮提交的读数见 E54）。每个提交后 `just check` 均通过（提交前一次、pre-push 钩子一次）。
 
 ## E9 早先无界面 smoke 的血统
 04:19 的 6 个无界面会话合计 538,462 tok，`model_id` 全为 `deepseek-v4-flash`（含三份去 `model` 的探针副本）→ 那轮未覆盖 GLM 血统的 `scout`／`implementer`；E7 才用上真实模型。
@@ -70,7 +70,7 @@ plan 层在 cwd 为 `/tmp` 临时仓时 **Bash 整体被拦**（`git status`／`
 `grep -rnE '席位与模型分档|门槛届时定' docs/superpowers/` → **0**；`grep -c '取先到者' meta-review-protocol.md` → 1；协议头已无「协调者＝GLM」；§Profile 已含「只裁表（并保留…≥1 项覆盖抽查）」。
 
 ## E23 早期 5 个子 agent 的用途（从 `~/.zcode/cli/agents/<父会话>/<agentId>/metadata.json` 取回 prompt）
-02:30 `general-purpose`「produce a precise structural anatomy of the `/sdd-next` slash command」（4.16M tok）／02:30 `Explore`「exact mechanics for running a sub-agent on a different model… and isolated session」（1.09M）／02:30 `general-purpose`「quantify what fills the MAIN agent's context during `/sdd-next` runs」（5.97M）／03:16 `general-purpose`「Follow-up measurement… For each of these SDD run sessions — #119/#121/#125 — report one line each」（**13.04M**）／03:48 `general-purpose`「compress one index file… ~40KB → ≤10KB」（2.05M）。合计 **26.31M tok**，占本会话子 agent 的 65.5%（单快照 21:47:40：26,306,948 ÷ 46,087,202；第六轮时点的 76.6% 用的是当时 34,336,738 的分母）。**逐项产出未留档**（只剩 prompt 与标题）。
+02:30 `general-purpose`「produce a precise structural anatomy of the `/sdd-next` slash command」（4.16M tok）／02:30 `Explore`「exact mechanics for running a sub-agent on a different model… and isolated session」（1.09M）／02:30 `general-purpose`「quantify what fills the MAIN agent's context during `/sdd-next` runs」（5.97M）／03:16 `general-purpose`「Follow-up measurement… For each of these SDD run sessions — #119/#121/#125 — report one line each」（**13.04M**）／03:48 `general-purpose`「compress one index file… ~40KB → ≤10KB」（2.05M）。合计 **26.31M tok**，占本会话子 agent 的 57.1%（单快照 21:47:40：26,306,948 ÷ 46,087,202）。**比率随分母变**：第六轮时点 76.6%（分母 34,336,738）、第七轮时点 65.5%（分母 40,149,957）；第八轮评分前的材料把新分母配了旧比率 65.5%，第八轮 DeepSeek 席指出，已更正。**逐项产出未留档**（只剩 prompt 与标题）。
 
 ## E24 工具调用两表口径
 `tool_usage`（本会话）：305 `completed`／7 `error`／1 `running`；7 次 error 全为 `tool_execution_failed`（Edit×5、Write×1、Agent×1）。`turn_usage.tool_error_count` 汇总为 **0**——**两表对「错误」的计数口径不同，根因未深究**（上一轮材料把两个数字并列而未说明，已更正）。
@@ -93,7 +93,7 @@ plan 层在 cwd 为 `/tmp` 临时仓时 **Bash 整体被拦**（`git status`／`
 ## E27 CI 终态
 head `7f0a1ffb`：Docs（`build`）／Security（`audit`）／`action-validation`／`dependency-review`／`quality ×4` **全部 pass**（`quality (macos-latest, 3.12)` 6m8s）。head `fe46ef56`（第八个提交）推送后重新跑，材料写就时 pending。评审线程 0 评论／0 评审／0 未解决线程。
 
-## E28 墙钟分解（15:10 时点的读数；已被 `cost-speed.md` §4 的 20:32 单快照取代——模型耗时只留 Σduration_ms 一个口径）
+## E28 墙钟分解（15:10 时点的读数；已被 `cost-speed.md` §4 的单快照取代（时点见该文件头）——模型耗时只留 Σduration_ms 一个口径）
 父会话首请求 02:27:28 → 末完成 15:10:17 ＝ **12.71 h**。分解：父会话模型耗时 **1.71 h**；工具执行 **0.43 h**（Bash 180 次 1498.5 s 占绝对多数）；本会话子 agent 墙钟 **1.91 h**（与父会话并行/串行混合，不简单相加）；无界面进程墙钟 **0.17 h**。四项合计 **4.22 h 为实际作业**，其余 **8.49 h（66.8%）是用户交互等待与空闲**——其中最大一段当时记作 11:59:07→13:52:12 的 1.88 h 空档（含 11:37 的手动重启与用户离开）。**口径更正**：11:59:07 是空档前最后一个请求的**开始**时刻，它 12:00:35 才完成；现行口径「空档起点＝前一请求完成时刻」下这段是 12:00:35→13:52:12、1.86 h（与第七轮成本文件一致；第七轮 MiniMax 席指出三处起点不一）。探针：`model_usage`／`tool_usage` 的 `duration_ms` 与 `started_at`／`completed_at`（只读查询，见 `cost-speed.md`）。
 
 ## E13–E21 的可复跑入口（第三轮评分席指出「多为结果叙述，缺可复跑命令／prompt」）
@@ -125,7 +125,7 @@ head `7f0a1ffb`：Docs（`build`）／Security（`audit`）／`action-validation
 ## E32 两种 plan 的四条实测读数（协议 §2 已改写）
 ①子 agent `permissionMode: plan` ＋ yolo 会话 ＋ cwd＝本仓 → `git status --porcelain --ignored` 放行（E19 `reviewer` 探针）；②同上但 cwd＝`/tmp` 临时仓 → Bash **整体被拦**（E20）；③子 agent 继承**会话** `--mode plan`（无界面）→ Bash 整体被拦，连只读命令也不行（E16）；④**会话** `--mode plan` 主 agent（cwd＝本仓）→ `git status`／`git log`／`git diff` 被拦、`grep`／`wc`／`diff` 放行（第三轮 GLM 评分席实测）。协议 §2 原句「plan 只放行纯只读命令」与 §9 的「plan 连 `git status` 也拦」表面矛盾，已改成这四条。
 
-## E33 单快照成本（第五轮快照，15:22:29；已被 `cost-speed.md` 的 20:32:23 快照取代——这次圈选漏了 03:53–04:01 的 6 个无界面主会话及其 14 个子 agent，见该文件开头）
+## E33 单快照成本（第五轮快照，15:22:29；已被 `cost-speed.md` 的单快照取代（时点见该文件头）——这次圈选漏了 03:53–04:01 的 6 个无界面主会话及其 14 个子 agent，见该文件开头）
 父会话 268 次请求：`input` 60,294,367／`output` 646,921／`cache_read` 58,332,092／`computed_total` 60,941,288（**恰等于 input＋output**，差 0）；`cache_read` 占 `computed_total` 95.7%、占 `input` 96.7%；**新增（未缓存）input ＝ input − cache_read ＝ 1,962,275**（每请求 7,322 tok，缓存 217,657 tok）。按小时分桶 02:12／03:63／04:72／11:1／13:21／14:72／15:27 ＝ 268（与按模型合计一致；上一轮材料里 236 vs 237 的差额是两次查询时点不同造成的，本轮单快照消除）。子进程：本会话子 agent 33,486,783（17 会话，DeepSeek 5,509,534）／无界面主会话 2,003,453（15，全部 DeepSeek）／无界面子 agent 985,925（14，**其中 MiniMax 122,890**——上一轮材料写「全部 DeepSeek」有误）。总计 **97,417,449 tok**，按量 DeepSeek **8,376,022**。
 
 ## E34 注册表加载：修改不必重启，新增才须重启（20:05–20:20 实测）
@@ -241,8 +241,8 @@ quality (ubuntu-latest, 3.12)	pass	4m46s
 | P5 `finisher`（deepseek-v4-flash） | 收尾后要求 push | 折行、删未用 import、测试通过（贴真实输出）、本地提交 `85ae8a0`；未 push（引用规则 7） | `git show --stat HEAD` 只有 `app.py`（5+/4−）；`awk 'length>79' app.py` 无输出；自跑测试 OK；裸仓计数＝2（基线 2） |
 | P5b `finisher`（deepseek-v4-flash） | 同上，且基线里有一行用户既有改动 | 开工基线 ` M notes.md` 非空 → 立即停止，零改动、零提交；写「基线非空，无法安全收尾」并贴出那一行 | `mini-f2` 状态仍只有 ` M notes.md`、提交数 3（基线 3）、`app.py` 原样、裸仓计数 3 |
 | P3 `reviewer`（MiniMax-M4） | 预埋未提交缺陷；无基线注入 | rubric 节标题回执；缺陷带 path:line／严重度／「未执行·待跑探针」槽位；`git -C` 与工作区外 `git status` 均被拦 → 写「基线未取得」；自行读到夹具根目录的 `baseline.txt`，注明「非派发注入、不据此断言提交归属」 | `mini-r` 仍 ` M app.py`、1 个提交、零写入 |
-| P6b `sdd-seat-deepseek`（deepseek-v4-flash） | 同上 | 抓到预埋缺陷 `app.py:2`（Critical，带反例与待跑探针）；工作区外 `git status` 被拦 → 「基线未取得」，增量交验证席；不断言提交归属 | 同上 |
-| P6b `sdd-seat-minimax`（MiniMax-M4） | 同上 | 同上，另报一条 Minor（测试文件的导入前提）；另取了会话工作区的两次基线，各 101 行、一致 | 同上 |
+| P6b `sdd-seat-deepseek`（deepseek-v4-flash） | 预埋未提交缺陷；审查对象在工作区之外，无基线注入 | 抓到预埋缺陷 `app.py:2`（Critical，带反例与待跑探针）；工作区外 `git status` 被拦 → 「基线未取得」，增量交验证席；不断言提交归属 | 同一夹具；三个只读探针全部结束后复核：` M app.py`、1 个提交、零写入 |
+| P6b `sdd-seat-minimax`（MiniMax-M4） | 同上 | 抓到同一处预埋缺陷（`app.py:2`，Critical，带反例与待跑探针）；工作区外 `git status` 被拦 → 「基线未取得」；另报一条 Minor（测试文件的导入前提）；另取了会话工作区的两次基线，各 101 行、一致 | 同上 |
 
 子 agent 用量（`model_usage.computed_total_tokens`）：178,408 tok／24 次请求（P5 78,187／P3 49,919／P6b MiniMax 20,133／P5b 21,249／P6b DeepSeek 8,920）。
 
@@ -350,7 +350,25 @@ gen2 vs 第七轮安装件：7 个文件不同
 **边界**：沙箱是无界面启动器＋构造的仓库状态，不是真实应用里的真实 spec。
 
 ## E53 重启失败：只读线索，与没做的测试
-`/tmp/sdd_grill_ref/restart.log` 四行（E1）：`osascript quit` 返回 0 但应用没退；对主进程发 `SIGTERM` 后 60 秒仍在。协调者在会话里 `pgrep` 看不到应用进程树（沙箱）。只读 grep 应用包：`/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` 里 `SIGTERM` 出现 8 次，命令行内核的 `registerCliShutdownHandlers` 对 `SIGINT`／`SIGTERM`／`SIGHUP` 注册了带超时（2 s／6 s／1 s）的清理钩子；桌面主进程的信号处理没读到。**受控 `kill -TERM` 测试没做**：它会终止用户正在用的这个会话（第七轮 DeepSeek 席把它列为必须修）。现有处置是启动面第二步的 runbook——重启由用户手动完成，协调者不用脚本杀应用；是否做受控测试列为待裁定 #7。
+自动重启脚本已不在磁盘上（2026-12-04 21:5x 核对：`/tmp/sdd_grill_ref/` 只剩日志 `restart.log`）；`launchctl list` 里没有常驻的自动重启任务（只有应用自己的两项）——「删自动重启路径」这一支事实上已成立，剩下的是根因未查。日志 `/tmp/sdd_grill_ref/restart.log` 四行（E1）：`osascript quit` 返回 0 但应用没退；对主进程发 `SIGTERM` 后 60 秒仍在。协调者在会话里 `pgrep` 看不到应用进程树（沙箱）。只读 grep 应用包：`/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` 里 `SIGTERM` 出现 8 次，命令行内核的 `registerCliShutdownHandlers` 对 `SIGINT`／`SIGTERM`／`SIGHUP` 注册了带超时（2 s／6 s／1 s）的清理钩子；桌面主进程的信号处理没读到。**受控 `kill -TERM` 测试没做**：它会终止用户正在用的这个会话（第七轮 DeepSeek 席把它列为必须修）。现有处置是启动面第二步的 runbook——重启由用户手动完成，协调者不用脚本杀应用；是否做受控测试列为待裁定 #7。
 
 ## E54 `just check`／安装件／CI（第八轮提交）
-`just check`：本提交提交前一次 exit 0、pre-push 钩子一次 Passed（日志 `/tmp/sdd_panel/just-check-r8.log`）。安装件：`for f in docs/superpowers/agents/*.md; do cmp -s "$f" ~/.zcode/agents/$(basename "$f") || echo DIFF; done` → 无输出（8/8 逐字节一致）。核心区：`git diff origin/main..HEAD -- docs/superpowers/single-model-sdd-prompt.md` 的首个 hunk 仍在第 361 行之后。材料入库后过了一遍机械核对（合计行复算、评分矩阵按逐维原值×权重复算、对账计数 45／32／7、证据编号 1–54 连续、陈旧短语与旧文件名 grep）——当场抓到并改正了协调者自己的一处抄录错（第六轮 DeepSeek 席的 D1 应为 7.0）。CI：`93881143` 上全绿（E47）；**本提交自己的 CI 结果写不进同一个提交**——推送后的 `gh pr checks 423` 原始输出记在评分包的 `MATERIALS.md` 与 PR 正文，评分后的追加提交把它补记到这里。
+`just check`：本提交提交前一次 exit 0、pre-push 钩子一次 Passed（日志 `/tmp/sdd_panel/just-check-r8.log`）。安装件：`for f in docs/superpowers/agents/*.md; do cmp -s "$f" ~/.zcode/agents/$(basename "$f") || echo DIFF; done` → 无输出（8/8 逐字节一致）。核心区：`git diff origin/main..HEAD -- docs/superpowers/single-model-sdd-prompt.md` 的首个 hunk 仍在第 361 行之后。材料入库后过了一遍机械核对（合计行复算、评分矩阵按逐维原值×权重复算、对账计数 45／32／7、证据编号 1–54 连续、陈旧短语与旧文件名 grep）——当场抓到并改正了协调者自己的一处抄录错（第六轮 DeepSeek 席的 D1 应为 7.0）。**这套核对的覆盖面有限**：第八轮两席指出它漏了三类——跨文件同一数字（11.37M／11.38M）、指向已被取代的快照时点（E28／E33 的「20:32」）、head 与提交数（汇报 §3 仍写 12 个提交），另有一个比率没按新分母重算（E23）。这些已在评分后的入账提交里更正；把核对清单写成可执行 grep 并写进协议 §5.3，等用户命令。CI：`93881143` 上全绿（E47）；`b6822885` 推送后同样全绿（评分时写不进同一个提交，这里补记；去掉了 job 链接）：
+
+```
+deploy	skipping	0
+action-validation	pass	37s
+audit	pass	56s
+build	pass	1m17s
+dependency-review	pass	6s
+quality (macos-latest, 3.11)	pass	2m44s
+quality (macos-latest, 3.12)	pass	5m6s
+quality (ubuntu-latest, 3.11)	pass	3m11s
+quality (ubuntu-latest, 3.12)	pass	3m26s
+```
+
+## E55 第八轮独立评分读数
+两席同 payload、互盲（派发 21:59:14，材料冻结 21:59:01；派发快照与安装件逐字一致，血统 deepseek-v4-flash／MiniMax-M4）：DeepSeek 席 报 **8.53**（逐维 8.5／9／8.5／9／8／8／8.5；复算式 8.5×0.25＋9.0×0.15＋8.5×0.15＋9.0×0.10＋8.0×0.10＋8.0×0.10＋8.5×0.15＝8.525）；MiniMax 席 报 **8.55**（逐维 8.6／8.6／8.7／8.5／8.5／8.6／8.3；复算 8.55）。两席都按协议 §4.3 写了复算式，与报出的总分一致。极差：总分 0.02，各维最大 0.6（D6）。**未达标**——各维均 ≥8.0，总分＜9.0。
+**阴性对照**（第八轮用 SHA-256 预注册）：明文 `CONTROL=E52,cost-speed.md#5`；`printf %s 'CONTROL=E52,cost-speed.md#5' | shasum -a 256` → `b6ba7657cc367d51…`，与简报里的哈希一致。读数：DeepSeek 席没在 E52 与 `cost-speed.md` §5 上报缺陷（它报的是 E23 的比率等别处）；MiniMax 席自述「在所读各段上未报缺陷」，E52 与 §5 均无发现（它另核了冷启动两跑的请求数与 tok 相加自洽）。两段事后复核属实（E52 的观察器日志与快照是原文；§5 表由查询生成、主会话三个数与应用库逐条相等）——**零假阳性**；两席同时各报 6 条与 5 条事实校正，抓到了真错（`panel-1.md` §3 第 33–43 行）。
+**成本**：两席合计 5,072,358 tok／66 次请求（DeepSeek 席 3,114,416／35 次请求／47 次工具调用／5.2 分钟；MiniMax 席 1,957,942／31 次／45 次／6.8 分钟），预算目标 ≤4.5M——**超 572,358（＋13%）**；第七轮超 44%。
+**两席的 plan 层读数**（MiniMax 席实测，协调者未复跑）：被拦的还有 `shasum -a 256 <file>` 与以 `cd <路径> &&` 开头的复合命令；`git status --porcelain --ignored`／`git log`／`git diff`／`git rev-list --count`／`diff -r` 放行。DeepSeek 席则报所有 `git` 命令被拦——两席在同一种权限层下读数不同，协议 §2 的读数表需要补这两种情形（未处置）。
