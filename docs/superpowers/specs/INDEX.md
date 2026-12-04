@@ -15,7 +15,7 @@
 
 | 编号 | 优先级 | spec 文件 | 状态 | 一句话范围 | 依赖 |
 |------|--------|-----------|------|-----------|------|
-| #101 | 🔴 P0 | `2026-11-24-spec101-drafting-batch-granularity.md` | Design r1 | 草写批粒度可配置化：`bundle_chapters` 单源开关＋scene-split 单章容形＋双章教面按开关生效（台账认定双章批＝振荡根因：单章 2/2 vs 双章 0/8） | #121 已完结（PR #394）；优先级／缺省值／在飞声明待用户裁定 |
+| #101 | 🔴 P0 | `2026-11-24-spec101-drafting-batch-granularity.md` | Design r2 | 草写批粒度可配置化：`bundle_chapters` 单源开关＋scene-split 单章容形＋双章教面按开关生效（台账认定双章批＝振荡根因：单章 2/2 vs 双章 0/8） | #121 已完结（PR #394）；优先级／缺省值／在飞声明待用户裁定 |
 | #122 | 🟠 P1 | `2026-11-24-spec122-revision-loop-closure.md` | Design r1 | 修订回路闭合批：聚合审计把证据带到修订者（339→3）＋修订者读面补齐＋修订 SKILL↔框架对账（回退与保留校验零调用）＋decisions 顶层键收编 | #121 已完结（PR #394；同文件 `chapter_loop.py` 重派／修订路由面，plan 首步 re-anchor）；先于 #117 T1／T3（同文件 `audit_aggregate.py`）；修订上限口径待裁定 |
 | #112 | 🟠 P1 | `2026-11-15-spec112-chapter-loop-properties.md` | Design r2 | chapter_loop 性质测试：12＋1 条不变量文档化＋hypothesis 状态机＋已知反例回归收编（E-3／E-9 先修；I6 须先对账 C33；E-11 与 #114 同裁） | #101／#122 之后（#121 已完结 PR #394；同文件 `chapter_loop.py`、`cli.py`，plan 首步 re-anchor） |
 | #111 | 🟠 P1 | `2026-11-15-spec111-extractor-shape-contract.md` | Design r2 | extractor 形状契约与长跑哨兵：两形状并认＋清单记录读是否生效＋prompt 体量哨兵（已在截断）＋全量读收编＋修订前备份隔离（新 T5） | #122 之后（#121 已完结 PR #394，`dispatch_helper.py` 降级序已先行；plan 首步 re-anchor） |
