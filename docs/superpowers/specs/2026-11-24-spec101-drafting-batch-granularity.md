@@ -1,6 +1,6 @@
 # Spec #101 · 草写批粒度可配置化（drafting-batch-granularity）：`bundle_chapters` 单源开关＋scene-split 单章容形＋双章教面按开关生效
 
-**日期**：2026-11-24（r1）→ **r2 修订 2026-12-05**（编号沿用台账预留的「#101 候选」；提交史无 `spec #101` 匹配，不触发已完成未归档预检）｜ **系列**：实弹续跑解堵（vol2 束8/9 台账定论立项）｜ **状态**：Design（**Revised r2**，2026-12-05）｜ **优先级**：🔴 P0（台账 2026-11-09 建议 P1；按 ch37–50 实证升 P0——**待用户裁定**；本轮取件由 INDEX 文件序决定，不受此标注影响）
+**日期**：2026-11-24（r1）→ **r2 修订 2026-12-05**（编号沿用台账预留的「#101 候选」；提交史无 `spec #101` 匹配，不触发已完成未归档预检）｜ **系列**：实弹续跑解堵（vol2 束8/9 台账定论立项）｜ **状态**：Design（**Revised r2**，2026-12-05）｜ **优先级**：🔴 P0（台账 2026-11-09 建议 P1；按 ch37–50 实证升 P0——**2026-12-05 用户已裁 P0**；本轮取件由 INDEX 文件序决定，不受此标注影响）
 **Depends on**：#121（已完结归档 PR #394；vol1 ch49/50 结算已完结，实弹解堵已落地）
 **修订依据（r1→r2）**：2026-12-05 价值门驳斥轮——同血统臂 15 条＋异血统席（`sdd-seat-deepseek`）14 条发现，`sdd-verifier` 批验证 10 条主张**全部证实**，协调者 4 项覆盖抽查全中。裁决 **REWRITE**（本 spec 第 1 次）：问题真实、修复未在 main 落地，但 **④ 判改道**（按 r1 描述实施后根因仍可复发）＋ **⑤ 部分驳斥**（「无新建机制」不成立）＋ **③ 降级**（T4 判据按 r1 写法不可判别）＋ 事实锚点漂移（调用点 16→18、5 个行号指向无关代码）。三态表、覆盖抽查与席位成本见 `.superpowers/sdd/2026-11-24-spec101-drafting-batch-granularity/progress.md`；协议 §9 已追加本轮标定底账。
 
@@ -20,10 +20,10 @@
 
 双章批把两章的全部硬门（字数带、场景预算、声口密度、钩落款、prop_handoff…）压进一次派发，写手模型在固定输出预算下无法同时满足，表现为约束交换振荡；框架侧 `bundle_chapters` 恒返回两章，生产上没有任何开关可以退回单章。教学面（#95／#100）已被探针证明在单章面足够。
 
-**用户裁定（待裁三项；r2 沿用 r1 原建议作占位默认，PR 合并前须确认——改动任一项即回阶段 1 重裁）**：
-(a) 优先级——本件按实证标 P0，台账原建议 P1；**本轮取件由 INDEX 文件序决定，不受此标注影响**；
-(b) 开关缺省值——建议「缺省保持双章（行为零变化），vol1 自 ch51 起显式开单章」；
-(c) 在飞项目与粒度切换——r1 建议「不含回填／迁移工具，按 `AGENTS.md` contract-upgrade 纪律走显式声明路径：开关只影响其开启之后的 bundle 解析，已存在的双章产物（plans／chapters／decisions／snapshots 的 N、N+1 对）不重写」；**r2 补充切换规则建议**：2→1 允许卷内（vol1 自 ch51 起——ch50 是已完结双章束的 follower，ch51 起为新 leader）；1→2 只允许在卷界，或须重生成 N+1（leader 章 N 在＝2 下要求 N+1 存在）。
+**用户裁定（2026-12-05 用户裁：按协调者建议执行——三项均采 r1 原建议；后续若改任一项仍回阶段 1 重裁）**：
+(a) 优先级——**P0**（本件按 ch37–50 实证标 P0，台账原建议 P1；本轮取件由 INDEX 文件序决定，不受此标注影响）；
+(b) 开关缺省值——**缺省保持双章（＝2，行为零变化）**，vol1 自 ch51 起显式开单章；
+(c) 在飞项目与粒度切换——**不含回填／迁移工具，按 `AGENTS.md` contract-upgrade 纪律走显式声明路径**：开关只影响其开启之后的 bundle 解析，已存在的双章产物（plans／chapters／decisions／snapshots 的 N、N+1 对）不重写；**切换规则**：2→1 允许卷内（vol1 自 ch51 起——ch50 是已完结双章束的 follower，ch51 起为新 leader）；1→2 只允许在卷界，或须重生成 N+1（leader 章 N 在＝2 下要求 N+1 存在）。
 
 **备选案已评估并否决**：
 - 「手植 bundle／人工手术续跑」（束5 #14 先例）——每两章一次人工，生产税不消，只是把振荡成本转成人力；
@@ -35,7 +35,7 @@
 ## 1. 任务分解
 
 ### T1 · 单源开关（读取源钉死）
-- 配置键 `drafting_batch_size: 1|2`，缺省 **2**（＝现状，差分零变化）〔(b) 待裁〕；落点＝`PipelineConfig`（`state.py:61`，与 `per_chapter_review_enabled` 同层——属运行策略而非文体配置）＋`ChapterLoopStateData`（`state.py:218`）**双面同步**（先例：`cli.py:1140/:1144` 双写＋`:1143` 注释 keep both in sync）；
+- 配置键 `drafting_batch_size: 1|2`，缺省 **2**（＝现状，差分零变化）〔(b) 已裁〕；落点＝`PipelineConfig`（`state.py:61`，与 `per_chapter_review_enabled` 同层——属运行策略而非文体配置）＋`ChapterLoopStateData`（`state.py:218`）**双面同步**（先例：`cli.py:1140/:1144` 双写＋`:1143` 注释 keep both in sync）；
 - `bundle_chapters(project_dir, chapter)` 读取该键：＝1 时返回 `[chapter]`——18 处调用点自动传导（卷界 singleton 语义不变）；
 - **读取源（r2 新增）**：现签名只有 `project_dir`＋`chapter`，无 state／config 形参，而 gates（`state_settling.py:300/:384`）与 tools（`report_longitudinal.py:226`）无 state 上下文 → plan 期二选一：(i) 改签名传 config（18 调用点＋3 个 `lambda pd, ch:` 测试替身）；(ii) 函数内读 `pipeline-state.json`（须钉一致性策略：读盘失败 fail-loud 还是退回 2；改了未 save 的内存态分叉如何处理）；
 - **守卫（r2 新增）**：`volume_map.md` 形状可绕过开关（`chapter_loop.py:1538-1539` 缺文件即 `[chapter]`；`parse_volume_spans` 无最小长度约束，每章一段即恒 singleton）→ 加最小 span 长度校验或显式声明该路径非法；
@@ -74,9 +74,9 @@
 
 ## 3. 风险
 - **规划连续性下降**（每章独立规划）——既有跨章审计（long-span／arc-payoff）兜底＋T4⑤ 回退；
-- **契约面改动（r2 新增）**：契约 writes 收窄＋SKILL.md 正文编辑＝contract-upgrade 面，按 `AGENTS.md` 纪律须同批给迁移工具或显式声明「无既有工件受影响」〔(c) 待裁〕；
+- **契约面改动（r2 新增）**：契约 writes 收窄＋SKILL.md 正文编辑＝contract-upgrade 面，按 `AGENTS.md` 纪律须同批给迁移工具或显式声明「无既有工件受影响」〔(c) 已裁：走显式声明，不做回填〕；
 - **singleton 下的未测分支**（18 处调用点，含 `tools/report_longitudinal.py:226`）——T3 fixture 演练＋#112 性质测试（I9「wave savepoint 覆盖 bundle 全员」）交叉；
-- **粒度切换的兼容**：2→1 允许卷内；1→2 只允许在卷界或须重生成 N+1〔(c) 待裁〕；
+- **粒度切换的兼容**：2→1 允许卷内；1→2 只允许在卷界或须重生成 N+1〔(c) 已裁〕；
 - **开关在派发后翻转（r2 新增）**：`chapter_loop.py:2543 chapter + len(bundle_chapters(...))` 与实际已派发束不一致 → 游标跳章／覆写已落盘章；plan 期加守卫（现无运行期覆写 CLI，先例仅 init 期 `--auto`）；
 - **「无 volume_map」与「开关=1」同形（r2 新增）**：`chapter_loop.py:1538-1539` 意图单章与数据缺失单章不可区分 → 随 T1 守卫；
 - **写侧幽灵审计（r2 新增）**：`chapter_loop.py:407` 要求全路径存在 → T3 写侧过滤；
