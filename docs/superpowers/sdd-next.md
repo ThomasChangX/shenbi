@@ -1,6 +1,6 @@
 # /sdd-next 引导协议（权威版 · v8.2）
 
-> **权威与版本**：本文件是 `/sdd-next` 命令内容的唯一权威（2026-11-15 起入库，受 docs CI 门禁与 git 考古约束；`.zcode/commands/sdd-next.md` 仅为本机瘦指针，不入库）。流程细节以 `docs/superpowers/single-model-sdd-prompt.md`（**v8.2 席位版·Profile 级；核心区仍 v8.1、与 a-stock 同源**）为权威；本文件管启动面：第零步参数分诊、第一步起点判定、全程纪律、完成报告。
+> **权威与版本**：本文件是 `/sdd-next` 命令内容的唯一权威（2026-11-15 起入库，受 docs CI 门禁与 git 考古约束；`.zcode/commands/sdd-next.md` 仅为本机瘦指针，不入库）。流程细节以 `docs/superpowers/single-model-sdd-prompt.md`（**v8.2 席位版·Profile 级；核心区仍 v8.1、与 a-stock 同源**）为权威；本文件管启动面：第零步参数分诊、第一步起点判定、第二步席位核对、全程纪律、完成报告。
 >
 > **v7.1 变更**（2026-11-15 · /sdd-next 多专家深审 14 findings 全修）：①「已完成未归档」预检＋ARCHIVE-AS-DONE 清偿路线（实证：spec #97 完结后归档欠账半月、靠 PR #349 人工清偿）；②末块机械提取命令钉死；③完成报告增审查成本行；④入口本体入库（原 `.zcode/` 零版本控制为该轮审计唯一 C 级发现）。审计底账：GLM-5.3 六专家面板（评测科学／异模型执行者／红队 Goodhart／状态机形式化／Token·提示／人因），负结果显式——防劫持分诊、Iron Law 措辞限界、rubric 锚点存活率经逐项机械核验为通过。
 >
@@ -55,14 +55,16 @@
 
 异血统席位与验证席是用户级 ZCode agent 定义，本仓只存正本（`docs/superpowers/agents/`）。两道核对，任一不过先处理再进阶段 0：
 
-1. **正本一致**（漂移即停）：
+1. **正本一致**（漂移即停）。前置：工作树须干净（`git status --porcelain` 空）并记录 `git rev-parse --abbrev-ref HEAD`——正本＝**当前检出**的 `docs/superpowers/agents/`（PR 合并前在分支上是预期状态）；工作树脏或检出在无关分支时**不要覆盖**：
    ```bash
    for f in docs/superpowers/agents/*.md; do cmp -s "$f" "$HOME/.zcode/agents/$(basename "$f")" || echo "DRIFT $f"; done
    ```
-   有 `DRIFT` 输出 → 以正本为准覆盖（`mkdir -p ~/.zcode/agents && cp docs/superpowers/agents/*.md ~/.zcode/agents/`），并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
+   有 `DRIFT` 输出 → **先报告并请用户确认**（不要静默覆盖用户全局目录）；确认后先备份再覆盖：`mkdir -p ~/.zcode/agents.bak-$(date +%F) && cp ~/.zcode/agents/*.md ~/.zcode/agents.bak-$(date +%F)/ && cp docs/superpowers/agents/*.md ~/.zcode/agents/`；**覆盖后必须重启 ZCode 才生效**（注册表在进程启动时加载）；并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
 2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。定义在 ZCode 进程启动时加载——刚装或刚改过定义的，**重启 ZCode 才生效，开新会话无效**。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
+   **provider 绑定**：正本 `model:` 行是**本机 provider 绑定**（`account:` 前缀仅桌面端有；UUID provider 因机器而异）——本仓是公开仓，其他机器克隆后须先改这一行，否则该席派发会报 provider 不存在
+3. **会话权限模式与协调者血统**：记一行本会话 mode（应用库 `session.permission`，如 `{"mode":"yolo"}`）与协调者模型。非 yolo（acceptEdits／plan）时 `scout`／`implementer`／`finisher`／`sdd-verifier` 的 **Bash 可能整体未授权**（2026-12-04 实测：acceptEdits 下 Bash 整体未授权；plan 下只放行纯只读命令）——它们正文要求的跑测试／提交／探针会静默做不到；此时按 `meta-review-protocol.md` §5.2 降级（探针交协调者亲验）并在 progress.md 记 deviation，**不静默**。席位血统判据相对协调者（见 `meta-review-protocol.md` §4.3）：协调者非 GLM 时 `sdd-seat-minimax`／`reviewer` 视为同血统
 
-另记一行进 progress.md：**本会话推理档**。建议 `high`——协调者自身的推理与产出是主会话峰值里最大的一块（三次实测占 42–57%）；非 high 只提示，不阻塞。
+另记一行进 progress.md：**本会话推理档**。建议 `high`——协调者自身的推理与产出是主会话峰值里最大的一块（三次实测 #119／#121／#125 的会话读数占 42–57%，该读数未入仓）；非 high 只提示，不阻塞。
 
 ## 全程纪律
 

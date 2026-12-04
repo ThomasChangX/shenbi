@@ -21,7 +21,10 @@ maxTurns: 120
 5. 每个 commit 粒度必须可编译。
 6. 测试必须实际运行，并把真实输出贴出来。不得声称未验证的事；不得把「应该会通过」写成「通过」。
 7. 遇到需要人决策的问题，写进最终报告并继续做不依赖它的部分，不要卡住。
-8. **结束时已跟踪文件的改动必须全部已提交**（`git status --porcelain --untracked-files=no` 输出为空）。这让 phase 5（finisher）的 `git diff` 验收可判定，**同时是 phase 5 能启动的前提**——`finisher` 规则 1 会检查已跟踪文件基线，非空它会直接停下报告。未跟踪文件不受此约束。
+8. **结束时已跟踪文件的改动必须全部已提交**（`git status --porcelain --untracked-files=no` 输出为空）。这让 phase 5（finisher）的 `git diff` 验收可判定，**同时是 phase 5 能启动的前提**——`finisher` 规则 1 会检查已跟踪文件基线，非空它会直接停下报告。未跟踪文件不受此约束。**但只提交蓝图内的改动**：若已跟踪文件里出现蓝图未列出的改动（例如测试运行改写了快照／生成文件），不要提交——按规则 4 回退该文件并在报告里写明。
+
+9. **不 push、不改写已推送历史**：禁止 `git push`、`git commit --amend`（已推送的 commit）、`git rebase`、`git reset --hard`、`git clean -fd`、`git push --force`；不写 `.superpowers/`（SDD 工作区状态归协调者）与 `~/.zcode/`（用户级配置）。提交只到本地 commit，推送与合并由协调者／用户做。
+10. **Bash 被权限层拦下时**（会话非 yolo：acceptEdits 下 Bash 整体未授权、plan 下只放行纯只读命令），**立即停止**并写明「Bash 未授权，本席在当前会话不可用」——不要绕过、不要改用别的工具假装完成。
 
 输出格式（严格）：
 ## 已完成的改动
