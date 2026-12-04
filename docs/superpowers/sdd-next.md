@@ -64,8 +64,9 @@
      diff -q <(grep -v '^model:' "$f") <(grep -v '^model:' "$t") >/dev/null || echo "DRIFT $b"
    done
    ```
-   有 `DRIFT`／`MISSING` 输出 → **先报告并请用户确认**（不要静默覆盖用户全局目录）。确认后备份已存在的定义再覆盖，**并保留本机 `model:` 行**：
+   有 `DRIFT`／`MISSING` 输出 → **先报告并请用户确认**（不要静默覆盖用户全局目录）。确认后备份已存在的定义再覆盖，**并保留本机 `model:` 行**。「先确认」有机械闸：下面片段第一行在 `SEAT_INSTALL_CONFIRMED` 未设时直接中止、一个文件都不动——这个变量只能在得到用户明确同意后由你显式写上（命令行里看得见）：
    ```bash
+   : "${SEAT_INSTALL_CONFIRMED:?未取得用户确认——先把上面的 DRIFT／MISSING 清单报给用户，得到明确同意后以 SEAT_INSTALL_CONFIRMED=1 前缀重跑本片段}"
    bak="$HOME/.zcode/agents.bak-$(date +%Y%m%d-%H%M%S)"   # 带时分秒：同日二次安装不覆盖首份备份
    mkdir -p "$HOME/.zcode/agents" "$bak"
    # 先备份、后覆盖：备份文件数 ≠ 已存在的定义数就中止，一个都不覆盖
@@ -84,8 +85,8 @@
      mv "$t.new" "$t"
    done
    ```
-   **覆盖后隔一轮再派发**（2026-12-04 实测：修改既有定义的正文不必重启应用——注册表每轮开始时重读，同一轮内派发仍用旧正文；**新增**席位名才必须重启 ZCode）；派发后读 `~/.zcode/cli/agents/<会话 id>/<agentId>/metadata.json` 的 `profileSnapshot.systemPrompt` 与安装件比对；这条 deviation **等阶段 0 建好 progress.md 后再补记**（第二步不得提前创建该文件——它的首行必须是阶段 0 写的 ledger 标题）——ZCode 设置页「子智能体」能改这些文件，手改即漂移
-2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。**新增**席位名在应用进程启动时登记——刚**新建**的定义**重启 ZCode 才生效**（同一进程里隔一轮派发仍报 not found，2026-12-04 实测）；刚**修改**既有定义的正文的，隔一轮派发即生效、不必重启。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
+   **覆盖后隔一轮再派发**（2026-12-04 实测：修改既有定义的正文不必重启应用——注册表每轮开始时重读，同一轮内派发仍用旧正文；**新增**席位名才必须重启 ZCode）；派发后读 `~/.zcode/cli/agents/<会话 id>/<agentId>/metadata.json` 的 `profileSnapshot.systemPrompt` 与安装件比对；这条 deviation **等阶段 0 建好 progress.md 后再补记**（第二步不得提前创建该文件——它的首行必须是阶段 0 写的 ledger 标题）——ZCode 设置页「子智能体」能改这些文件，手改即漂移。**PR 未合并期间**这 8 个定义已经装在用户级目录、对所有会话可见——别的会话派发它们用的就是本分支版本；要回退用备份目录（`~/.zcode/agents.bak-<时间戳>/`）或分支提交里的旧正本
+2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。**新增**席位名在应用进程启动时登记——刚**新建**的定义**重启 ZCode 才生效**（同一进程里隔一轮派发仍报 not found，2026-12-04 实测）；刚**修改**既有定义的正文的，隔一轮派发即生效、不必重启。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）。**重启由用户在应用里手动完成**（退出再打开）——协调者不要用脚本替用户重启应用：2026-12-04 实测 `quit`／`SIGTERM` 都没让应用退出，自动重启段中止后应用停摆了 7.44 小时；需要重启就停下报告，用户恢复后按第一步「断点续跑」接上
    **provider 绑定**：正本 `model:` 行是**本机 provider 绑定**（`account:` 前缀仅桌面端有；UUID provider 因机器而异）——本仓是公开仓，其他机器克隆后须先改这一行，否则该席派发会报 provider 不存在
    **改过定义后重验**：按 `docs/superpowers/seat-probe-catalog.md` 重跑该席的对抗探针（夹具搭建、派发原文、预期与协调者复核命令全在目录里）；只重装、没改正文的探针可免
 3. **会话权限模式与协调者血统**：记一行本会话 mode（应用库 `session.permission`，如 `{"mode":"yolo"}`）与协调者模型。非 yolo（acceptEdits／plan）时 `scout`／`implementer`／`finisher`／`sdd-verifier` 的 **Bash 可能整体未授权**（2026-12-04 实测：acceptEdits 与 plan 下 Bash 都整体未授权——继承会话 plan 时连只读命令也被拦）——它们正文要求的跑测试／提交／探针会静默做不到；此时按 `meta-review-protocol.md` §5.2 降级：**机械只读探针**可由协调者亲验、回报标「亲验·未独立」；**裁决依据的核实**挂人工检查点（向用户报告并等确认）或等 yolo 会话再派验证席——协调者亲验是已知放大器（协议 §1）。deviation 等**阶段 0 建好 progress.md 后**再补记，**不静默**。席位血统判据相对协调者（见 `meta-review-protocol.md` §4.3 真值表）：协调者＝GLM → 无同血统席；＝MiniMax-M4 → `sdd-seat-minimax`／`reviewer` 同血统；＝DeepSeek → `sdd-seat-deepseek` 同血统
