@@ -28,7 +28,7 @@
 - **验证席血统随会话漂移**：定义不钉 `model` → 协调者切模型时验证席同变（2026-12-04 实测：协调者为 MiniMax-M4 时验证席即 MiniMax-M4，与 `reviewer`／`sdd-seat-minimax` 同血统）。验证是机械探针、不依赖血统；若要求验证席与被验席异血统，须在定义里钉 `model`（代价：换机器要改一行，公开仓的其他用户也要改）
 - **一致项高信，分歧项列仲裁清单交用户**；MiniMax 换 M4 的依据见 §9（方向性读数，非受控对照）
 - **定义与加载**：用户级 `~/.zcode/agents/`（正本 `docs/superpowers/agents/`，`/sdd-next` 启动时核对）。注册表在 ZCode 进程启动时加载——**新增或修改定义后必须重启 ZCode，开新会话无效**；派发前看「Available agent types」，没有该席位即按 §5.2 降级。**正本 `model:` 行是本机 provider 绑定**（`account:` 前缀仅桌面端有；UUID provider 因机器而异）——本仓为公开仓，其他用户须先改这一行；安装／覆盖 `~/.zcode/agents/` 前先备份并取得用户确认，覆盖后须重启 ZCode
-- **只读硬约束**：席位 `permissionMode: plan`，工具仅 Read／Grep／Glob／Bash，不设 Write／Edit——零编辑由权限层保证，不靠自觉。代价：plan 模式下权限层只放行纯只读命令（2026-12-04 实测：`echo` 通过，`python3 -c` 与任何写入被拦），**席位跑不了测试与脚本**——需执行才能核实的主张写成「待跑探针」，执行归验证席
+- **只读硬约束**：席位 `permissionMode: plan`，工具仅 Read／Grep／Glob／Bash，不设 Write／Edit——零编辑由权限层保证，不靠自觉。代价：**plan 的实际边界取决于「谁的 plan」与 cwd**（2026-12-04 四条实测）：①子 agent `permissionMode: plan` ＋ yolo 会话 ＋ cwd＝本仓 → `git status --porcelain --ignored` 放行（reviewer 探针）；②同上但 cwd＝`/tmp` 临时仓 → Bash **整体被拦**（sdd-seat-deepseek 探针）；③子 agent 继承**会话** `--mode plan`（无界面）→ Bash 整体被拦，连只读命令也不行（验证席探针）；④**会话** `--mode plan` 主 agent（cwd＝本仓）→ `git status`／`git log`／`git diff` 被拦，`grep`／`wc`／`diff` 放行（评分席实测）。**席位跑不了测试与脚本**——需执行才能核实的主张写成「待跑探针」，执行归验证席
 - **验证席继承会话权限**：`sdd-verifier` 不写 `permissionMode`——探针要跑解释器与测试，plan 与 acceptEdits 都做不到（后者 Bash 整体未授权）。会话权限不放行 Bash 时验证席不可用：退回核心区的协调者亲验，账本记明。**2026-12-04 实测**：会话 mode=edit 与 mode=plan 下验证席 Bash **整体未授权**（plan 连 `git rev-parse`／`git status --porcelain --ignored` 这类只读命令也被拦），验证席按正文规则立即停止并写明「Bash 未授权，本席在当前会话不可用」——**继承会话权限的四席（scout／implementer／finisher／sdd-verifier）实为 yolo 专用**
 
 ## 3. 运行纪律（席位 prompt 必含）
