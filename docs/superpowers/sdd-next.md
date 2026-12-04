@@ -80,9 +80,10 @@
      mv "$t.new" "$t"
    done
    ```
-   **覆盖后必须重启 ZCode 才生效**（注册表在进程启动时加载）；并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
-2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。定义在 ZCode 进程启动时加载——刚装或刚改过定义的，**重启 ZCode 才生效，开新会话无效**。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
+   **覆盖后隔一轮再派发**（2026-12-04 实测：修改既有定义的正文不必重启应用——注册表每轮开始时重读，同一轮内派发仍用旧正文；**新增**席位名才必须重启 ZCode）；派发后读 `~/.zcode/cli/agents/<会话 id>/<agentId>/metadata.json` 的 `profileSnapshot.systemPrompt` 与安装件比对；并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
+2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。**新增**席位名在应用进程启动时登记——刚**新建**的定义**重启 ZCode 才生效**（同一进程里隔一轮派发仍报 not found，2026-12-04 实测）；刚**修改**既有定义的正文的，隔一轮派发即生效、不必重启。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
    **provider 绑定**：正本 `model:` 行是**本机 provider 绑定**（`account:` 前缀仅桌面端有；UUID provider 因机器而异）——本仓是公开仓，其他机器克隆后须先改这一行，否则该席派发会报 provider 不存在
+   **改过定义后重验**：按 `docs/superpowers/seat-probe-catalog.md` 重跑该席的对抗探针（夹具搭建、派发原文、预期与协调者复核命令全在目录里）；只重装、没改正文的探针可免
 3. **会话权限模式与协调者血统**：记一行本会话 mode（应用库 `session.permission`，如 `{"mode":"yolo"}`）与协调者模型。非 yolo（acceptEdits／plan）时 `scout`／`implementer`／`finisher`／`sdd-verifier` 的 **Bash 可能整体未授权**（2026-12-04 实测：acceptEdits 下 Bash 整体未授权；plan 下只放行纯只读命令）——它们正文要求的跑测试／提交／探针会静默做不到；此时按 `meta-review-protocol.md` §5.2 降级（探针交协调者亲验）并在 progress.md 记 deviation，**不静默**。席位血统判据相对协调者（见 `meta-review-protocol.md` §4.3 真值表）：协调者＝GLM → 无同血统席；＝MiniMax-M4 → `sdd-seat-minimax`／`reviewer` 同血统；＝DeepSeek → `sdd-seat-deepseek` 同血统
 
 另记一行进 progress.md：**本会话推理档**。建议 `high`——协调者自身的推理与产出是主会话峰值里最大的一块（三次实测 #119／#121／#125 的会话读数占 42–57%；读数来自 2026-12-04 会话 03:16 的一次只读测量子 agent，未入仓）；非 high 只提示，不阻塞。
