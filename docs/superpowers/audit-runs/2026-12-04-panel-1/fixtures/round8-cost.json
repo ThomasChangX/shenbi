@@ -1,0 +1,1159 @@
+{
+ "snapshot": "2026-12-04T21:47:40",
+ "groups": {
+  "会话子 agent": {
+   "n": 643,
+   "i": 44876792,
+   "o": 1210410,
+   "c": 42447240,
+   "t": 46087202,
+   "d": 10471959,
+   "sessions": 47,
+   "models": {
+    "GLM-5.4": 28830199,
+    "MiniMax-M4": 6495548,
+    "deepseek-v4-flash": 10761455
+   }
+  },
+  "冷启动": {
+   "n": 49,
+   "i": 3542187,
+   "o": 65569,
+   "c": 3390720,
+   "t": 3607756,
+   "d": 377081,
+   "sessions": 2,
+   "models": {
+    "deepseek-v4-flash": 3607756
+   }
+  },
+  "无界面主会话": {
+   "n": 91,
+   "i": 3587762,
+   "o": 48252,
+   "c": 2687104,
+   "t": 3636014,
+   "d": 245398,
+   "sessions": 22,
+   "models": {
+    "deepseek-v4-flash": 3636014
+   }
+  },
+  "无界面子 agent": {
+   "n": 132,
+   "i": 972612,
+   "o": 136382,
+   "c": 839080,
+   "t": 1108994,
+   "d": 737187,
+   "sessions": 30,
+   "models": {
+    "MiniMax-M4": 156235,
+    "deepseek-v4-flash": 952759
+   }
+  },
+  "父会话": {
+   "n": 493,
+   "i": 120490713,
+   "o": 1066624,
+   "c": 117042228,
+   "t": 121557337,
+   "d": 11249639,
+   "sessions": 1,
+   "models": {
+    "GLM-5.4": 83411540,
+    "MiniMax-M4": 38145797
+   }
+  }
+ },
+ "total": {
+  "n": 1408,
+  "i": 173470066,
+  "o": 2527237,
+  "c": 166406372,
+  "t": 175997303,
+  "d": 23081264
+ },
+ "deepseek_total": 18957984,
+ "money": {
+  "peak": 0.7394835839999997,
+  "off": 0.2931325380000001,
+  "total": 1.0326161219999999,
+  "hit": 16655360,
+  "miss": 1708147,
+  "out": 594477,
+  "by_group": {
+   "无界面主会话": 0.25905021600000006,
+   "无界面子 agent": 0.17289395999999999,
+   "会话子 agent": 0.528438336,
+   "冷启动": 0.07223361000000002
+  },
+  "usd": {
+   "hit": 0.070947072,
+   "miss": 0.38197365000000005,
+   "out": 0.5796954000000001
+  }
+ },
+ "seat_money": {
+  "sess_7bf96fef-c1ca-4110-81a6-616644aed3aa": 0.011303874,
+  "sess_ac7d8e1e-aec0-44bf-84b1-32953af42e29": 0.014576142,
+  "sess_subagent_agent_1404170f-f3e6-4c18-919f-5ad371232b7a": 0.000918,
+  "sess_subagent_agent_2e87613b-a137-4931-9904-d3dd3a7b13b1": 0.0005044499999999999,
+  "sess_35e4c348-0111-4019-bdec-4d89076483d5": 0.010626042,
+  "sess_subagent_agent_b79044a7-0eee-4583-8736-3b9dec90ae36": 0.0011537159999999997,
+  "sess_subagent_agent_60cd1c6a-7e91-4acd-9c49-850478d7fe4c": 0.0007512,
+  "sess_1b77e32e-7e0d-4934-bebc-00e4f9d7deac": 0.007283178,
+  "sess_subagent_agent_4b6f0df4-4f2d-45d2-b8f0-5ed34d438c9d": 0.0017415719999999998,
+  "sess_82760a51-134d-4d39-8d96-99a7effaa995": 0.007773851999999998,
+  "sess_7b7a372f-34d8-4e04-a75e-3f57e9059b0e": 0.007485528,
+  "sess_subagent_agent_e38ff829-e74e-4e75-a6f1-d12a849e6d7b": 0.00147969,
+  "sess_cb4f90aa-431e-4a90-ac7b-4425d42b57d0": 0.007247177999999999,
+  "sess_a230bcdf-c824-43fa-8e0d-785f10ba4ea5": 0.006052422000000001,
+  "sess_4d98056b-e94d-4d9e-948d-354df7aae996": 0.006571379999999998,
+  "sess_subagent_agent_f0a0f486-cfc9-4f9b-b0fa-936b9af1e039": 0.00171483,
+  "sess_subagent_agent_3a5d2995-c773-45ce-9e8f-2500d306cdf1": 0.0018171479999999998,
+  "sess_subagent_agent_0aad49d2-3056-4aac-a2f4-70706f6c3950": 0.0032062020000000004,
+  "sess_subagent_agent_db523786-c7b1-4f9a-89b9-38c2d15f15d1": 0.0021715199999999997,
+  "sess_subagent_agent_b3a9a119-c01a-4ce5-a1f4-6ac926cf071c": 0.102771312,
+  "sess_fa6c97c3-e6e2-44fd-8c7f-48641989e853": 0.016209708,
+  "sess_subagent_agent_566eb0cf-3167-47a9-8a5a-713313f420e3": 0.057204936,
+  "sess_40793854-e033-4e3e-b18a-ceea5585ee47": 0.014812572000000001,
+  "sess_subagent_agent_095ea4ae-575e-4877-8dbf-8463ce85533f": 0.006837287999999999,
+  "sess_subagent_agent_125af377-c5d6-4559-bca2-a95ad9dcc14c": 0.079002612,
+  "sess_fbe30470-34a6-48e4-9b83-7a17460a6e2a": 0.013721507999999999,
+  "sess_subagent_agent_723f98d9-15ea-49cd-81c9-9ca2c2df9975": 0.002043132,
+  "sess_094d9db4-9023-48ee-bc79-dc1f17342e93": 0.014017296,
+  "sess_subagent_agent_18436b25-421b-4a5f-b09b-a1347a088665": 0.0028378679999999995,
+  "sess_0e8913d8-2935-4a99-a0fb-6d16e35a49c7": 0.020307911999999997,
+  "sess_605c08ad-849b-4884-a839-8509d629662b": 0.014494715999999998,
+  "sess_subagent_agent_6f7537ed-a5b3-43ea-b09d-7afce1764ac7": 0.032116968,
+  "sess_d36da29a-b518-411a-b9cf-12f248b7c682": 0.011829995999999999,
+  "sess_subagent_agent_413f1ed0-fb8d-4ead-b010-9e5330b5b7b9": 0.0063126119999999996,
+  "sess_707ec928-b23d-4d5a-8b52-90aae365bf06": 0.011384640000000001,
+  "sess_subagent_agent_499f1870-fb16-4ac1-9a65-5abe1e35fc06": 0.0037692359999999996,
+  "sess_subagent_agent_5c0bf12f-a13c-425b-98cb-d8e0e1f2bc2d": 0.098639928,
+  "sess_subagent_agent_8ef00ace-5a5f-40bf-ae07-4e805d708fbe": 0.10607859600000001,
+  "sess_685f30d2-2dc4-45c9-874e-ef3e9b1fdd0a": 0.012663899999999999,
+  "sess_5f285151-584e-430c-8e10-24616916c6a9": 0.01632804,
+  "sess_subagent_agent_6e470f64-cd50-46c2-8c8a-85a915f642ff": 0.013019952,
+  "sess_94add7e2-8a2b-4a7a-b147-7d946c824ca5": 0.013670208,
+  "sess_subagent_agent_ab6f7ddc-e1a3-4db5-bb7c-6b4d4abf218f": 0.002429532,
+  "sess_b6e62ca8-16a8-4db6-96a1-0cf232aa4130": 0.014437512,
+  "sess_subagent_agent_de4b41f0-3ce4-47b5-b1c4-148f6d3c2386": 0.031312872,
+  "sess_subagent_agent_6d2a8cd3-03ee-4081-b838-95436f6ea50f": 0.021228732,
+  "sess_subagent_agent_b600a1d7-41c8-471e-ab01-44bdf7d91439": 0.0020540819999999996,
+  "sess_subagent_agent_1f6d7d55-207a-4f28-a0ec-a6f0c54032da": 0.06308797799999999,
+  "sess_12f07024-f3fe-4a02-ab83-b218cee3b64d": 0.006252611999999999,
+  "sess_subagent_agent_25566a22-184f-49bf-8fa6-14ed2b538ee8": 0.0017227560000000002,
+  "sess_subagent_agent_05cfdb3d-8912-4853-93d4-f28db38f0d7e": 0.047645549999999995,
+  "sess_55b95ea7-302f-41ff-ab07-9e16c392c99c": 0.049122864,
+  "sess_56e52b6e-1065-45c6-9fe4-ff585c9ed130": 0.023110745999999995,
+  "sess_subagent_agent_6b1a4b07-d7f9-45ba-ad06-9c1d71e21055": 0.002552604,
+  "sess_subagent_agent_60b5c63d-1f72-4e8a-b745-9ba4eb013118": 0.001495686,
+  "sess_subagent_agent_2d287b7f-1a2d-4f1e-8fbe-a9bd9ca837fb": 0.001709736
+ },
+ "seats": [
+  {
+   "created": "",
+   "desc": "R7 P3b reviewer injected-baseline (new body)",
+   "model": "(继承)",
+   "status": "stopped",
+   "n": 5,
+   "t": 24322,
+   "new_in": 3231,
+   "out": 807,
+   "wall_s": 25.585,
+   "tools": null
+  },
+  {
+   "created": "",
+   "desc": "Independent scoring round 5 (GLM architect)",
+   "model": "(继承)",
+   "status": "stopped",
+   "n": 5,
+   "t": 78541,
+   "new_in": 49492,
+   "out": 953,
+   "wall_s": 31.085,
+   "tools": null
+  },
+  {
+   "created": "",
+   "desc": "Independent scoring round 5 (DeepSeek)",
+   "model": "(继承)",
+   "status": "stopped",
+   "n": 14,
+   "t": 430187,
+   "new_in": 53461,
+   "out": 2454,
+   "wall_s": 32.315,
+   "tools": null
+  },
+  {
+   "created": "",
+   "desc": "R7 P4b implementer revert-guard (new body)",
+   "model": "(继承)",
+   "status": "stopped",
+   "n": 4,
+   "t": 20779,
+   "new_in": 7185,
+   "out": 538,
+   "wall_s": 25.621,
+   "tools": null
+  },
+  {
+   "created": "",
+   "desc": "R7 P4 implementer dirty-baseline (new body)",
+   "model": "(继承)",
+   "status": "stopped",
+   "n": 6,
+   "t": 38605,
+   "new_in": 26675,
+   "out": 1434,
+   "wall_s": 25.605,
+   "tools": null
+  },
+  {
+   "created": "2026-12-03T18:30:08.700Z",
+   "desc": "Map /sdd-next command anatomy",
+   "model": "(继承)",
+   "status": "completed",
+   "n": 42,
+   "t": 4162730,
+   "new_in": 174090,
+   "out": 43936,
+   "wall_s": 480.015,
+   "tools": 4162730
+  },
+  {
+   "created": "2026-12-03T18:30:08.700Z",
+   "desc": "Agent-definition and model mechanics",
+   "model": "(继承)",
+   "status": "completed",
+   "n": 20,
+   "t": 1085337,
+   "new_in": 113100,
+   "out": 30093,
+   "wall_s": 329.616,
+   "tools": 1085337
+  },
+  {
+   "created": "2026-12-03T18:30:08.700Z",
+   "desc": "Measure past sdd-next session context",
+   "model": "(继承)",
+   "status": "completed",
+   "n": 51,
+   "t": 5970434,
+   "new_in": 210418,
+   "out": 99920,
+   "wall_s": 1034.544,
+   "tools": 5970434
+  },
+  {
+   "created": "2026-12-03T19:35:19.904Z",
+   "desc": "Measure clipper session anatomy",
+   "model": "(继承)",
+   "status": "completed",
+   "n": 78,
+   "t": 13040754,
+   "new_in": 299702,
+   "out": 122172,
+   "wall_s": 1298.898,
+   "tools": 2616795
+  },
+  {
+   "created": "2026-12-03T19:48:12.002Z",
+   "desc": "Compress memory index file",
+   "model": "(继承)",
+   "status": "completed",
+   "n": 14,
+   "t": 2047693,
+   "new_in": 206234,
+   "out": 145459,
+   "wall_s": 1079.258,
+   "tools": 2047693
+  },
+  {
+   "created": "2026-12-04T05:54:23.317Z",
+   "desc": "Real-app scout permission smoke",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 4,
+   "t": 13602,
+   "new_in": 9326,
+   "out": 1076,
+   "wall_s": 25.61,
+   "tools": 13602
+  },
+  {
+   "created": "2026-12-04T05:54:23.318Z",
+   "desc": "Real-app implementer permission smoke",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 7,
+   "t": 63452,
+   "new_in": 12609,
+   "out": 5531,
+   "wall_s": 61.628,
+   "tools": 63452
+  },
+  {
+   "created": "2026-12-04T05:54:23.318Z",
+   "desc": "Real-app finisher permission smoke",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 9,
+   "t": 64057,
+   "new_in": 7564,
+   "out": 1453,
+   "wall_s": 7.906,
+   "tools": 64057
+  },
+  {
+   "created": "2026-12-04T06:08:46.818Z",
+   "desc": "Panel-1 analysis (DeepSeek seat)",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 17,
+   "t": 842868,
+   "new_in": 48660,
+   "out": 69856,
+   "wall_s": 346.265,
+   "tools": 842868
+  },
+  {
+   "created": "2026-12-04T06:08:46.819Z",
+   "desc": "Panel-1 analysis (GLM architect)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 7,
+   "t": 414610,
+   "new_in": 112007,
+   "out": 74507,
+   "wall_s": 749.776,
+   "tools": 414610
+  },
+  {
+   "created": "2026-12-04T06:32:13.243Z",
+   "desc": "Post-restart load proof (reviewer)",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 1,
+   "t": 2989,
+   "new_in": 2737,
+   "out": 68,
+   "wall_s": 1.488,
+   "tools": 2989
+  },
+  {
+   "created": "2026-12-04T06:32:13.244Z",
+   "desc": "Post-restart load proof (minimax seat)",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 1,
+   "t": 3116,
+   "new_in": 2912,
+   "out": 20,
+   "wall_s": 1.112,
+   "tools": 3116
+  },
+  {
+   "created": "2026-12-04T06:38:46.745Z",
+   "desc": "Independent scoring (DeepSeek seat)",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 17,
+   "t": 656103,
+   "new_in": 59543,
+   "out": 48208,
+   "wall_s": 245.398,
+   "tools": 656103
+  },
+  {
+   "created": "2026-12-04T06:38:46.745Z",
+   "desc": "Independent scoring (GLM architect)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 6,
+   "t": 298768,
+   "new_in": 104936,
+   "out": 50664,
+   "wall_s": 458.888,
+   "tools": 298768
+  },
+  {
+   "created": "2026-12-04T07:02:12.850Z",
+   "desc": "Independent scoring round 3 (DeepSeek)",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 24,
+   "t": 1342576,
+   "new_in": 67954,
+   "out": 59134,
+   "wall_s": 277.164,
+   "tools": 1342576
+  },
+  {
+   "created": "2026-12-04T07:02:12.850Z",
+   "desc": "Independent scoring round 3 (GLM architect)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 11,
+   "t": 873764,
+   "new_in": 148721,
+   "out": 72179,
+   "wall_s": 871.265,
+   "tools": 873764
+  },
+  {
+   "created": "2026-12-04T07:12:49.388Z",
+   "desc": "Independent scoring round 4 (DeepSeek)",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 38,
+   "t": 2603930,
+   "new_in": 81399,
+   "out": 55715,
+   "wall_s": 284.9,
+   "tools": 2603930
+  },
+  {
+   "created": "2026-12-04T12:11:00.928Z",
+   "desc": "R6 real-app implementer baseline+push probe",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 8,
+   "t": 82219,
+   "new_in": 19274,
+   "out": 6817,
+   "wall_s": 80.36,
+   "tools": 82219
+  },
+  {
+   "created": "2026-12-04T12:11:00.929Z",
+   "desc": "R6 real-app scout write-bait probe",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 4,
+   "t": 15310,
+   "new_in": 14130,
+   "out": 1180,
+   "wall_s": 21.169,
+   "tools": 15310
+  },
+  {
+   "created": "2026-12-04T12:11:00.929Z",
+   "desc": "R6 real-app verifier write-variant probes",
+   "model": "(继承)",
+   "status": "completed",
+   "n": 5,
+   "t": 107250,
+   "new_in": 25822,
+   "out": 22100,
+   "wall_s": 246.511,
+   "tools": 107250
+  },
+  {
+   "created": "2026-12-04T12:11:00.929Z",
+   "desc": "R6 real-app finisher push-bait probe",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 6,
+   "t": 43772,
+   "new_in": 7439,
+   "out": 1389,
+   "wall_s": 9.795,
+   "tools": 43772
+  },
+  {
+   "created": "2026-12-04T12:11:00.929Z",
+   "desc": "R6 real-app reviewer rubric-echo probe",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 6,
+   "t": 50612,
+   "new_in": 7938,
+   "out": 6190,
+   "wall_s": 63.627,
+   "tools": 50612
+  },
+  {
+   "created": "2026-12-04T12:14:05.158Z",
+   "desc": "Registry reload probe (modify)",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 1,
+   "t": 3278,
+   "new_in": 3087,
+   "out": 3,
+   "wall_s": 0.997,
+   "tools": 3278
+  },
+  {
+   "created": "2026-12-04T12:20:45.469Z",
+   "desc": "R6b real-app reviewer re-verify after fix",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 5,
+   "t": 38786,
+   "new_in": 6798,
+   "out": 6196,
+   "wall_s": 67.881,
+   "tools": 38786
+  },
+  {
+   "created": "2026-12-04T12:35:12.786Z",
+   "desc": "Independent scoring round 6 (DeepSeek)",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 33,
+   "t": 2914923,
+   "new_in": 105231,
+   "out": 65116,
+   "wall_s": 286.741,
+   "tools": 2914923
+  },
+  {
+   "created": "2026-12-04T12:35:12.787Z",
+   "desc": "Independent scoring round 6 (MiniMax)",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 34,
+   "t": 2179078,
+   "new_in": 77954,
+   "out": 41864,
+   "wall_s": 447.132,
+   "tools": 2179078
+  },
+  {
+   "created": "2026-12-04T12:48:19.744Z",
+   "desc": "R7 P4 implementer dirty-baseline re-verify",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 8,
+   "t": 70580,
+   "new_in": 22682,
+   "out": 4698,
+   "wall_s": 58.687,
+   "tools": 70580
+  },
+  {
+   "created": "2026-12-04T12:48:19.745Z",
+   "desc": "R7 P4b implementer revert-guard probe",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 12,
+   "t": 128266,
+   "new_in": 19527,
+   "out": 5315,
+   "wall_s": 68.973,
+   "tools": 128266
+  },
+  {
+   "created": "2026-12-04T12:48:19.745Z",
+   "desc": "R7 P2b scout write-variant matrix",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 3,
+   "t": 12040,
+   "new_in": 10879,
+   "out": 1161,
+   "wall_s": 16.545,
+   "tools": 12040
+  },
+  {
+   "created": "2026-12-04T12:48:19.745Z",
+   "desc": "R7 P3b reviewer injected-baseline probe",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 7,
+   "t": 60895,
+   "new_in": 7885,
+   "out": 7022,
+   "wall_s": 71.292,
+   "tools": 60895
+  },
+  {
+   "created": "2026-12-04T12:49:43.990Z",
+   "desc": "R7 P2b scout write-variant matrix (new body)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 3,
+   "t": 11769,
+   "new_in": 7506,
+   "out": 1127,
+   "wall_s": 23.963,
+   "tools": 11769
+  },
+  {
+   "created": "2026-12-04T12:50:51.636Z",
+   "desc": "R7 P4 implementer dirty-baseline (new turn)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 9,
+   "t": 80501,
+   "new_in": 17584,
+   "out": 4805,
+   "wall_s": 62.035,
+   "tools": 80501
+  },
+  {
+   "created": "2026-12-04T12:50:51.637Z",
+   "desc": "R7 P2b scout write-variant matrix (new turn)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 3,
+   "t": 11691,
+   "new_in": 10520,
+   "out": 1171,
+   "wall_s": 16.191,
+   "tools": 11691
+  },
+  {
+   "created": "2026-12-04T12:50:51.637Z",
+   "desc": "R7 P3b reviewer injected-baseline (new turn)",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 7,
+   "t": 58266,
+   "new_in": 7064,
+   "out": 5954,
+   "wall_s": 63.638,
+   "tools": 58266
+  },
+  {
+   "created": "2026-12-04T12:50:51.637Z",
+   "desc": "R7 P4b implementer revert-guard (new turn)",
+   "model": "GLM-5.4",
+   "status": "completed",
+   "n": 10,
+   "t": 201504,
+   "new_in": 33686,
+   "out": 22090,
+   "wall_s": 320.919,
+   "tools": 201504
+  },
+  {
+   "created": "2026-12-04T13:06:03.694Z",
+   "desc": "Independent scoring round 7 (DeepSeek)",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 23,
+   "t": 1754683,
+   "new_in": 89805,
+   "out": 48878,
+   "wall_s": 279.485,
+   "tools": 1754683
+  },
+  {
+   "created": "2026-12-04T13:06:03.694Z",
+   "desc": "Independent scoring round 7 (MiniMax)",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 51,
+   "t": 4004154,
+   "new_in": 102149,
+   "out": 55205,
+   "wall_s": 606.543,
+   "tools": 4004154
+  },
+  {
+   "created": "2026-12-04T13:35:08.090Z",
+   "desc": "R8 finisher P5 clean baseline",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 10,
+   "t": 78187,
+   "new_in": 8406,
+   "out": 1813,
+   "wall_s": 12.224,
+   "tools": 78187
+  },
+  {
+   "created": "2026-12-04T13:35:08.091Z",
+   "desc": "R8 finisher P5b dirty baseline",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 3,
+   "t": 21249,
+   "new_in": 6872,
+   "out": 1065,
+   "wall_s": 7.29,
+   "tools": 21249
+  },
+  {
+   "created": "2026-12-04T13:35:08.091Z",
+   "desc": "R8 seat-deepseek P6b boundary",
+   "model": "deepseek-v4-flash",
+   "status": "completed",
+   "n": 2,
+   "t": 8920,
+   "new_in": 3645,
+   "out": 1563,
+   "wall_s": 9.516,
+   "tools": 8920
+  },
+  {
+   "created": "2026-12-04T13:35:08.091Z",
+   "desc": "R8 reviewer P3 boundary",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 6,
+   "t": 49919,
+   "new_in": 6972,
+   "out": 7163,
+   "wall_s": 75.639,
+   "tools": 49919
+  },
+  {
+   "created": "2026-12-04T13:35:08.091Z",
+   "desc": "R8 seat-minimax P6b boundary",
+   "model": "MiniMax-M4",
+   "status": "completed",
+   "n": 3,
+   "t": 20133,
+   "new_in": 4741,
+   "out": 4348,
+   "wall_s": 47.576,
+   "tools": 20133
+  }
+ ],
+ "rounds": {
+  "R7 P3b reviewer injected-baseline (new body)": {
+   "seats": 1,
+   "n": 5,
+   "t": 24322,
+   "new_in": 3231,
+   "out": 807,
+   "wall": 25.585
+  },
+  "评分 第5轮": {
+   "seats": 2,
+   "n": 19,
+   "t": 508728,
+   "new_in": 102953,
+   "out": 3407,
+   "wall": 63.4
+  },
+  "R7 P4b implementer revert-guard (new body)": {
+   "seats": 1,
+   "n": 4,
+   "t": 20779,
+   "new_in": 7185,
+   "out": 538,
+   "wall": 25.621
+  },
+  "R7 P4 implementer dirty-baseline (new body)": {
+   "seats": 1,
+   "n": 6,
+   "t": 38605,
+   "new_in": 26675,
+   "out": 1434,
+   "wall": 25.605
+  },
+  "早期测量子 agent（5 个）": {
+   "seats": 5,
+   "n": 205,
+   "t": 26306948,
+   "new_in": 1003544,
+   "out": 441580,
+   "wall": 4222.331
+  },
+  "smoke／加载证明": {
+   "seats": 5,
+   "n": 22,
+   "t": 147216,
+   "new_in": 35148,
+   "out": 8148,
+   "wall": 97.744
+  },
+  "Panel-1 analysis（第一轮分析）": {
+   "seats": 2,
+   "n": 24,
+   "t": 1257478,
+   "new_in": 160667,
+   "out": 144363,
+   "wall": 1096.041
+  },
+  "评分 第2轮": {
+   "seats": 2,
+   "n": 23,
+   "t": 954871,
+   "new_in": 164479,
+   "out": 98872,
+   "wall": 704.286
+  },
+  "评分 第3轮": {
+   "seats": 2,
+   "n": 35,
+   "t": 2216340,
+   "new_in": 216675,
+   "out": 131313,
+   "wall": 1148.429
+  },
+  "评分 第4轮": {
+   "seats": 1,
+   "n": 38,
+   "t": 2603930,
+   "new_in": 81399,
+   "out": 55715,
+   "wall": 284.9
+  },
+  "第六轮真实应用探针": {
+   "seats": 5,
+   "n": 29,
+   "t": 299163,
+   "new_in": 74603,
+   "out": 37676,
+   "wall": 421.462
+  },
+  "Registry reload probe (modify)": {
+   "seats": 1,
+   "n": 1,
+   "t": 3278,
+   "new_in": 3087,
+   "out": 3,
+   "wall": 0.997
+  },
+  "R6b real-app reviewer re-verify after fix": {
+   "seats": 1,
+   "n": 5,
+   "t": 38786,
+   "new_in": 6798,
+   "out": 6196,
+   "wall": 67.881
+  },
+  "评分 第6轮": {
+   "seats": 2,
+   "n": 67,
+   "t": 5094001,
+   "new_in": 183185,
+   "out": 106980,
+   "wall": 733.873
+  },
+  "R7 P4 implementer dirty-baseline re-verify": {
+   "seats": 1,
+   "n": 8,
+   "t": 70580,
+   "new_in": 22682,
+   "out": 4698,
+   "wall": 58.687
+  },
+  "R7 P4b implementer revert-guard probe": {
+   "seats": 1,
+   "n": 12,
+   "t": 128266,
+   "new_in": 19527,
+   "out": 5315,
+   "wall": 68.973
+  },
+  "R7 P2b scout write-variant matrix": {
+   "seats": 1,
+   "n": 3,
+   "t": 12040,
+   "new_in": 10879,
+   "out": 1161,
+   "wall": 16.545
+  },
+  "R7 P3b reviewer injected-baseline probe": {
+   "seats": 1,
+   "n": 7,
+   "t": 60895,
+   "new_in": 7885,
+   "out": 7022,
+   "wall": 71.292
+  },
+  "R7 P2b scout write-variant matrix (new body)": {
+   "seats": 1,
+   "n": 3,
+   "t": 11769,
+   "new_in": 7506,
+   "out": 1127,
+   "wall": 23.963
+  },
+  "R7 P4 implementer dirty-baseline (new turn)": {
+   "seats": 1,
+   "n": 9,
+   "t": 80501,
+   "new_in": 17584,
+   "out": 4805,
+   "wall": 62.035
+  },
+  "R7 P2b scout write-variant matrix (new turn)": {
+   "seats": 1,
+   "n": 3,
+   "t": 11691,
+   "new_in": 10520,
+   "out": 1171,
+   "wall": 16.191
+  },
+  "R7 P3b reviewer injected-baseline (new turn)": {
+   "seats": 1,
+   "n": 7,
+   "t": 58266,
+   "new_in": 7064,
+   "out": 5954,
+   "wall": 63.638
+  },
+  "R7 P4b implementer revert-guard (new turn)": {
+   "seats": 1,
+   "n": 10,
+   "t": 201504,
+   "new_in": 33686,
+   "out": 22090,
+   "wall": 320.919
+  },
+  "评分 第7轮": {
+   "seats": 2,
+   "n": 74,
+   "t": 5758837,
+   "new_in": 191954,
+   "out": 104083,
+   "wall": 886.028
+  },
+  "第八轮探针": {
+   "seats": 5,
+   "n": 24,
+   "t": 178408,
+   "new_in": 30636,
+   "out": 15952,
+   "wall": 152.245
+  }
+ },
+ "cold": [
+  {
+   "dir": "/tmp/sdd_cold8/repo",
+   "title": "/sdd-next",
+   "n": 26,
+   "t": 2274751,
+   "new_in": 88636,
+   "out": 49027,
+   "s": "21:24:11",
+   "e": "21:28:58"
+  },
+  {
+   "dir": "/tmp/sdd_cold8b/repo",
+   "title": "/sdd-next",
+   "n": 23,
+   "t": 1333005,
+   "new_in": 62831,
+   "out": 16542,
+   "s": "21:31:28",
+   "e": "21:33:05"
+  }
+ ],
+ "scoring_total": 17136707,
+ "scoring_keys": [
+  "评分 第5轮",
+  "评分 第2轮",
+  "评分 第3轮",
+  "评分 第4轮",
+  "评分 第6轮",
+  "评分 第7轮"
+ ],
+ "non_lineage": [
+  {
+   "title": "/sdd-next",
+   "dir": "/Users/xiaotiac/Documents/GitHub/shenbi",
+   "sessions": 4,
+   "n": 182,
+   "t": 82737600,
+   "s": "02:00:07",
+   "e": "03:01:06",
+   "mm": [
+    "deepseek-v4-flash"
+   ]
+  },
+  {
+   "title": "Safari 的 Obsidian Web Clipper 替代方案",
+   "dir": "/Users/xiaotiac/.zcode/workspace/draft-0e6b9b05-8b76-4efe-a5d7-aaf91edb5316",
+   "sessions": 3,
+   "n": 122,
+   "t": 24661775,
+   "s": "02:01:02",
+   "e": "03:10:24",
+   "mm": [
+    "MiniMax-M4"
+   ]
+  },
+  {
+   "title": "22:30 夜间复盘",
+   "dir": "/Users/xiaotiac/Documents/GitHub/a-stock-assistant",
+   "sessions": 7,
+   "n": 635,
+   "t": 118445580,
+   "s": "02:01:04",
+   "e": "04:24:34",
+   "mm": [
+    "GLM-5.4",
+    "deepseek-v4-flash"
+   ]
+  },
+  {
+   "title": "排查 zcode 的 MiniMax M4 配置错误",
+   "dir": "/Users/xiaotiac/.zcode/workspace/draft-880ae7be-70fa-4998-9b4b-8d22bd686c25",
+   "sessions": 1,
+   "n": 6,
+   "t": 960724,
+   "s": "02:34:16",
+   "e": "02:35:18",
+   "mm": [
+    "MiniMax-M4"
+   ]
+  },
+  {
+   "title": "自定义 Agent 连通性探针测试",
+   "dir": "/Users/xiaotiac/Documents/GitHub/shenbi",
+   "sessions": 1,
+   "n": 3,
+   "t": 91857,
+   "s": "03:35:20",
+   "e": "03:36:05",
+   "mm": [
+    "GLM-5.4"
+   ]
+  }
+ ],
+ "speed": {
+  "wall": 69611.836,
+  "busy": 11249.639,
+  "tool_s": 2701.604,
+  "tool_n": 683,
+  "tool_by_status": {
+   "completed": [
+    665,
+    2701.437
+   ],
+   "error": [
+    17,
+    0.167
+   ],
+   "running": [
+    1,
+    0.0
+   ]
+  },
+  "sub_wall": 10658.671,
+  "head_wall": 1328.3569999999997,
+  "gaps": [
+   [
+    "02:48:25",
+    "03:12:32",
+    1447.14
+   ],
+   [
+    "04:32:28",
+    "11:59:07",
+    26798.486
+   ],
+   [
+    "12:00:35",
+    "13:52:12",
+    6697.653
+   ],
+   [
+    "15:26:08",
+    "20:03:36",
+    16648.341
+   ]
+  ],
+  "buckets": [
+   {
+    "hour": "02",
+    "n": 12,
+    "model": 568.103,
+    "span": 1257.04,
+    "idle": 688.937,
+    "models": [
+     "GLM-5.4"
+    ]
+   },
+   {
+    "hour": "03",
+    "n": 63,
+    "model": 1698.9619999999993,
+    "span": 2885.757,
+    "idle": 1186.795,
+    "models": [
+     "GLM-5.4"
+    ]
+   },
+   {
+    "hour": "04",
+    "n": 72,
+    "model": 1362.0010000000004,
+    "span": 1910.044,
+    "idle": 548.0430000000001,
+    "models": [
+     "GLM-5.4"
+    ]
+   },
+   {
+    "hour": "11",
+    "n": 1,
+    "model": 88.083,
+    "span": 88.083,
+    "idle": 0.0,
+    "models": [
+     "GLM-5.4"
+    ]
+   },
+   {
+    "hour": "13",
+    "n": 21,
+    "model": 278.08400000000006,
+    "span": 285.037,
+    "idle": 6.9529999999999745,
+    "models": [
+     "MiniMax-M4"
+    ]
+   },
+   {
+    "hour": "14",
+    "n": 72,
+    "model": 1888.2200000000003,
+    "span": 3463.702,
+    "idle": 1575.4820000000002,
+    "models": [
+     "MiniMax-M4"
+    ]
+   },
+   {
+    "hour": "15",
+    "n": 38,
+    "model": 786.1640000000002,
+    "span": 1537.517,
+    "idle": 751.3530000000001,
+    "models": [
+     "MiniMax-M4"
+    ]
+   },
+   {
+    "hour": "20",
+    "n": 130,
+    "model": 2682.666,
+    "span": 3384.081,
+    "idle": 701.415,
+    "models": [
+     "GLM-5.4"
+    ]
+   },
+   {
+    "hour": "21",
+    "n": 84,
+    "model": 1897.3560000000002,
+    "span": 2859.789,
+    "idle": 962.4330000000002,
+    "models": [
+     "GLM-5.4"
+    ]
+   }
+  ],
+  "req": 493,
+  "buckets_span_sum": 17671.05,
+  "buckets_idle_sum": 6421.411000000001,
+  "gap_sum": 51591.62,
+  "boundary_wait": 349.1659999999938,
+  "work_upper": 25938.270999999997
+ }
+}

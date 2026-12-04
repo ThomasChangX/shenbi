@@ -90,6 +90,10 @@ line-length = 100
 target-version = "py311"
 exclude = [
     "novel-output/",
+    # audit-run 的 fixtures/ 是逐字节抢救的证据工件（sha256 入账，见
+    # docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/README-sandbox.md），
+    # 不是仓库源码：不参与 ruff check / ruff format，改写即破坏证据链。
+    "docs/superpowers/audit-runs/*/fixtures/",
 ]
 
 [tool.ruff.lint]
