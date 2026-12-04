@@ -70,15 +70,21 @@
    for f in docs/superpowers/agents/*.md; do
      b=$(basename "$f"); t="$HOME/.zcode/agents/$b"
      if [ -e "$t" ]; then cp "$t" "$HOME/.zcode/agents.bak-$(date +%F)/"; keep=$(grep '^model:' "$t" || true); else keep=""; fi
-     awk -v m="$keep" '/^model:/ { print (m != "" ? m : $0); next } { print }' "$f" > "$t.new" && mv "$t.new" "$t"
+     if [ -n "$keep" ] && ! grep -q '^model:' "$f"; then
+       # 正本无 model: 行（如 sdd-verifier）→ 在 name: 行之后插入本机 pin（保持 name 在前）
+       awk -v m="$keep" '/^name:/ && !d { print; print m; d=1; next } { print }' "$f" > "$t.new"
+     else
+       awk -v m="$keep" '/^model:/ { print (m != "" ? m : $0); next } { print }' "$f" > "$t.new"
+     fi
+     mv "$t.new" "$t"
    done
    ```
    **覆盖后必须重启 ZCode 才生效**（注册表在进程启动时加载）；并在 progress.md 记 deviation——ZCode 设置页「子智能体」能改这些文件，手改即漂移
 2. **注册表已加载**：看本会话的「Available agent types」名单，须含 `sdd-verifier`、`reviewer`、`sdd-seat-deepseek`、`sdd-seat-minimax`。定义在 ZCode 进程启动时加载——刚装或刚改过定义的，**重启 ZCode 才生效，开新会话无效**。缺席位 → 告知用户重启；用户选择不重启时按 `meta-review-protocol.md` §5.2 降级运行（记「席位缺席」，不静默）
    **provider 绑定**：正本 `model:` 行是**本机 provider 绑定**（`account:` 前缀仅桌面端有；UUID provider 因机器而异）——本仓是公开仓，其他机器克隆后须先改这一行，否则该席派发会报 provider 不存在
-3. **会话权限模式与协调者血统**：记一行本会话 mode（应用库 `session.permission`，如 `{"mode":"yolo"}`）与协调者模型。非 yolo（acceptEdits／plan）时 `scout`／`implementer`／`finisher`／`sdd-verifier` 的 **Bash 可能整体未授权**（2026-12-04 实测：acceptEdits 下 Bash 整体未授权；plan 下只放行纯只读命令）——它们正文要求的跑测试／提交／探针会静默做不到；此时按 `meta-review-protocol.md` §5.2 降级（探针交协调者亲验）并在 progress.md 记 deviation，**不静默**。席位血统判据相对协调者（见 `meta-review-protocol.md` §4.3）：协调者非 GLM 时 `sdd-seat-minimax`／`reviewer` 视为同血统
+3. **会话权限模式与协调者血统**：记一行本会话 mode（应用库 `session.permission`，如 `{"mode":"yolo"}`）与协调者模型。非 yolo（acceptEdits／plan）时 `scout`／`implementer`／`finisher`／`sdd-verifier` 的 **Bash 可能整体未授权**（2026-12-04 实测：acceptEdits 下 Bash 整体未授权；plan 下只放行纯只读命令）——它们正文要求的跑测试／提交／探针会静默做不到；此时按 `meta-review-protocol.md` §5.2 降级（探针交协调者亲验）并在 progress.md 记 deviation，**不静默**。席位血统判据相对协调者（见 `meta-review-protocol.md` §4.3）：协调者为 **MiniMax-M4** 时 `sdd-seat-minimax`／`reviewer` 视为同血统；协调者为 DeepSeek 时它们是异血统（判据看协调者实际模型，不是「非 GLM」）
 
-另记一行进 progress.md：**本会话推理档**。建议 `high`——协调者自身的推理与产出是主会话峰值里最大的一块（三次实测 #119／#121／#125 的会话读数占 42–57%，该读数未入仓）；非 high 只提示，不阻塞。
+另记一行进 progress.md：**本会话推理档**。建议 `high`——协调者自身的推理与产出是主会话峰值里最大的一块（三次实测 #119／#121／#125 的会话读数占 42–57%；读数来自 2026-12-04 会话 03:16 的一次只读测量子 agent，未入仓）；非 high 只提示，不阻塞。
 
 ## 全程纪律
 
