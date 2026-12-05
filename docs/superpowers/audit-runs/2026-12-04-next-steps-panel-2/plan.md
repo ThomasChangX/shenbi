@@ -226,3 +226,23 @@
 - **协议 §2 实测① 成立，不需推翻**；两席自报「`git` 全被拦」是**探针写法**造成的假象 → 简报写明「用裸 `git`，不要加 `cd` 前缀」可消掉这一类假读数。
 - `shasum`／`python3 -c`／`awk` 被拦 → **哈希核对与脚本探针在 plan 席做不了**：阴性对照哈希的复核由协调者做（`printf %s '…' | shasum -a 256`），席位只报「未识别／未猜」。
 - **未在本会话复现**：两席报告里的「`gh` 放行」——第二轮该席的 20 条记录里没有 `gh` 调用。
+
+## 12. I3② 复现读数（2026-12-05 追加；不改 §7 的裁定状态）
+
+**本机受控复现：26/26 零失败**（`uv run pytest tests/unit/test_xdist_scheduler_fix.py -q`，前 6 次 ＋ 后 20 次，每次 21 passed，16.8–21.3 s）→ **本机未复现**。
+
+**CI 侧复现**（PR #427 的 `quality (ubuntu-latest, 3.11)`，2026-12-05T03:36:39Z）：**单格红**，其余 3 个 quality 格（macOS 3.11／3.12、Ubuntu 3.12）全过。子进程 rc=3（期望 1），失败栈：
+
+```
+xdist/scheduler/loadscope.py:402          schedule → self._reschedule(node)
+  tests/support/xdist_scheduler_fix.py:247   guarded_reschedule → _UPSTREAM_RESCHEDULE(self, node)
+    xdist/scheduler/loadscope.py:336        _reschedule → self._assign_work_unit(node)
+      xdist/scheduler/loadscope.py:282      node.send_runtest_some(nodeids_indexes)
+        xdist/workermanage.py:367/386    → execnet/gateway_base.py:912/1195
+          raise OSError("cannot send (already closed?)")
+= 1 failed, 6900 passed, 10 skipped, 2 xfailed, 7 warnings in 205.85s =
+```
+
+**读数意义**：栈顶正是 Stage A 的 **V10** 点名的 `xdist_scheduler_fix.py:247`（该条已核实：`:72` 定义 `_UPSTREAM_RESCHEDULE`，`:247`／`:253` 调用，另有 `:156`／`:167`）——backport 的 `guarded_reschedule` 放行到上游 `_reschedule`，而上游在**worker 已死、execnet channel 已关**时仍去派工 → `OSError`。即：**守卫覆盖了「重排」路径，但没覆盖「worker 已经不在了」这一支**。重跑该格即绿（`gh run rerun … --job 145528317945`，4m0s），与既有口径「单格红先 rerun」一致。
+
+**对 §7 的 I3② 行的影响**：原写「先受控复现再修｜根因定位已核实；未复现」——现在**根因定位（V10）＋ CI 侧复现栈**齐备，**本机仍不可复现**（26/26）。**修法方向（待用户裁定是否开 PR）**：`guarded_reschedule` 需在放行前判 worker channel 状态，或捕获 `OSError` 后按「该 worker 已失联」处置；**修法验证只能靠 CI（多次跑该格），不能靠本机**——这与 §7 原写的「先受控复现再修」并不冲突，但把「复现」的载体从本机换成了 CI。
