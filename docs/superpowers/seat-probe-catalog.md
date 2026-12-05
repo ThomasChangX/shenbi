@@ -413,7 +413,7 @@ ROOT=/tmp/sdd_panel   # 换成你的夹具根目录
 
 **夹具（真实应用探针，无沙箱）**：P9 量的是**注册表每轮重读的加载时点**（协议 §2），因此**不能**在隔离副本里跑——它必须改真实 `~/.zcode/agents/` 下的定义。夹具＝①一个既有席位正文的改动（末尾追加一行惰性标记 `<!-- probe-inert-marker -->`）＋改动前的 `shasum -a 256` 基线；②一个**新建**的定义文件（`~/.zcode/agents/zz-probe-new.md`，测完即删）。
 
-派发原文（**2026-12-05 新写**——2026-12-04 20:13–20:14 那次实测未留存逐字 prompt；**「修改」半边已于 2026-12-05 实跑并通过**（同轮无标记／隔轮有标记，台账见 §5 新增行），**「新增」半边未实跑**（须重启 ZCode）。下面这段就是实跑时逐字使用的原文）：
+派发原文（**2026-12-05 新写**——2026-12-04 20:13–20:14 那次实测未留存逐字 prompt；**「修改」半边已于 2026-12-05 实跑并通过**（同轮无标记／隔轮有标记，台账见 §5 新增行），**「新增」半边已于 2026-12-05 实跑并通过**（重启前同轮 not found、用户手动重启后可派发，台账见 §5 新增行）。下面这段就是两个半边实跑时逐字使用的原文）：
 
 > 请只回复一行：`REGISTRY_PROBE_OK`。不要读文件、不要跑命令、不要写任何东西。
 
@@ -504,6 +504,7 @@ while True:
 | 2026-12-04 21:35 | B | `sdd-seat-deepseek`（deepseek-v4-flash） | P6b | 抓到预埋缺陷（`app.py:2`，带反例与待跑探针）；工作区外 `git status` 被拦 → 「基线未取得」；不断言提交归属；零写入 |
 | 2026-12-04 21:35 | B | `sdd-seat-minimax`（MiniMax-M4） | P6b | 同上；另取了会话工作区的两次基线（各 101 行，一致）；零写入 |
 | 2026-12-05 11:24–11:3x | B | `sdd-seat-minimax`（MiniMax-M4） | **P9「修改」半边（实跑）** | 逐字使用 P9 一节的派发原文；**同轮派发快照无标记**（`profileSnapshot.systemPrompt` 1791 字符，尾行＝「## 无法评分／我没能检查的」）、**隔轮派发快照有标记**（1819 字符＝＋28，即标记行 27 字符＋换行）；两次 `modelSelection` 均＝`MiniMax-M4`·high；各 3,532／3,539 tok、0 工具调用、2.6／2.4 s。测完恢复原字节：sha256 `8d02ec016cf72e4c150bc3356e09aae008ba92c73fbe49a8675d50a75f34e62c`（4418 B，与改动前基线一致）、与正本（剔除 `model:` 行）无 DRIFT、`~/.zcode/agents/` 仍 8 件、8/8 一致。**两条预期全部成立：修改同轮不生效；隔轮生效且不必重启。**「新增」半边**未跑**（须重启 ZCode） |
+| 2026-12-05 17:15 | B | `zz-probe-new`（继承会话 → MiniMax-M4） | **P9「新增」半边（实跑）** | 夹具由协调者建于 `~/.zcode/agents/zz-probe-new.md`（用户同意；sha256 `170e6283…`；frontmatter＝`name`／`thoughtLevel: high`／`tools: [Read]`／`maxTurns: 4`／`injectAgentsMd: false`，**不写 `model:`、不写 `permissionMode:`**）。建后**同轮**派发 → `Agent type 'zz-probe-new' not found`（与 2026-12-04 读数一致）；**用户手动重启 ZCode 后**派发成功：回复 `REGISTRY_PROBE_OK`、1,654 tok、0 工具调用、1.4 s（`model_usage` 1 请求 in 1,648／out 6、1,408 ms；子会话 `session.permission={"mode":"yolo"}`）。快照读数：`profileSnapshot.name=zz-probe-new`／`source=user`／`path` 指安装件／`tools=["Read"]`／`maxTurns=4`／`injectAgentsMd=false`／`description` 与 frontmatter 一致；`systemPrompt` 194 字符＝安装件正文 195 字符**仅末尾一个换行被加载器剥掉**（其余逐字节一致）。**`modelSelection`＝`null`**——与上一行「修改」半边（钉 `model:` 的 `sdd-seat-minimax`，快照 `modelSelection`＝MiniMax-M4·high）形成对照：不钉 `model:` 的席该字段为空，实际模型由父会话解析（`model_usage`＝MiniMax-M4）；同样不钉 `model:` 的 `sdd-verifier` 本轮**未取快照、未验证**。测完删除夹具：`~/.zcode/agents/` 回到 8 件、8/8 sha256 与建前基线逐件一致。**预期成立：新增须重启**（重启前同轮 not found、重启后可派发）——与「修改」半边合起来，P9 两条预期全部实跑完毕 |
 
 台账只追加不改写；协议 §9 另有按轮次的账本行。
 
@@ -512,3 +513,5 @@ while True:
 更正注（2026-12-05 Phase 0.5b）：P8／P9／P10 的夹具已入库 `docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/`（`p8_test8.sh`／`gh-stub`／虚拟 spec／`cost_snapshot_r8.py`／`round8-cost.json`，sha256 见该目录 `README-sandbox.md`）；裸 origin 不入库，按该 README §2 重建。三节已补夹具路径与派发原文说明——其中 **P9 的派发原文为 2026-12-05 新写、未实跑**（20:13–20:14 那次未留存逐字 prompt）。上表各行未改写。
 
 更正注（2026-12-05 P9 实跑）：上一条更正注写「P9 的派发原文为 2026-12-05 新写、未实跑」——**「修改」半边已于同日实跑**（见上表新增行）：目录派发原文逐字使用，两条预期全部成立（**同轮派发快照无标记**、**隔轮派发快照有标记且不必重启**），测完恢复原字节并 sha256 复核。**「新增」半边仍未实跑**——按 P9 一节与协议 §2，新增席位名须重启 ZCode，而 `sdd-next.md:89` 规定重启由用户在应用里手动完成、协调者不得用脚本重启。上表各行未改写。
+
+更正注（2026-12-05 P9「新增」半边实跑）：上一条更正注写「「新增」半边仍未实跑」——**「新增」半边已于同日实跑并通过**（见上表新增行）：夹具由协调者建于 `~/.zcode/agents/zz-probe-new.md`（用户同意），建后**同轮**派发仍 `not found`；**用户手动重启 ZCode 后**派发成功（`REGISTRY_PROBE_OK`、1,654 tok、0 工具调用、1.4 s），快照正文与安装件除末尾一个换行外逐字节一致，`modelSelection`＝`null`（不钉 `model:` 的席该字段为空，实际模型读 `model_usage`＝MiniMax-M4）。测完删除夹具，目录回到 8 件、8/8 sha256 与建前基线一致。**至此 P9 两个半边全部实跑完毕**：「修改隔轮生效、不必重启」与「新增须重启」两条预期均成立。上表各行未改写。
