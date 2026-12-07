@@ -17,6 +17,7 @@ checked alongside living content. Everything else under docs/ is checked.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -132,3 +133,41 @@ class TestCheckInternalLinks:
         (tmp_path / "dir").mkdir()
         d.write_text("[dir](dir/)\n", encoding="utf-8")
         assert check_internal_links(d) == []
+
+
+class TestMarkdownDocs:
+    """Unit tests for the documentation file list (synthetic tmp_path inputs —
+    G0.9 does not apply: these are unit-test inputs, not tests/fixtures/
+    artifacts).
+    """
+
+    def test_only_frozen_history_dirs_are_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # repo-root markdown, the rest of docs/, files directly under
+        # docs/superpowers/, its other subdirectories and look-alike siblings
+        # of the frozen directories are collected; the four frozen directories
+        # themselves are skipped, at any depth.
+        collected = [
+            "CONTRIBUTING.md",
+            "README.md",
+            "docs/framework/gates.md",
+            "docs/index.md",
+            "docs/superpowers/overview.md",
+            "docs/superpowers/reports/report.md",
+            "docs/superpowers/specs-extra/spec.md",
+        ]
+        skipped = [
+            "docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/README-sandbox.md",
+            "docs/superpowers/design/overview.md",
+            "docs/superpowers/plans/plan.md",
+            "docs/superpowers/specs/INDEX.md",
+            "docs/superpowers/specs/archive/old.md",
+        ]
+        for rel in collected + skipped:
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# doc\n", encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+        assert _markdown_docs() == collected
