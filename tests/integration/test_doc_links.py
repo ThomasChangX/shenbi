@@ -8,6 +8,12 @@ on every PR as part of the ordinary pytest suite.
 
 External http(s) links are out of scope (they were already ignored by the
 old mlc-config.json); checking them would gate PRs on third-party uptime.
+
+Frozen historical evidence is not link-checked: specs/, plans/, audit-runs/
+and design/ under docs/superpowers/. The 2026-12 cutover retired the SDD
+flow documents and froze these directories in place as source material, so
+their links to those documents are expected to dangle. They are no longer
+checked alongside living content. Everything else under docs/ is checked.
 """
 
 import re
@@ -16,6 +22,10 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Subdirectories of docs/superpowers/ that hold frozen historical evidence.
+# Their files are not link-checked; see the module docstring.
+FROZEN_HISTORY_SUBDIRS = ("specs", "plans", "audit-runs", "design")
 
 _CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
 # Markdown link targets: [text](target) — image syntax ![alt](src) matches too.
@@ -64,9 +74,16 @@ def _markdown_docs() -> list[str]:
     Scoped to docs/ and repo-root *.md. Test fixtures (tests/fixtures/) and
     archived round output (tests/rounds/archived/) are test data with
     intentionally illustrative content — not documentation — so they are
-    excluded from link-checking.
+    excluded from link-checking. So are the frozen history directories under
+    docs/superpowers/ (FROZEN_HISTORY_SUBDIRS), for the reason given in the
+    module docstring.
     """
-    docs = [p for p in (REPO_ROOT / "docs").rglob("*.md")]
+    frozen = tuple(REPO_ROOT / "docs" / "superpowers" / sub for sub in FROZEN_HISTORY_SUBDIRS)
+    docs = [
+        p
+        for p in (REPO_ROOT / "docs").rglob("*.md")
+        if not any(p.is_relative_to(d) for d in frozen)
+    ]
     root = [p for p in REPO_ROOT.glob("*.md")]
     return sorted(str(p.relative_to(REPO_ROOT)) for p in docs + root)
 
