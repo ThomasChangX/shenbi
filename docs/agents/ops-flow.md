@@ -54,7 +54,7 @@ hub 里 `projects/<项目>/efforts/` 下的是投影：投影器把各仓库的�
 | 验证记录 | 独立验证者 | `<run>.verify.md` |
 | 轨迹 | 路由器 | `<run>.trail.md` |
 
-`<票 ID 的 slug>` 是票的 ID（`<项目别名>/<努力>/<文件名去掉扩展名>`）把斜杠换成连字符。例：票 `shenbi/agent-ops-hub-phase-1/03-cutover` 的任务报告在 `projects/shenbi/records/agent-ops-hub-phase-1/reports/shenbi-agent-ops-hub-phase-1-03-cutover/<run>.md`。
+`<票 ID 的 slug>` 是票的 ID（`<项目别名>/<努力>/<文件名去掉扩展名>`）把斜杠换成连字符。例：票 `shenbi/my-effort/03-cutover` 的任务报告在 `projects/shenbi/records/my-effort/reports/shenbi-my-effort-03-cutover/<run>.md`。
 
 worker 的任务报告只写事实。下面十个判定字段是验证者的，出现在 frontmatter 的键或正文的二级标题里都算：
 
@@ -62,7 +62,7 @@ worker 的任务报告只写事实。下面十个判定字段是验证者的，�
 
 验证记录里的 `independence` 写实际达到的独立性级别，四选一：`cross-vendor`、`another-run`、`script`、`human`。
 
-三份记录的字段和正文怎么写，写在 hub 的 `docs/agents/ops/kickoff.md`「四、三类记录的格式说明」里；本仓库没有这份文件，到 hub 里读。
+三份记录的字段和正文怎么写，写在 hub 的 kickoff 文档「四、三类记录的格式说明」里；本仓库没有这份文件，到 hub 里读。
 
 ## 会被拒的动作
 
@@ -80,9 +80,9 @@ worker 的任务报告只写事实。下面十个判定字段是验证者的，�
 
 ## 先扫描，后读取
 
-密钥扫描器只住在 hub（`scripts/scan-secrets.sh`），本仓库没有，setup 也不往这里装。分两种情况：
+密钥扫描器只住在 hub，本仓库没有，setup 也不往这里装。分两种情况：
 
 - **读本仓库里的票、spec、map**：这里没有扫描器可跑，直接读。
-- **读 hub 里的任何记录**（票的投影、报告、决策记录）：在 hub 里用它自己的扫描器，整文件扫过密钥才读，frontmatter 也算。一次给一个文件，用显式路径，在 hub 根目录运行 `bash scripts/scan-secrets.sh --porcelain <文件>`。退出码 0 才读；1 是有命中，2 是没法扫描，这两种都不读它，把文件名和原因写进任务报告。
+- **读 hub 里的任何记录**（票的投影、报告、决策记录）：在 hub 根目录用它自己的扫描器，整文件扫过密钥才读，frontmatter 也算。一次给一个文件，用显式路径。退出码 0 才读；1 是有命中，2 是没法扫描，这两种都不读它，把文件名和原因写进任务报告。用法见 hub 的同一页。
 
 本仓库的票进 hub 时由投影器逐个文件扫描，命中的不进投影，只把文件名、行号和规则名记进 `projection.yaml`。
