@@ -112,3 +112,6 @@ probe*-run*.log
 # external-anchor blind protection (spec #120 T2)
 reports/external-anchor-*/**/ratings-rater[0-9].csv
 reports/external-anchor-*/**/analysis.md
+.workspace.local.yaml
+.ops/
+.scratch/

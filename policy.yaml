@@ -1,0 +1,13 @@
+version: 1
+default: auto-approve
+denied:
+  - id: delete-data
+    label: 删数据
+  - id: force-push
+    label: 强推
+  - id: external-messages
+    label: 对外发消息
+  - id: spend-money
+    label: 花钱
+  - id: production
+    label: 上生产
