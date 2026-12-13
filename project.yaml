@@ -1,0 +1,5 @@
+version: 1
+alias: shenbi
+tracker: local-markdown
+status_map: {}        # 仅当 tracker 不是本地 markdown 时才需要
+scratch_committed: false

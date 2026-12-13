@@ -138,3 +138,25 @@ When processing PR review comments and CI failures, follow these rules in order:
 3. **Reply AND resolve every review thread after fixing.** Fixing code ≠ closing a review comment. After every fix is pushed: (a) reply individually to each thread via `gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies -f body="..."`, (b) **resolve the conversation** via GraphQL (there is no REST endpoint): `gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: "PRRT_..."}) { thread { isResolved } } }'` — get thread IDs via `gh api graphql -f query='{ repository(owner:"...",name:"...") { pullRequest(number:N) { reviewThreads(first:20) { nodes { id isResolved path } } } } }'`. (c) Confirm zero unresolved threads before reporting completion. Replying without resolving leaves the PR visually blocked.
 
 4. **Fix blocking infrastructure before feature work.** If the pre-push hook itself is broken (blocking ALL pushes, not just yours), fix it first — don't `--no-verify` around it. Example: `tools/pre-push-check.sh` had `--cov-fail-under=85` on the second pytest invocation (should be `--no-cov`), which overwrote `coverage.xml` with 17% and blocked every push.
+
+<!-- agent-ops:begin -->
+## Agent ops
+
+领票、写报告、读任何记录之前，先读 `docs/agents/ops-flow.md`；拿不准一个动作会不会被拒时，也读它。
+
+票外发现不开票，进发现账；完成定义以 `docs/agents/ops-flow.md` 开头那一节为准，优先于技能里的说法。
+<!-- agent-ops:end -->
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local Markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles use the skill's default label strings. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+single-context: `GLOSSARY.md` at the repo root plus `docs/adr/`. See `docs/agents/domain.md`.
