@@ -16,6 +16,7 @@ their links to those documents are expected to dangle. They are no longer
 checked alongside living content. Everything else under docs/ is checked.
 """
 
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -171,3 +172,37 @@ class TestMarkdownDocs:
         monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
 
         assert _markdown_docs() == collected
+
+    def test_broken_link_outside_frozen_dirs_is_still_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The skip is scoped to the four frozen directories. Every file below
+        # links to the same retired document: reported in living content, not
+        # reported in the frozen directories.
+        retired = "docs/superpowers/seat-probe-catalog.md"
+        frozen = [
+            "docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/README-sandbox.md",
+            "docs/superpowers/design/overview.md",
+            "docs/superpowers/plans/plan.md",
+            "docs/superpowers/specs/INDEX.md",
+        ]
+        living = [
+            "docs/framework/gates.md",
+            "docs/superpowers/overview.md",
+            "docs/superpowers/reports/report.md",
+        ]
+        targets = {
+            rel: posixpath.relpath(retired, posixpath.dirname(rel)) for rel in frozen + living
+        }
+        for rel, target in targets.items():
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"[retired]({target})\n", encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+        # The frozen files do hold a broken link, so the empty result below is
+        # the skip at work and not an intact fixture.
+        for rel in frozen:
+            assert check_internal_links(tmp_path / rel) == [f"{Path(rel).name}: [{targets[rel]}]"]
+        broken = {doc: check_internal_links(tmp_path / doc) for doc in _markdown_docs()}
+        assert broken == {rel: [f"{Path(rel).name}: [{targets[rel]}]"] for rel in living}
