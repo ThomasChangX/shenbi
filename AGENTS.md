@@ -144,7 +144,7 @@ When processing PR review comments and CI failures, follow these rules in order:
 
 领票、写报告、读任何记录之前，先读 `docs/agents/ops-flow.md`；拿不准一个动作会不会被拒时，也读它。
 
-票外发现不开票，进发现账；完成定义以 `docs/agents/ops-flow.md` 开头那一节为准，优先于技能里的说法。
+票外发现不开票，只写进报告的那一节给维护者看，不进账、不处置；只有维护者点名（票号或标题）才能开票、改回 ready-for-agent、写准入记录。完成定义以 `docs/agents/ops-flow.md` 开头那一节为准，优先于技能里的说法。
 <!-- agent-ops:end -->
 
 ## Agent skills
