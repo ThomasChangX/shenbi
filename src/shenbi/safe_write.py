@@ -5,9 +5,11 @@ on flock-unavailable, falls back to a lockfile (M5). Optionally appends a
 trace event via TraceWriter. ASCII docstring: matches src/shenbi/*.py whose
 ruff ignore list omits RUF002 (ambiguous-unicode-in-docstring).
 
-Also home of the timestamp helpers (spec #94 T5): ``now_utc`` is the one
-wall-clock read and ``now_iso`` the one ISO-8601 formatter; phase_runner and
-the pipeline state machine both take ``now_iso`` from here.
+Also home of the timestamp helpers (spec #94 T5). ``now_iso``, the TZ-aware
+ISO-8601 timestamp helper, is defined only in this module. It reads the
+clock through ``now_utc``. phase_runner, pipeline/machine and
+pipeline/triggers take ``now_iso`` from here. Inline ``datetime.now`` calls
+elsewhere under src/shenbi do not go through ``now_utc``.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 
 
 def now_utc() -> datetime:
-    """The one wall-clock read behind framework timestamps: aware, UTC."""
+    """Aware, UTC wall-clock read behind the timestamp helpers in this module."""
     return datetime.now(UTC)
 
 
