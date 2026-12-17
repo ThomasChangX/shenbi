@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import tools.lint_line_refs as lint
-from tools.lint_line_refs import EXEMPTIONS, REASON_MIN_LEN, line_refs, lint_dir
+from tools.lint_line_refs import line_refs, lint_dir
 
 SRC = lint.DEFAULT_ROOT
 REASON = "kept on purpose: the target has no stable symbol yet"
@@ -181,14 +181,3 @@ def test_lint_passes_on_real_src() -> None:
         "Name the function or class instead, or add a reasoned entry to "
         "EXEMPTIONS in tools/lint_line_refs.py."
     )
-
-
-def test_every_exemption_still_points_at_a_real_reference() -> None:
-    for rel, lineno in EXEMPTIONS:
-        lines = (SRC / rel).read_text(encoding="utf-8").splitlines()
-        assert line_refs(lines[lineno - 1]), f"stale exemption {rel}:{lineno}"
-
-
-def test_every_exemption_carries_a_reason() -> None:
-    for key, reason in EXEMPTIONS.items():
-        assert len(reason.strip()) >= REASON_MIN_LEN, f"reason too short: {key}"

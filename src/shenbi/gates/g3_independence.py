@@ -1,6 +1,6 @@
 """G3.4 评分独立性纯函数（spec 支柱五；判据 6）。
 
-gate_G3（g3.py:144-162）现状 fail-open：progress.json 存在但缺
+gate_G3（g3.py 里的 gate_G3 函数）现状 fail-open：progress.json 存在但缺
 current_scorer_agent 时返回 PASS（空转 bug）。本模块承载**正确**的 fail-closed
 逻辑，供属性测试钉死；已接线进 gate_G3（g3.py G3.4 调用 scoring_independence_status）。
 

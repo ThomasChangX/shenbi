@@ -1,4 +1,4 @@
-"""Spec #94 T5: one ``now_iso`` definition, taken by phase_runner and the pipeline state machine."""
+"""Spec #94 T5: one ``now_iso`` definition, taken by phase_runner, machine and triggers."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from shenbi import phase_runner, safe_write
-from shenbi.pipeline import machine
+from shenbi.pipeline import machine, triggers
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "shenbi"
 
@@ -35,6 +35,10 @@ def test_phase_runner_takes_the_shared_now_iso() -> None:
 
 def test_pipeline_state_machine_takes_the_shared_now_iso() -> None:
     assert machine.now_iso is safe_write.now_iso  # pyright: ignore[reportPrivateImportUsage]
+
+
+def test_pipeline_triggers_takes_the_shared_now_iso() -> None:
+    assert triggers.now_iso is safe_write.now_iso  # pyright: ignore[reportPrivateImportUsage]
 
 
 def test_now_iso_is_an_aware_utc_iso_8601_stamp() -> None:

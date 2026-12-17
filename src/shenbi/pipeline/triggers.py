@@ -45,7 +45,6 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +54,7 @@ from shenbi.config.config_coherence import rollback_genre_config
 from shenbi.pipeline.dispatch_helper import dispatch_skill, run_gate_g4
 from shenbi.pipeline.machine import set_checkpoint
 from shenbi.pipeline.state import CheckpointType, PipelineState
+from shenbi.safe_write import now_iso
 from shenbi.status import gate_passed
 
 log = get_logger(__name__)
@@ -85,10 +85,6 @@ from shenbi.pipeline._shared import read_volume_boundaries
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _iso_now() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 def _style_profile_is_stale(project_dir: Path) -> bool:
@@ -635,7 +631,7 @@ def run_triggered_skills(
                 "skill": step.skill,
                 "mode": getattr(step, "mode", None),
                 "stage": "dispatch",
-                "timestamp": _iso_now(),
+                "timestamp": now_iso(),
             }
             if is_gc_update:
                 rollback_genre_config(project_dir, gc_snapshot)
@@ -660,7 +656,7 @@ def run_triggered_skills(
                 "skill": step.skill,
                 "mode": getattr(step, "mode", None),
                 "stage": "g4",
-                "timestamp": _iso_now(),
+                "timestamp": now_iso(),
             }
             if is_gc_update:
                 rollback_genre_config(project_dir, gc_snapshot)
@@ -686,7 +682,7 @@ def run_triggered_skills(
                     "skill": step.skill,
                     "mode": getattr(step, "mode", None),
                     "stage": "governance",
-                    "timestamp": _iso_now(),
+                    "timestamp": now_iso(),
                 }
                 rollback_genre_config(project_dir, gc_snapshot)
                 return False
@@ -706,7 +702,7 @@ def run_triggered_skills(
                     "skill": step.skill,
                     "mode": getattr(step, "mode", None),
                     "stage": "governance",
-                    "timestamp": _iso_now(),
+                    "timestamp": now_iso(),
                 }
                 rollback_genre_config(project_dir, gc_snapshot)
                 return False
@@ -728,7 +724,7 @@ def run_triggered_skills(
                     "skill": step.skill,
                     "mode": getattr(step, "mode", None),
                     "stage": "g3",  # TriggerFailureStage vocab (enums.py)
-                    "timestamp": _iso_now(),
+                    "timestamp": now_iso(),
                 }
                 return False
 

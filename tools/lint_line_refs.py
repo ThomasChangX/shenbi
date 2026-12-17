@@ -37,13 +37,7 @@ REASON_MIN_LEN = 20
 #: An entry holds only while that exact line still carries a line-number
 #: reference: a stale entry fails the lint, so an edit that shifts the line
 #: forces the entry to be judged again or deleted.
-EXEMPTIONS: dict[tuple[str, int], str] = {
-    ("gates/g3_independence.py", 3): (
-        "spec #94 T5: this file was outside the editable file list of the run that "
-        "introduced the lint; the line-range anchor on gate_G3 in the module docstring "
-        "still needs rewriting to the function name, then delete this entry"
-    ),
-}
+EXEMPTIONS: dict[tuple[str, int], str] = {}
 
 
 def line_refs(line: str) -> list[str]:
