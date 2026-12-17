@@ -14,6 +14,7 @@ The runner is stateless itself: it mutates the passed-in
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from shenbi.contracts.paths import PathContext, resolve_contract_path, resolve_volume_path
@@ -33,6 +34,22 @@ from shenbi.status import gate_passed
 log = get_logger(__name__)
 
 
+class ClosureContext(StrEnum):
+    """Which part of the finished book a closure step's paths resolve against.
+
+    ``NONE``: no path context (whole-book truth files). ``FINAL_ARC``: the
+    last arc. ``FINAL_VOLUME``: the last volume. ``FINAL_CHAPTER``: the last
+    chapter. ``FINAL_SNAPSHOT``: the last chapter, with G4 checking the
+    resolved snapshot directory instead of ``output_path`` (spec #6 R3).
+    """
+
+    NONE = "none"
+    FINAL_ARC = "final-arc"
+    FINAL_VOLUME = "final-volume"
+    FINAL_CHAPTER = "final-chapter"
+    FINAL_SNAPSHOT = "final-snapshot"
+
+
 @dataclass
 class ClosureStep:
     """One step in the closure sequence (spec section 8).
@@ -43,12 +60,16 @@ class ClosureStep:
         output_path: Expected output relative to project_dir (for G4).
         requires_g3: Whether to run G3 (scoring independence). Auto-set
             for ``requires_independent_agent`` skills in :func:`run_closure_step`.
+        context_kind: Which part of the book the step resolves paths against.
+            It decides the dispatch ``path_context`` and how G4 finds the
+            output, so inserting a step cannot shift either.
     """
 
     step_num: int
     skill: str
     output_path: str = ""
     requires_g3: bool = False
+    context_kind: ClosureContext = ClosureContext.NONE
 
 
 # ---------------------------------------------------------------------------
@@ -65,53 +86,63 @@ CLOSURE_STEPS: list[ClosureStep] = [
         1,
         "shenbi-foreshadowing-resolve",
         "truth/pending_hooks.md",
+        context_kind=ClosureContext.NONE,
     ),
     ClosureStep(
         2,
         "shenbi-memory-distill",
         "truth/book_strata.md",
+        context_kind=ClosureContext.FINAL_ARC,
     ),
     ClosureStep(
         3,
         "shenbi-volume-consolidation",
         "truth/volume_summaries.md",
+        context_kind=ClosureContext.NONE,
     ),
     ClosureStep(
         4,
         "shenbi-score-volume",
         "audits/volume-N-score.md",
         requires_g3=True,
+        context_kind=ClosureContext.FINAL_VOLUME,
     ),
     ClosureStep(
         5,
         "shenbi-review-arc-payoff",
         "audits/volume-N-payoff.md",
+        context_kind=ClosureContext.FINAL_VOLUME,
     ),
     ClosureStep(
         6,
         "shenbi-review-long-span",
         "audits/chapter-N-long-span.md",
+        context_kind=ClosureContext.FINAL_CHAPTER,
     ),
     ClosureStep(
         7,
         "shenbi-chapter-pattern",
         "outline/chapter_patterns.md",
+        context_kind=ClosureContext.FINAL_CHAPTER,
     ),
     ClosureStep(
         8,
         "shenbi-foundation-review",
         "foundation/review_report.md",
         requires_g3=True,
+        context_kind=ClosureContext.NONE,
     ),
     ClosureStep(
         9,
         "shenbi-style-learning",
         "style/style_profile.md",
+        context_kind=ClosureContext.NONE,
     ),
     ClosureStep(
         10,
         "shenbi-snapshot-manage",
         "snapshots/chapter-NNN/",  # contract-aligned (was final-snapshot/, spec #6 R3)
+        context_kind=ClosureContext.FINAL_SNAPSHOT,
     ),
 ]
 
@@ -139,9 +170,10 @@ def _current_volume(project_dir: Path) -> int:
 
 
 def _closure_step_context(step: ClosureStep, project_dir: Path) -> PathContext | None:
-    """Per-step closure context (spec #6 R5): 2 -> final arc, 4/5 -> volume,
-    6 -> final chapter (F313), 10 -> final chapter (NNN dir),
-    7 -> final chapter (spec #33 T1a-2: chapter-pattern's chapter-bound
+    """Per-step closure context (spec #6 R5), chosen by ``step.context_kind``:
+    final arc for ``FINAL_ARC`` steps, final volume for ``FINAL_VOLUME`` steps,
+    final chapter for ``FINAL_CHAPTER`` and ``FINAL_SNAPSHOT`` steps (F313;
+    spec #33 T1a-2: chapter-pattern's chapter-bound
     context/chapter-pattern-input-N.json contract write must resolve).
     """
     from shenbi.pipeline._shared import read_total_chapters
@@ -149,11 +181,11 @@ def _closure_step_context(step: ClosureStep, project_dir: Path) -> PathContext |
     total = read_total_chapters(project_dir)
     if not total:
         return None
-    if step.step_num in (4, 5):
+    if step.context_kind is ClosureContext.FINAL_VOLUME:
         return PathContext(chapter=total, volume=len(read_volume_boundaries(project_dir)))
-    if step.step_num == 2:
+    if step.context_kind is ClosureContext.FINAL_ARC:
         return PathContext(chapter=total, arc=total // 12)
-    if step.step_num in (6, 7, 10):
+    if step.context_kind in (ClosureContext.FINAL_CHAPTER, ClosureContext.FINAL_SNAPSHOT):
         return PathContext(chapter=total)
     return None
 
@@ -181,12 +213,12 @@ def _resolve_closure_g4_path(step: ClosureStep, project_dir: Path) -> str:
     """
     if not step.output_path:
         return ""
-    if step.step_num == 10:
+    if step.context_kind is ClosureContext.FINAL_SNAPSHOT:
         return _closure_snapshot_dir(project_dir)  # dir contract path (spec #6 R3)
     ctx = _closure_step_context(step, project_dir)
     if ctx is not None and "N" in step.output_path:
-        # Per-family semantics (spec #6 R4/R5): step 6 resolves by chapter
-        # (F313), not the blanket volume substitution below.
+        # Per-family semantics (spec #6 R4/R5): a FINAL_CHAPTER step resolves by
+        # chapter (F313), not the blanket volume substitution below.
         return resolve_contract_path(step.output_path, ctx.chapter, ctx)
     if "N" in step.output_path:
         vol = _current_volume(project_dir)

@@ -58,14 +58,16 @@ def is_review_skill(skill: str) -> bool:
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import yaml
 
-from shenbi.truth_format import split_frontmatter  # spec #85 T6
 from shenbi.logging import get_logger
+from shenbi.pipeline.truth_index import _parse_frontmatter  # pyright: ignore[reportPrivateUsage]
 from shenbi.safe_write import safe_write
+from shenbi.truth_format import split_frontmatter  # spec #85 T6
 
 log = get_logger(__name__)
 
@@ -112,6 +114,56 @@ class ReviewChecklist:
     ending_constraints: list[str] = field(default_factory=list)
     world_rules_brief: str = ""
     sensitivity_flags: list[str] = field(default_factory=list)
+
+
+#: Keys of the cached JSON (``context/review-checklist-<N>.json``), in file
+#: order. ``transition_budget`` is left out on purpose: it is recomputed from
+#: ``word_count`` on every load (spec #127).
+_CACHE_KEYS: tuple[str, ...] = (
+    "chapter",
+    "version",
+    "word_count",
+    "transition_count",
+    "ai_marker_hits",
+    "paragraph_cv",
+    "ai_blacklist",
+    "fatigue_warnings",
+    "voice_constraints",
+    "pov_mode",
+    "hook_deliverables",
+    "ending_constraints",
+    "world_rules_brief",
+    "sensitivity_flags",
+)
+
+#: Keys of the JSON block injected into review prompts, in block order. It
+#: carries ``transition_budget`` but not the ``word_count`` it is derived from.
+_PROMPT_KEYS: tuple[str, ...] = (
+    "chapter",
+    "version",
+    "transition_budget",
+    "transition_count",
+    "ai_marker_hits",
+    "ai_blacklist",
+    "paragraph_cv",
+    "fatigue_warnings",
+    "voice_constraints",
+    "pov_mode",
+    "hook_deliverables",
+    "ending_constraints",
+    "world_rules_brief",
+    "sensitivity_flags",
+)
+
+
+def _checklist_fields(checklist: ReviewChecklist, keys: tuple[str, ...]) -> dict[str, Any]:
+    """Serialize *checklist* through :func:`dataclasses.asdict`, keeping *keys* in order.
+
+    The one serialization behind both the cache file and the prompt block.
+    Each key tuple carries its output's key set and key order.
+    """
+    data = asdict(checklist)
+    return {key: data[key] for key in keys}
 
 
 # ---------------------------------------------------------------------------
@@ -187,22 +239,7 @@ def generate_review_checklist(
     checklist = _build_checklist(project_dir, chapter, chapter_content=chapter_content)
 
     # Cache to disk.
-    data = {
-        "chapter": checklist.chapter,
-        "version": checklist.version,
-        "word_count": checklist.word_count,
-        "transition_count": checklist.transition_count,
-        "ai_marker_hits": checklist.ai_marker_hits,
-        "paragraph_cv": checklist.paragraph_cv,
-        "ai_blacklist": checklist.ai_blacklist,
-        "fatigue_warnings": checklist.fatigue_warnings,
-        "voice_constraints": checklist.voice_constraints,
-        "pov_mode": checklist.pov_mode,
-        "hook_deliverables": checklist.hook_deliverables,
-        "ending_constraints": checklist.ending_constraints,
-        "world_rules_brief": checklist.world_rules_brief,
-        "sensitivity_flags": checklist.sensitivity_flags,
-    }
+    data = _checklist_fields(checklist, _CACHE_KEYS)
     safe_write(cache_path, json.dumps(data, ensure_ascii=False, indent=2))
     log.info("review_checklist_cached", chapter=chapter, path=str(cache_path))
     return checklist
@@ -248,25 +285,7 @@ def inject_checklist_into_prompt(
     items = [checklists] if isinstance(checklists, ReviewChecklist) else list(checklists)
 
     def _block(checklist: ReviewChecklist) -> str:
-        checklist_json = json.dumps(
-            {
-                "chapter": checklist.chapter,
-                "version": checklist.version,
-                "transition_budget": checklist.transition_budget,
-                "transition_count": checklist.transition_count,
-                "ai_marker_hits": checklist.ai_marker_hits,
-                "ai_blacklist": checklist.ai_blacklist,
-                "paragraph_cv": checklist.paragraph_cv,
-                "fatigue_warnings": checklist.fatigue_warnings,
-                "voice_constraints": checklist.voice_constraints,
-                "pov_mode": checklist.pov_mode,
-                "hook_deliverables": checklist.hook_deliverables,
-                "ending_constraints": checklist.ending_constraints,
-                "world_rules_brief": checklist.world_rules_brief,
-                "sensitivity_flags": checklist.sensitivity_flags,
-            },
-            ensure_ascii=False,
-        )
+        checklist_json = json.dumps(_checklist_fields(checklist, _PROMPT_KEYS), ensure_ascii=False)
         return f"\n## 审查参考数据\n```json\n{checklist_json}\n```\n"
 
     checklist_block = "".join(_block(c) for c in items)
@@ -483,6 +502,10 @@ def _extract_voice_constraints(
     """Extract voice fingerprints for characters appearing in this chapter.
 
     Deterministic name-matching — simpler and more reliable than embedding search.
+    Both the display name and the fingerprint are read from each card's
+    frontmatter. A card without a frontmatter ``name`` is addressed by its
+    file stem, like the character index does. A card without a frontmatter
+    ``voice_fingerprint`` is skipped.
     """
     chapter_path = project_dir / "chapters" / f"chapter-{chapter}.md"
     if chapter_content is None:
@@ -502,18 +525,26 @@ def _extract_voice_constraints(
         except OSError:
             continue
 
-        # Extract display name from frontmatter
-        name_match = re.search(r"name\s*[:：]\s*(.+)", profile_text)
-        display_name = name_match.group(1).strip() if name_match else profile_path.stem
+        # Name and fingerprint come from the frontmatter only: a ``name:`` line
+        # in the body is prose, not a field.
+        try:
+            frontmatter = _parse_frontmatter(profile_text)
+        except yaml.YAMLError as exc:
+            log.warning(
+                "voice_constraints_frontmatter_parse_error",
+                path=str(profile_path),
+                error=str(exc),
+            )
+            continue
+        display_name = str(frontmatter.get("name", profile_path.stem))
 
         # Check if character appears in chapter
         if display_name not in chapter_text:
             continue
 
-        # Extract voice fingerprint
-        voice_match = re.search(r"voice_fingerprint\s*[:：]\s*(.+)", profile_text)
-        if voice_match:
-            voice_map[display_name] = voice_match.group(1).strip()
+        fingerprint = frontmatter.get("voice_fingerprint")
+        if fingerprint is not None:
+            voice_map[display_name] = str(fingerprint)
 
     return voice_map
 
@@ -539,8 +570,6 @@ def _extract_hook_deliverables(
     hooks: list[dict[str, Any]] = []
     fm_text, _body = split_frontmatter(text)  # spec #85 T6: single source
     if fm_text:
-        import yaml
-
         fm_core = "\n".join(fm_text.split("\n")[1:-2])  # fence lines + trailing "" dropped
         try:
             fm: Any = yaml.safe_load(fm_core) or {}

@@ -2,11 +2,15 @@
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from shenbi.contracts.paths import PathContext
 from shenbi.pipeline.closure import (
     CLOSURE_STEPS,
+    ClosureStep,
     _closure_step_context,
     _resolve_closure_g4_path,
 )
@@ -144,3 +148,64 @@ def test_anchor_curate_wiring(tmp_path, monkeypatch):
     gs.run_genesis_step(state2, tmp_path)
     non_anchor = [kw for skill, kw in captured if skill != "shenbi-anchor-curate"]
     assert non_anchor and all(kw.get("path_context") is None for kw in non_anchor)
+
+
+# ---------------------------------------------------------------------------
+# Context ownership lives on the step table, not in the step number. The dict
+# below was recorded from the step-number version before that change.
+# ---------------------------------------------------------------------------
+
+_RECORDED_CONTEXT_AND_G4_PATH = {
+    "shenbi-foreshadowing-resolve": (None, "truth/pending_hooks.md"),
+    "shenbi-memory-distill": (PathContext(chapter=100, arc=8), "truth/book_strata.md"),
+    "shenbi-volume-consolidation": (None, "truth/volume_summaries.md"),
+    "shenbi-score-volume": (PathContext(chapter=100, volume=5), "audits/volume-5-score.md"),
+    "shenbi-review-arc-payoff": (PathContext(chapter=100, volume=5), "audits/volume-5-payoff.md"),
+    "shenbi-review-long-span": (PathContext(chapter=100), "audits/chapter-100-long-span.md"),
+    "shenbi-chapter-pattern": (PathContext(chapter=100), "outline/chapter_patterns.md"),
+    "shenbi-foundation-review": (None, "foundation/review_report.md"),
+    "shenbi-style-learning": (None, "style/style_profile.md"),
+    "shenbi-snapshot-manage": (PathContext(chapter=100), "snapshots/chapter-100/"),
+}
+
+
+def test_each_step_keeps_its_recorded_context_and_g4_path(tmp_path):
+    """Every step of the table resolves to the context and G4 path recorded
+    before context ownership moved onto the step table.
+    """
+    proj = _mk_cn_project(tmp_path)
+    actual = {
+        step.skill: (
+            _closure_step_context(step, proj),
+            _resolve_closure_g4_path(step, proj),
+        )
+        for step in CLOSURE_STEPS
+    }
+    assert actual == _RECORDED_CONTEXT_AND_G4_PATH
+
+
+def _table_with_step_inserted_after(after: int) -> list[ClosureStep]:
+    """The step table plus one extra step after step ``after``. Every later
+    step moves down one slot and takes the next step number.
+    """
+    shifted = [
+        replace(step, step_num=step.step_num + 1) if step.step_num > after else step
+        for step in CLOSURE_STEPS
+    ]
+    probe = ClosureStep(after + 1, "shenbi-inserted-probe")
+    return shifted[:after] + [probe] + shifted[after:]
+
+
+@pytest.mark.parametrize("after", range(1, len(CLOSURE_STEPS)))
+def test_inserted_step_leaves_other_steps_unchanged(tmp_path, after):
+    """Insert one step into the middle of the table. Every original step,
+    matched by skill, keeps its context and its G4 output path.
+    """
+    proj = _mk_cn_project(tmp_path)
+    inserted = {step.skill: step for step in _table_with_step_inserted_after(after)}
+    for step in CLOSURE_STEPS:
+        moved = inserted[step.skill]
+        assert _closure_step_context(moved, proj) == _closure_step_context(step, proj), step.skill
+        assert _resolve_closure_g4_path(moved, proj) == _resolve_closure_g4_path(step, proj), (
+            step.skill
+        )
