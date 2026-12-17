@@ -29,7 +29,7 @@ from shenbi.phase_runner import (
     cmd_start,
     load_state,
     main,
-    now_iso,
+    now_iso,  # pyright: ignore[reportPrivateImportUsage]
     require_state,
     save_state,
 )

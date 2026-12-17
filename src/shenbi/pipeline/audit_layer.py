@@ -322,7 +322,7 @@ def missing_audit_reads(
     """Required contract reads that do not exist for an audit dispatch (spec #105 T3).
 
     Semantics mirror the escalation reads tri-state probe
-    (revision_router.py:268-303: OPTIONAL_READS fnmatch / self writes+updates /
+    (revision_router.dispatch_escalation: OPTIONAL_READS fnmatch / self writes+updates /
     glob expansion / existence). Scope (plan M1): consumed only by the audit
     dispatch pre-check; the generic ``_resolve_read_with_fallback`` path and
     the F10 legacy fail-open stay untouched.

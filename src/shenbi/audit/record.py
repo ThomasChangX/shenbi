@@ -63,3 +63,50 @@ def record_audit_outcome(round_dir: Path, skill: str, result: AuditResult) -> bo
             drift=list(result.drift),
         )
     return not blocked
+
+
+def record_audit_skipped(round_dir: Path, skill: str, exc: BaseException) -> bool:
+    """记录「审计已跳过」（spec #94 T5）。返回 True=标记至少落了一处，False=没落下去。
+
+    审计基础设施自身出错时，生产包装放行这次派发（不崩），但它没有审计结论。
+    除错误日志外，这里在账本留一行 ``audit_skipped`` 记录、在 trace 留一条
+    ``AUDIT_SKIPPED`` 事件：事后能查出哪些派发其实没被审计。记录故意不带
+    ``blocked``——没有结论，不冒充通过，也不冒充拦截。
+
+    本函数绝不抛出（调用点在放行的 except 分支里，不能反过来吞掉派发结果）：
+    账本和 trace 各自尽力写，哪处写不进去就打日志；两处都失败返回 False。
+    """
+    record: dict[str, object] = {
+        "skill": skill,
+        "audit_skipped": True,
+        "exc_type": type(exc).__name__,
+        "exc_msg": str(exc),
+    }
+    ledger = Path(round_dir) / "write-audit.jsonl"
+    ledger_ok = False
+    try:
+        from shenbi.append_helper import append_jsonl
+
+        append_jsonl(ledger, record)
+        ledger_ok = True
+    except Exception:
+        log.error("write_audit_skip_marker_failed", skill=skill, sink="ledger", exc_info=True)
+    trace_ok = False
+    try:
+        from shenbi.trace.writer import TraceWriter
+
+        TraceWriter(Path(round_dir)).append(
+            actor="write-audit",
+            actor_role="GATE",
+            action="AUDIT_SKIPPED",
+            target="write-audit",
+            skill=skill,
+            payload=record,
+        )
+        trace_ok = True
+    except Exception:
+        if ledger_ok:
+            log.warning("audit_recorded_ledger_only", skill=skill, blocked=None, exc_info=True)
+        else:
+            log.error("write_audit_skip_marker_failed", skill=skill, sink="trace", exc_info=True)
+    return ledger_ok or trace_ok

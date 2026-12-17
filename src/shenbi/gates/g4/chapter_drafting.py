@@ -1255,7 +1255,7 @@ def _check_scene_concreteness(ctx: CheckContext, c: list[dict[str, Any]], mf: li
 
 #: 章尾钩多字张力词（spec #118 T2 裁定 A：多字∨？∨账目行=hard 臂；单字集
 #: 但却还仍瞒藏账欠谜 与账房腔母题同词表——单字-only 命中降 WARN）。
-#: vol1 定标，跨书重跑复核（B5）。镜像=tools/gate_power_replay.py:110（同形同步义务）。
+#: vol1 定标，跨书重跑复核（B5）。镜像=tools/gate_power_replay.py 的 SINGLE_CHAR_TENSION（同形同步义务）。
 HOOK_MULTI_TENSION_RE = re.compile(r"(然而|不过|依然|尚未|未解|不知|等待|没说|没答|未完|代价)")
 HOOK_SINGLE_TENSION = frozenset("但却还仍瞒藏账欠谜")
 

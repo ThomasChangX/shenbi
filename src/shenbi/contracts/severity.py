@@ -14,7 +14,7 @@ audit_aggregate / tools/report_longitudinal）一律 import 本模块符号，
   （``- [BLOCKING] 无`` 不是 finding）——end 锚负向前瞻。
 - ``QUOTED_VALUE_TAIL``：#18-1（probe23）引号值守卫
   （``"severity": "BLOCKING"`` 是模板字面量里的值不是声明）。
-- bracket/bold 锚定形：audit_aggregate.py:46-47 语义（仅锚定形态计入，
+- bracket/bold 锚定形：audit_aggregate.py 的 ``_BRACKET_RE``/``_BOLD_RE`` 语义（仅锚定形态计入，
   散文裸词永不计 finding——fixcheck ch2 计数膨胀教训）。
 """
 
@@ -31,7 +31,7 @@ RoutingTier = Literal["BLOCKING", "CRITICAL"]
 #: PEP 586 嵌套展平：get_args(AggregateVocab) == 五词元组。
 AggregateVocab = Literal[Severity, "WARNING", "ERROR"]
 
-#: 传感面运行时元组（get_args 派生——仓内先例 g0_skill_contract.py:163）。
+#: 传感面运行时元组（get_args 派生——仓内先例 check_skill_contracts 的 legal_modes）。
 ROUTING_TIERS: tuple[str, ...] = get_args(RoutingTier)
 AGGREGATE_VOCAB: tuple[str, ...] = get_args(AggregateVocab)
 #: T4 G4.av.vocab 统一后处理管线查表用。
@@ -49,7 +49,7 @@ ROUTING_HARD_TIER_ALIASES: tuple[str, ...] = ("ERROR",)
 ROUTING_BLOCKING_BRACKET_WORDS: tuple[str, ...] = ("BLOCKING",)
 ROUTING_CRITICAL_BRACKET_WORDS: tuple[str, ...] = ("CRITICAL", *ROUTING_HARD_TIER_ALIASES)
 
-# ── 三尾巴（迁自 revision_router.py:90/:102/:120，语义逐字保持） ──────────────
+# ── 三尾巴（迁自 revision_router.py 的 severity 传感正则，语义逐字保持） ──────
 
 #: legend 守卫（probe6 ch1）：值后紧跟枚举续列（``/ CRITICAL / MINOR``）=
 #: 格式文档行，非声明。
@@ -63,7 +63,7 @@ NEGATION_PAYLOAD_TAIL = rf"(?!\s*{NEGATION_WORDS}\s*[。.!！]?\s*$)"
 #: 引号值守卫（#18-1/probe23）：紧随闭引号 = 模板字面量里的值，非声明。
 QUOTED_VALUE_TAIL = r'(?!\*{0,2}")'
 
-# ── 锚定形态传感正则（bracket/bold 两形——语义同 audit_aggregate.py:46-47） ──
+# ── 锚定形态传感正则（bracket/bold 两形——语义同 audit_aggregate 的 _BRACKET_RE/_BOLD_RE） ──
 #: r2-M5/r3-I2 YAGNI 收缩：cell/key 传感不建模块锚定——audit_aggregate 换装时
 #: 本地从 AGGREGATE_VOCAB 组合重建（行为保持）；本模块只建有生产消费方的锚定
 #: （泛用 BRACKET/BOLD_ANCHOR_RE 已于 audit-T4 轮 2 删除——零消费死面）。
@@ -78,7 +78,7 @@ _BLOCKING = ROUTING_BLOCKING_BRACKET_WORDS[0]
 BLOCKING_BRACKET_LABEL_RE = re.compile(rf"^\s*-\s*\[({_BLOCKING})(?:[-·][^\]]*)?\]")
 BLOCKING_BOLD_LABEL_RE = re.compile(rf"\*\*({_BLOCKING})\*\*")
 
-# ── 聚合节头（修 report_longitudinal.py:558 缺 MINOR 分家） ────────────────────
+# ── 聚合节头（修 report_longitudinal._parse_aggregate_sections 旧正则缺 MINOR 分家） ──
 
 _SECTION_WORDS = "|".join(AGGREGATE_VOCAB)
 SECTION_HEADER_RE = re.compile(rf"^## ({_SECTION_WORDS}) Findings", re.M)
