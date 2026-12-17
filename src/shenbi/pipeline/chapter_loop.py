@@ -2927,7 +2927,7 @@ def build_resonance_trend_row(chapter: int, overall: int) -> str:
     driven.
 
     Only the overall score (cs.resonance_score, an int) is available here;
-    the upstream parser parse_resonance_score (chapter_loop.py:1389) returns
+    the upstream parser parse_resonance_score (this module) returns
     int|None with no per-dimension breakdown. Columns without data use "-"
     placeholders so the column count stays at 9 (confidence column mirrors
     the skill's "-" convention; the last cell is blank like the skill's).
@@ -3148,7 +3148,7 @@ def _fail_findings_for_reports(report_paths: list[str], project_dir: Path) -> li
     """
     import json as _json
 
-    from shenbi.gates.g4.generic import _POST_WRITE_FAIL_PREFIXES  # pyright: ignore[reportPrivateUsage] — G4 FAIL 分类单源（settle_ops.py:39 先例）
+    from shenbi.gates.g4.generic import _POST_WRITE_FAIL_PREFIXES  # pyright: ignore[reportPrivateUsage] — G4 FAIL 分类单源（facts/settle_ops.py 的 _write_facts_unlocked 导入先例）
 
     hits: list[str] = []
     for rel in report_paths:
@@ -3890,7 +3890,7 @@ def _run_g4_checks(state: PipelineState, chapter: int) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _cleanup_residual_staging(  # pyright: ignore[reportUnusedFunction] -- called from cli.py:195 (local import; pyright false positive)
+def _cleanup_residual_staging(  # pyright: ignore[reportUnusedFunction] -- called from cli._orchestrate_to_checkpoint (function-local import; pyright false positive)
     project_dir: Path,
     has_pending_staging: bool,
 ) -> None:
@@ -3921,7 +3921,7 @@ def _cleanup_residual_staging(  # pyright: ignore[reportUnusedFunction] -- calle
     log.info("residual_staging_cleaned_at_resume", project_dir=str(project_dir))
 
 
-def _has_pending_staging_step(  # pyright: ignore[reportUnusedFunction] -- called from cli.py:195 (local import; pyright false positive)
+def _has_pending_staging_step(  # pyright: ignore[reportUnusedFunction] -- called from cli._orchestrate_to_checkpoint (function-local import; pyright false positive)
     state: PipelineState,
 ) -> bool:
     """Check if any pending step in the current chapter uses staging."""

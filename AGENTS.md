@@ -13,7 +13,7 @@ shenbi/
 │   ├── exceptions.py       # Typed exception hierarchy
 │   ├── logging.py          # structlog configuration
 │   ├── scoring.py          # Rubric-based 0-100 scorer
-│   └── phase_runner.py     # T2/T3 phase state machine
+│   └── phase_runner.py     # T2 phase state machine (T3 pipelines use the one under pipeline/: state.py, machine.py, transitions.py)
 ├── tests/                  # Test code only (unit, integration, property, benchmark)
 │   ├── fixtures/           # Real skill outputs (no mocks)
 │   └── baselines/          # Differential testing baselines

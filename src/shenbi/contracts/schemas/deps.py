@@ -86,6 +86,7 @@ def load_deps(deps_path: Path) -> DepsDoc:
     Raises OSError / pydantic.ValidationError — callers own the error
     surface (CLI exit, gate fail tuple, marker list). NOTE: pydantic v2
     ``model_validate_json`` raises ValidationError for malformed JSON too
-    (repo precedent: state_settling.py:867 catches ValueError around it).
+    (repo precedent: ``g4_state_settling_check`` in gates/g4/state_settling.py
+    catches the ValueError family around its sidecar ``json.loads``).
     """
     return DepsDoc.model_validate_json(deps_path.read_text(encoding="utf-8"))

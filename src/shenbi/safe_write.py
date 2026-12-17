@@ -4,6 +4,12 @@ temp + fsync(file) + os.replace(atomic) + fsync(dir) + fcntl.flock;
 on flock-unavailable, falls back to a lockfile (M5). Optionally appends a
 trace event via TraceWriter. ASCII docstring: matches src/shenbi/*.py whose
 ruff ignore list omits RUF002 (ambiguous-unicode-in-docstring).
+
+Also home of the timestamp helpers (spec #94 T5). ``now_iso``, the TZ-aware
+ISO-8601 timestamp helper, is defined only in this module. It reads the
+clock through ``now_utc``. phase_runner, pipeline/machine and
+pipeline/triggers take ``now_iso`` from here. Inline ``datetime.now`` calls
+elsewhere under src/shenbi do not go through ``now_utc``.
 """
 
 from __future__ import annotations
@@ -11,6 +17,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +27,16 @@ log = get_logger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+def now_utc() -> datetime:
+    """Aware, UTC wall-clock read behind the timestamp helpers in this module."""
+    return datetime.now(UTC)
+
+
+def now_iso() -> str:
+    """TZ-aware ISO-8601 UTC stamp in ``+00:00`` offset form, from :func:`now_utc`."""
+    return now_utc().isoformat()
 
 
 def _fsync_dir(path: Path) -> None:

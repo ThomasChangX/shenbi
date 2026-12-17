@@ -84,7 +84,7 @@ from shenbi.pipeline.llm_output_integrity import (
 )
 from shenbi.observability import archive_enabled, put_blob, skill_contract_sha
 from shenbi.paths import REPO_ROOT
-from shenbi.safe_write import safe_write
+from shenbi.safe_write import now_utc, safe_write
 from shenbi.status import GateStatus
 
 log = get_logger(__name__)
@@ -2160,11 +2160,13 @@ def _section_ledger_units(content: str) -> list[str]:
 _OUTLINE_INTERVAL_CELL_RE = re.compile(r"^第?\d+\s*-\s*\d+\s*章?\s*[（(]")
 
 
-def _now_iso() -> str:
-    """UTC ISO-8601 stamp for the mechanical frontmatter touch."""
-    from datetime import UTC, datetime
+def _frontmatter_touch_stamp() -> str:
+    """Second-precision, ``Z``-suffixed UTC stamp for the mechanical frontmatter touch.
 
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    The ``updated_at`` format is pinned by tests. The clock is the shared
+    :func:`shenbi.safe_write.now_utc`; only the formatting lives here.
+    """
+    return now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def increment_units(content: str) -> list[str]:
@@ -2772,7 +2774,7 @@ def route_append_dedup_write(
                     ):
                         unit_key = "章节区间"
                 merged = upsert_markdown_row(merged, unit, unit_key)
-            merged = touch_frontmatter_updated_at(merged, _now_iso())
+            merged = touch_frontmatter_updated_at(merged, _frontmatter_touch_stamp())
             if rel_path == "outline/volume_map.md":
                 from shenbi.pipeline.volume_budget import sync_volume_skeleton
 
@@ -4402,10 +4404,12 @@ def _with_write_audit(
     - the audit runs even when dispatch raises, so write overreach on
       failure paths is still caught (then the original exception re-raises);
     - an audit *infrastructure* exception is logged as error and does not
-      crash the dispatch (不崩) — it is not a violation verdict.
+      crash the dispatch (不崩) — it is not a violation verdict; the skipped
+      audit leaves an ``audit_skipped`` ledger row and an ``AUDIT_SKIPPED``
+      trace event (spec #94 T5).
     """
     from shenbi.audit._shared import derive_output_files
-    from shenbi.audit.record import record_audit_outcome
+    from shenbi.audit.record import record_audit_outcome, record_audit_skipped
     from shenbi.audit.snapshot import snapshot_tree
     from shenbi.audit.write_audit import audit_writes
 
@@ -4454,8 +4458,11 @@ def _with_write_audit(
             )
             result = audit_writes(skill, pre, post, chapter=chapter, ctx=path_ctx)
             audit_ok = record_audit_outcome(ledger_dir, skill, result)
-        except Exception:
+        except Exception as audit_exc:
             log.error("write_audit_infra_error", skill=skill, exc_info=True)
+            # spec #94 T5: the marker is best-effort (never raises), so it
+            # cannot mask the dispatch result.
+            record_audit_skipped(ledger_dir, skill, audit_exc)
         else:
             if not audit_ok and rc.returncode == 0:
                 reasons = "; ".join([*result.violations, *result.drift])

@@ -14,7 +14,6 @@ Usage:
 import json
 import sys
 from argparse import ArgumentParser
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
@@ -31,7 +30,7 @@ from shenbi.exceptions import ShenbiError
 from shenbi.logging import configure_logging, get_logger
 from shenbi.paths import REPO_ROOT
 from shenbi.process_guard import run_subprocess_json
-from shenbi.safe_write import safe_write
+from shenbi.safe_write import now_iso, safe_write
 from shenbi.status import CommandStatus, GateStatus, PhaseState
 
 log = get_logger(__name__)
@@ -82,10 +81,6 @@ def save_state(round_dir: str, state: dict[str, Any]) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     state_file = state_dir / f"{state['phase']}.json"
     safe_write(state_file, json.dumps(state, indent=2, ensure_ascii=False))
-
-
-def now_iso() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 def _record_gate_manifest(
