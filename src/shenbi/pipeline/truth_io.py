@@ -40,7 +40,7 @@ import threading
 from contextlib import contextmanager
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -180,12 +180,17 @@ def path_lock_held(path: Path | str) -> bool:
     return entry is not None and entry[0].locked()
 
 
+#: Update modes :func:`write_truth_file` accepts. A fifth value is a type
+#: error at the call site; the runtime guard stays for untyped callers.
+TruthWriteMode = Literal["replace", "upsert_yaml", "upsert_markdown_row", "insert_markdown_row"]
+
+
 def write_truth_file(
     project_dir: Path,
     filename: str,
     new_data: str | dict[str, Any] | list[dict[str, Any]],
     *,
-    mode: str = "replace",
+    mode: TruthWriteMode = "replace",
     key_field: str | None = None,
 ) -> None:
     """Write to a truth file thread-safely, respecting update_mode.
@@ -198,7 +203,8 @@ def write_truth_file(
             ``list[dict]`` for YAML records.
         mode: ``"replace"`` for atomic overwrite, ``"upsert_yaml"`` for
             structured-record key dedup, ``"upsert_markdown_row"`` for
-            table/bullet-row key-column dedup.
+            table/bullet-row key-column dedup, ``"insert_markdown_row"`` for
+            insert-only rows. See :data:`TruthWriteMode`.
         key_field: Natural key for dedup (e.g. ``"chapter"``, ``"id"``).
             Required for the upsert modes.
 

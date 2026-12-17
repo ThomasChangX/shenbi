@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -198,7 +201,13 @@ class TestWriteTruthFileValidation:
     def test_unknown_mode_raises_valueerror(self, tmp_path: Path):
         """Unrecognized mode must raise ValueError immediately."""
         with pytest.raises(ValueError, match="Unknown mode"):
-            write_truth_file(tmp_path, "test.md", "data", mode="invalid_mode")
+            # Deliberate fifth value: the runtime guard covers untyped callers.
+            write_truth_file(
+                tmp_path,
+                "test.md",
+                "data",
+                mode="invalid_mode",  # pyright: ignore[reportArgumentType]
+            )
 
     def test_upsert_yaml_missing_key_field_raises(self, tmp_path: Path):
         """upsert_yaml without key_field must raise ValueError."""
@@ -1239,3 +1248,82 @@ total_chapters: 118
         assert i_det < i_c4 < i_plan, "new section lands inside 线索详情"
         row = next(l for l in out.splitlines() if l.startswith("| C4 |"))
         assert "PLANTED" in row
+
+
+# ---------------------------------------------------------------------------
+# mode is a four-valued Literal: the type checker rejects a fifth value at the
+# call site. The runtime check above stays for untyped callers.
+# ---------------------------------------------------------------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+_MODES = ("replace", "upsert_yaml", "upsert_markdown_row", "insert_markdown_row")
+
+_MODE_CALL = (
+    "from pathlib import Path\n"
+    "from shenbi.pipeline.truth_io import write_truth_file\n"
+    "\n"
+    "def f(p: Path) -> None:\n"
+)
+
+
+def _mypy_stdout(calls: str) -> str:
+    """Type-check ``_MODE_CALL + calls`` with the repo's mypy; return its stdout.
+
+    ``--follow-imports=silent`` still resolves the real ``write_truth_file``
+    signature and only hides errors inside the imported modules. The cache is
+    off, so the run writes no ``.mypy_cache``.
+    """
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--follow-imports=silent",
+            f"--cache-dir={os.devnull}",
+            "-c",
+            _MODE_CALL + calls,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=_REPO_ROOT,
+        timeout=60,
+    )
+    return proc.stdout
+
+
+def _error_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if "error:" in line]
+
+
+def test_type_checker_accepts_the_four_modes() -> None:
+    """Control: mypy resolves the real signature and accepts every runtime mode."""
+    calls = "".join(f"    write_truth_file(p, 'x.md', 'data', mode='{mode}')\n" for mode in _MODES)
+    stdout = _mypy_stdout(calls)
+    assert "Success: no issues found" in stdout
+    assert _error_lines(stdout) == []
+
+
+def test_type_checker_sees_the_mode_parameter() -> None:
+    """Control: a wrong type for ``mode`` is reported on that argument."""
+    errors = _error_lines(_mypy_stdout("    write_truth_file(p, 'x.md', 'data', mode=123)\n"))
+    assert any(
+        'Argument "mode" to "write_truth_file" has incompatible type' in line
+        and "[arg-type]" in line
+        for line in errors
+    ), errors
+
+
+def test_type_checker_rejects_a_fifth_mode_value() -> None:
+    """A fifth value fails type checking on the ``mode`` argument, and the
+    expected type names exactly the four runtime modes.
+    """
+    stdout = _mypy_stdout("    write_truth_file(p, 'x.md', 'data', mode='append')\n")
+    errors = _error_lines(stdout)
+    assert errors, stdout
+    line = errors[0]
+    assert 'Argument "mode" to "write_truth_file" has incompatible type' in line, line
+    assert "append" in line, line
+    expected_type = "Literal[" + ", ".join(repr(mode) for mode in _MODES) + "]"
+    assert f'expected "{expected_type}"' in line, line
