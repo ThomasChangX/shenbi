@@ -115,8 +115,8 @@ class TestG5ErrorPaths:
         assert result["gate"] == "G5"
 
     def test_g5_cross_skill_char_role_conflict_detected(self, tmp_path: Path) -> None:
-        """Two character cards whose frontmatter declares the same name but
-        different roles -> G5.3:char_role_conflict in must_fix.
+        """Two character files with the same name but different role ->
+        G5.3:char_role_conflict in must_fix.
         """
         round_dir = tmp_path / "round"
         round_dir.mkdir()
