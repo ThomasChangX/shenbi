@@ -413,7 +413,9 @@ def test_g68_ghost_voice_detected(tmp_path: Path) -> None:
     _make_chapter(project_dir, 1, "老王走了过来。正文内容。" * 100)
     char_dir = project_dir / "characters"
     char_dir.mkdir()
-    (char_dir / "wang.md").write_text("name: 老王\n\n# 老王\n\n一个配角。\n", encoding="utf-8")
+    (char_dir / "wang.md").write_text(
+        "---\nname: 老王\n---\n\n# 老王\n\n一个配角。\n", encoding="utf-8"
+    )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
     assert any("G6.8:ghost_voice:老王" in mf for mf in result["must_fix"])
 
@@ -431,7 +433,7 @@ def test_g68_catchphrase_not_found_warns(tmp_path: Path) -> None:
     char_dir = project_dir / "characters"
     char_dir.mkdir()
     (char_dir / "hero.md").write_text(
-        'name: 主角\nvoice_profile:\n  "专属口头禅"\n', encoding="utf-8"
+        '---\nname: 主角\nvoice_profile:\n  "专属口头禅"\n---\n', encoding="utf-8"
     )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
     g68_warns = [c for c in result["checks"] if c.get("id") == "G6.8" and c.get("s") == "WARN"]
@@ -452,12 +454,106 @@ def test_g68_voice_profile_pass_when_catchphrase_present(tmp_path: Path) -> None
     char_dir = project_dir / "characters"
     char_dir.mkdir()
     (char_dir / "hero.md").write_text(
-        'name: 主角\nvoice_profile:\n  "必胜口号"\n', encoding="utf-8"
+        '---\nname: 主角\nvoice_profile:\n  "必胜口号"\n---\n', encoding="utf-8"
     )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
     g68 = [c for c in result["checks"] if c.get("id") == "G6.8"]
     assert any(c.get("s") == "PASS" for c in g68)
     assert not any(c.get("s") == "WARN" and "主角" in c.get("r", "") for c in g68)
+
+
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param("name: ~", id="tilde"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+]
+
+
+def _voice_project(tmp_path: Path, chapter_body: str, cards: dict[str, str]) -> Path:
+    """A project with chapter 1 holding *chapter_body* and the given cards
+    under characters/.
+    """
+    project_dir = tmp_path / "project"
+    _make_chapter(project_dir, 1, chapter_body)
+    char_dir = project_dir / "characters"
+    char_dir.mkdir()
+    for filename, text in cards.items():
+        (char_dir / filename).write_text(text, encoding="utf-8")
+    return project_dir
+
+
+def _g68_voice(result: dict[str, Any]) -> dict[str, Any]:
+    """The G6.8 counters and every G6.8 entry of must_fix."""
+    row = next(c for c in result["checks"] if c.get("id") == "G6.8" and "chars_total" in c)
+    return {
+        "chars_total": row["chars_total"],
+        "chars_with_voice": row["chars_with_voice"],
+        "ghosts": [mf for mf in result["must_fix"] if mf.startswith("G6.8:")],
+    }
+
+
+@pytest.mark.parametrize(
+    ("filename", "stem"), [("wu_ming.md", "wu_ming"), ("protagonist.md", "protagonist")]
+)
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_g68_blank_name_addresses_the_character_by_the_file_stem(
+    tmp_path: Path, filename: str, stem: str, name_line: str
+) -> None:
+    """A card whose ``name`` is blank is counted once and addressed by its
+    file stem: the ghost-voice entry names the stem, not ``null`` or ``role:``.
+    """
+    project_dir = _voice_project(
+        tmp_path, f"{stem}走了过来。正文内容。" * 100, {filename: f"---\n{name_line}\n---\n"}
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": [f"G6.8:ghost_voice:{stem}:in_chapter-001.md:no_voice_profile"],
+    }
+
+
+def test_g68_counts_each_blank_name_card_once(tmp_path: Path) -> None:
+    """Three cards whose name is null are three characters. Keyed by the YAML
+    word ``null`` they overwrote each other and counted as one.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "正文内容。" * 100,
+        {f"{stem}.md": "---\nname: null\nrole: major\n---\n" for stem in ("jia", "yi", "bing")},
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {"chars_total": 3, "chars_with_voice": 0, "ghosts": []}
+
+
+def test_g68_does_not_count_files_that_declare_no_name(tmp_path: Path) -> None:
+    """characters/ also holds files that are not character cards, such as a
+    relationship map. A file whose frontmatter has no ``name`` key is left out
+    of the count; the card next to it is counted.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "老王走了过来。正文内容。" * 100,
+        {
+            "wang.md": "---\nname: 老王\n---\n",
+            "relationships.md": "# 关系图谱\n",
+            "registry.md": "---\ntype: registry\n---\n",
+        },
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
+    }
 
 
 def test_g69_world_rule_limit_exceeded(tmp_path: Path) -> None:

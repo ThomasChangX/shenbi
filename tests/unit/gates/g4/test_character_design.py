@@ -69,6 +69,31 @@ def test_fails_when_protagonist_missing_required_field(tmp_path: Path) -> None:
     assert any("G4.protag.missing_core_value" in mf for mf in result["must_fix"])
 
 
+@pytest.mark.parametrize(
+    "name_line",
+    [
+        pytest.param("name:", id="empty"),
+        pytest.param("name: null", id="null"),
+        pytest.param("name: ~", id="tilde"),
+    ],
+)
+def test_fails_when_protagonist_name_is_null(tmp_path: Path, name_line: str) -> None:
+    """protagonist.md with a null name -> FAIL with G4.protag.missing_name.
+
+    YAML reads an empty ``name:``, ``null`` and ``~`` as None. The required-field
+    check counted that None as a present name.
+    """
+    project_dir, protag = _project(tmp_path)
+    protag.write_text(
+        _protagonist_md().replace("name: 主角\n", f"{name_line}\n", 1), encoding="utf-8"
+    )
+
+    result = _result(g4_character_design([str(protag)], rd=str(project_dir)))
+    assert result["status"] == "FAIL"
+    assert any(mf.startswith("G4.protag.missing_name") for mf in result["must_fix"])
+    assert not any(c.get("id") == "G4.protag.name" for c in result["checks"])
+
+
 def test_fails_when_protagonist_frontmatter_is_invalid_yaml(tmp_path: Path) -> None:
     """protagonist.md with unparseable frontmatter -> FAIL with G4.protag.yaml_error."""
     project_dir, protag = _project(tmp_path)

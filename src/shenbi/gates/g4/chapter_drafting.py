@@ -1,7 +1,7 @@
 """G4 checker for shenbi-chapter-drafting."""
 
 from __future__ import annotations
-from shenbi.truth_format import find_hook_ids, split_frontmatter  # spec #85 T5/T6
+from shenbi.truth_format import find_hook_ids  # spec #85 T5
 from shenbi.status import GateStatus
 from typing import Any
 import math
@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from shenbi.pipeline.truth_index import read_character_card
 from shenbi.text.voice_lexicon import (
     ACCOUNTING_VERBS,
     DEFAULT_VOICE_DENSITY_MIN,
@@ -498,39 +499,14 @@ def _check_protagonist_presence(
 
 def _load_protagonist_names(project_dir: str) -> list[str]:
     """Load protagonist names from character design files."""
-    names: list[str] = []
-    chars_dir = Path(project_dir) / "characters"
-    if not chars_dir.exists():
+    root = Path(project_dir)
+    protag = root / "characters" / "protagonist.md"
+    if not protag.exists():
         return []
-    protag = chars_dir / "protagonist.md"
-    if protag.exists():
-        text = protag.read_text(encoding="utf-8")
-        # spec #118 T3 裁定 A：frontmatter regex 与 YAML 双解析同名双 append 修复
-        # ——YAML 单源优先（split_frontmatter 边界单源 #85 T6），regex 仅作
-        # YAML 失败时的回退（双源同名只入表一次）。
-        name: str | None = None
-        fm_text, _body = split_frontmatter(text)
-        if fm_text:
-            try:
-                import yaml as _yaml
-
-                fm_core_lines = fm_text.split("\n")
-                fm_core = "\n".join(
-                    fm_core_lines[1:-2] if fm_core_lines[-1] == "" else fm_core_lines[1:-1]
-                )
-                fm = _yaml.safe_load(fm_core)
-                if isinstance(fm, dict) and "name" in fm:
-                    name = str(fm["name"]).strip()
-            except Exception:  # noqa: BLE001 (C13 allowlist: intentional broad catch, structured handling per spec #39 T5)
-                pass  # malformed YAML frontmatter → fall back to regex name match below
-        if name is None:
-            match = re.search(r"^name:\s*(.+)$", text, re.MULTILINE)
-            if match:
-                name = match.group(1).strip()
-        if name:
-            names.append(name)
-    if not names:
+    card = read_character_card(root, protag)
+    if card is None:
         return []
+    names = [card.name]
     # Always include common pronoun
     if "他" not in names:
         names.append("他")

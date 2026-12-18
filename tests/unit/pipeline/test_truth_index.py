@@ -101,8 +101,8 @@ class TestCharacterCardReading:
 
     @pytest.mark.parametrize(
         "name_line",
-        ["name:", "name: null", "name: ~", 'name: "   "'],
-        ids=["empty", "null", "tilde", "blank"],
+        ["name:", "name: null", "name: ~", 'name: ""', 'name: "   "'],
+        ids=["empty", "null", "tilde", "empty-quotes", "blank"],
     )
     def test_empty_name_falls_back_to_the_file_stem(self, tmp_path: Path, name_line: str):
         p = tmp_path / "project"
@@ -126,6 +126,29 @@ class TestCharacterCardReading:
         """
         p = tmp_path / "project"
         _write_card(p, "broken.md", "name: 角: 色\nrole: protagonist\n")
+        _write_card(p, "chenjin.md", "name: 陈烬\nrole: protagonist\n")
+        with capture_logs() as logs:
+            idx = build_index(p)
+        assert list(idx.characters) == ["陈烬"]
+        warnings = _warnings(logs)
+        assert len(warnings) == 1
+        assert "characters/broken.md" in warnings[0].values()
+
+    @pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+    def test_unreadable_card_is_skipped_with_a_warning(self, tmp_path: Path, damage: str):
+        """A card that cannot be read, or that is not UTF-8, is left out of the
+        index with one warning naming the card relative to the project
+        directory. The other cards are still indexed. ``unreadable`` puts a
+        directory where the card should be, so reading it raises OSError;
+        ``not-utf8`` writes GBK bytes.
+        """
+        p = tmp_path / "project"
+        broken = p / "characters" / "broken.md"
+        broken.parent.mkdir(parents=True)
+        if damage == "unreadable":
+            broken.mkdir()
+        else:
+            broken.write_bytes("---\nname: 坏卡\nrole: protagonist\n---\n".encode("gbk"))
         _write_card(p, "chenjin.md", "name: 陈烬\nrole: protagonist\n")
         with capture_logs() as logs:
             idx = build_index(p)

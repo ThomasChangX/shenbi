@@ -505,16 +505,18 @@ def _voice_profile_text(card: CharacterCard) -> str | None:
     item name, a colon, a space, and the item's entries joined by a full-width
     semicolon. A ``voice_profile`` that is one string is used as it is.
 
-    Returns ``None`` when the card has no ``voice_profile``. A ``voice_profile``
-    that is neither a mapping nor a string is skipped with a warning that
-    names the card, and ``None`` is returned.
+    Returns ``None`` when the card has no ``voice_profile``, and when the
+    ``voice_profile`` is blank as a whole: an empty or blank string, or a
+    mapping whose items are all missing or blank. A ``voice_profile`` that is
+    neither a mapping nor a string is skipped with a warning that names the
+    card, and ``None`` is returned.
     """
     frontmatter = card.frontmatter
     if "voice_profile" not in frontmatter:
         return None
     profile = frontmatter["voice_profile"]
     if isinstance(profile, str):
-        return profile
+        return profile if profile.strip() else None
     if not isinstance(profile, dict):
         log.warning(
             "voice_profile_shape_error",
@@ -532,7 +534,7 @@ def _voice_profile_text(card: CharacterCard) -> str | None:
         kept = [entry for entry in entries if isinstance(entry, str) and entry.strip()]
         if kept:
             lines.append(f"{item}: {'；'.join(kept)}")
-    return "\n".join(lines)
+    return "\n".join(lines) or None
 
 
 def _extract_voice_constraints(
@@ -543,9 +545,9 @@ def _extract_voice_constraints(
     Deterministic name-matching -- simpler and more reliable than embedding
     search. Cards are read through
     :func:`shenbi.pipeline.truth_index.read_character_card`, so a character is
-    addressed by the same name as in the character index and a card with
-    unparseable frontmatter is skipped with a warning. A card without a usable
-    ``voice_profile`` contributes nothing.
+    addressed by the same name as in the character index and a card that
+    cannot be read or has unparseable frontmatter is skipped with a warning.
+    A card without a usable ``voice_profile`` contributes nothing.
     """
     chapter_path = project_dir / "chapters" / f"chapter-{chapter}.md"
     if chapter_content is None:
@@ -560,10 +562,7 @@ def _extract_voice_constraints(
 
     voice_map: dict[str, str] = {}
     for card_path in characters_dir.glob("**/*.md"):
-        try:
-            card = read_character_card(project_dir, card_path)
-        except OSError:
-            continue
+        card = read_character_card(project_dir, card_path)
         if card is None or card.name not in chapter_text:
             continue
         text = _voice_profile_text(card)

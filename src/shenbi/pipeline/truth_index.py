@@ -7,8 +7,9 @@ canonical names harvested from structured truth files.
 
 Sources:
     - characters/*.md     -> frontmatter ``name`` key (fallback for a missing,
-      null or blank name: file stem); a card whose frontmatter is not valid
-      YAML is skipped with a warning
+      null or blank name: file stem); a card that cannot be read, is not
+      UTF-8, or has frontmatter that is not valid YAML is skipped with a
+      warning
     - truth/pending_hooks.md -> ``hooks`` list in frontmatter
     - world/rules.md      -> ``## <id>: <text>`` headings
 """
@@ -169,13 +170,23 @@ class CharacterCard(NamedTuple):
 def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | None:
     """Read the character card at *card_path*.
 
-    Returns ``None`` when the card's frontmatter is not valid YAML, after a
-    warning that names the card by its path relative to *project_dir*. Every
-    reader of character cards goes through here, so they agree on the name a
-    character is addressed by and on which cards are skipped.
+    Returns ``None`` when the card cannot be read (``OSError``), is not UTF-8,
+    or its frontmatter is not valid YAML. Each case logs one warning that
+    names the card by its path relative to *project_dir*. Every reader of
+    character cards goes through here, so they agree on the name a character
+    is addressed by and on which cards are skipped.
     """
     try:
-        frontmatter = _parse_frontmatter(card_path.read_text(encoding="utf-8"))
+        text = card_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning(
+            "character_card_read_error",
+            path=str(card_path.relative_to(project_dir)),
+            error=str(exc),
+        )
+        return None
+    try:
+        frontmatter = _parse_frontmatter(text)
     except yaml.YAMLError as exc:
         log.warning(
             "character_card_frontmatter_parse_error",

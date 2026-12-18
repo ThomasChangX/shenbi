@@ -5,10 +5,6 @@ Gate validation logic (originally extracted from tests/validate-gate.py in PR-19
 
 from shenbi.status import GateStatus
 
-from shenbi.logging import get_logger
-
-log = get_logger(__name__)
-
 
 import json
 import re
@@ -19,6 +15,7 @@ from pydantic import ValidationError
 
 from shenbi.contracts.schemas.deps import load_deps as deps_load
 from shenbi.gates.g6_checks import check_continuity, check_pacing, check_style_consistency
+from shenbi.pipeline.truth_index import read_character_card
 from shenbi.text.cjk import find_terms
 from shenbi.gates.shared import (
     CHAPTER_WORD_FLOOR,
@@ -211,19 +208,22 @@ def gate_G6(
     if char_dir6.exists() and chapters:
         char_voice: dict[str, dict[str, Any]] = {}  # name -> voice_data
         for cf in char_dir6.rglob("*.md"):
-            try:
+            card = read_character_card(pd, cf)
+            # characters/ also holds files that are not character cards, such as
+            # a relationship map: a file whose frontmatter declares no name is
+            # not counted as a character.
+            if card is None or "name" not in card.frontmatter:
+                continue
+            cname = card.name
+            has_vp = "voice_profile" in card.frontmatter
+            cps: list[str] = []
+            if has_vp:
                 ct = cf.read_text(encoding="utf-8")
-                nm_m = re.search(r"^name:\s*(\S+)", ct, re.MULTILINE)
-                if not nm_m:
-                    continue
-                cname = nm_m.group(1)
-                has_vp = "voice_profile:" in ct
-                cps: list[str] = []
-                if has_vp:
-                    # Extract catchphrases — bounded at the NEXT top-level
-                    # field, not EOF (F4A4: quotes from later sections leaked
-                    # into the catchphrase list).
-                    vp_start = ct.index("voice_profile:")
+                # Extract catchphrases — bounded at the NEXT top-level
+                # field, not EOF (F4A4: quotes from later sections leaked
+                # into the catchphrase list).
+                vp_start = ct.find("voice_profile:")
+                if vp_start >= 0:
                     rest = ct[vp_start:]
                     after_line = rest[rest.index("\n") + 1 :] if "\n" in rest else ""
                     next_field = re.search(r"^[A-Za-z_][\w]*:", after_line, re.MULTILINE)
@@ -233,13 +233,11 @@ def gate_G6(
                         else ct[vp_start:]
                     )
                     cps = re.findall(r'"([^"]{2,30})"', cp_section)
-                char_voice[cname] = {
-                    "has_voice_profile": has_vp,
-                    "catchphrases": cps,
-                    "file": cf.name,
-                }
-            except Exception as e:
-                log.warning("g6_char_voice_parse_failed", file=cf.name, error=str(e))
+            char_voice[cname] = {
+                "has_voice_profile": has_vp,
+                "catchphrases": cps,
+                "file": cf.name,
+            }
         # Ghost detection: character appears in chapters but no voice_profile
         g68_sampled = False  # C29 R2 (F459): disclose G6.8's 5000-char clips
         g68_chapters_sample = chapters[:15]  # C29 R2b: intentional count-sampling
