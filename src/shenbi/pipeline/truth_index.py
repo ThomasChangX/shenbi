@@ -6,7 +6,9 @@ substrings with a regex: instead, entities are matched by their known
 canonical names harvested from structured truth files.
 
 Sources:
-    - characters/*.md     -> frontmatter ``name`` key (fallback: file stem)
+    - characters/*.md     -> frontmatter ``name`` key (fallback for a missing,
+      null or blank name: file stem); a card whose frontmatter is not valid
+      YAML is skipped with a warning
     - truth/pending_hooks.md -> ``hooks`` list in frontmatter
     - world/rules.md      -> ``## <id>: <text>`` headings
 """
@@ -17,7 +19,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -149,19 +151,62 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     return fm, body
 
 
+class CharacterCard(NamedTuple):
+    """A character card as its readers need it.
+
+    Attributes:
+        name: The name the character is addressed by: the frontmatter
+            ``name``, or the file stem when that is missing, null or blank.
+        file: The card's path relative to the project directory.
+        frontmatter: The card's parsed frontmatter.
+    """
+
+    name: str
+    file: str
+    frontmatter: dict[str, Any]
+
+
+def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | None:
+    """Read the character card at *card_path*.
+
+    Returns ``None`` when the card's frontmatter is not valid YAML, after a
+    warning that names the card by its path relative to *project_dir*. Every
+    reader of character cards goes through here, so they agree on the name a
+    character is addressed by and on which cards are skipped.
+    """
+    try:
+        frontmatter = _parse_frontmatter(card_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        log.warning(
+            "character_card_frontmatter_parse_error",
+            path=str(card_path.relative_to(project_dir)),
+            error=str(exc),
+        )
+        return None
+    name = frontmatter.get("name")
+    if name is None or (isinstance(name, str) and not name.strip()):
+        name = card_path.stem
+    return CharacterCard(
+        name=str(name),
+        file=str(card_path.relative_to(project_dir)),
+        frontmatter=frontmatter,
+    )
+
+
 def _index_characters(project_dir: Path, idx: TruthIndex) -> None:
     """Index every character card under characters/ (recursive)."""
     chars_dir = project_dir / "characters"
     if not chars_dir.exists():
         return
-    for card in chars_dir.rglob("*.md"):
-        fm = _parse_frontmatter(card.read_text(encoding="utf-8"))
-        name = str(fm.get("name", card.stem))
-        idx.characters[name] = IndexEntry(
+    for card_path in chars_dir.rglob("*.md"):
+        card = read_character_card(project_dir, card_path)
+        if card is None:
+            continue
+        idx.characters[card.name] = IndexEntry(
             category="character",
-            entity_id=name,
-            file=str(card.relative_to(project_dir)),
-            ref=f"characters/{card.name}",
+            entity_id=card.name,
+            file=card.file,
+            ref=f"characters/{card_path.name}",
         )
 
 

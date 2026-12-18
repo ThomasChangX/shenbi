@@ -123,6 +123,25 @@ class TestAssembleContext:
         sources = [s.source for s in pkg.sections]
         assert any("route-a" in s for s in sources)
 
+    def test_unparseable_character_card_does_not_stop_assembly(self, tmp_path: Path):
+        """A card whose frontmatter is not valid YAML is skipped. The other
+        cards still reach Route A and nothing is raised.
+        """
+        p = tmp_path / "project"
+        (p / "plans").mkdir(parents=True)
+        (p / "plans" / "chapter-1-plan.md").write_text(
+            "chapter_role: 推进/转折\nHero finds sword.\n", encoding="utf-8"
+        )
+        (p / "characters").mkdir()
+        (p / "characters" / "broken.md").write_text(
+            "---\nname: 角: 色\n---\n# Broken", encoding="utf-8"
+        )
+        (p / "characters" / "protagonist.md").write_text(
+            "---\nname: Hero\n---\n# Hero\nBrave.", encoding="utf-8"
+        )
+        pkg = assemble_context(p, "plans/chapter-1-plan.md")
+        assert "route-a:Hero" in [s.source for s in pkg.sections]
+
     def test_route_c_loads_fixed_context(self, project_with_plan):
         pkg = assemble_context(project_with_plan, "plans/chapter-1-plan.md")
         sources = [s.source for s in pkg.sections]

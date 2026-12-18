@@ -7,9 +7,12 @@ Route A extracts named entities deterministically from truth files.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from shenbi.pipeline.truth_index import (
     IndexEntry,
@@ -17,6 +20,17 @@ from shenbi.pipeline.truth_index import (
     extract_entities_from_plan,
     query_index,
 )
+
+
+def _write_card(project: Path, filename: str, frontmatter: str) -> None:
+    """Write ``characters/<filename>`` with *frontmatter* between the fences."""
+    path = project / "characters" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{frontmatter}---\n", encoding="utf-8")
+
+
+def _warnings(logs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [entry for entry in logs if entry.get("log_level") == "warning"]
 
 
 @pytest.fixture
@@ -78,6 +92,47 @@ class TestBuildIndex:
         assert idx.characters == {}
         assert idx.hooks == {}
         assert idx.rules == {}
+
+
+class TestCharacterCardReading:
+    """Character cards are read here the same way the review checklist reads
+    them for its voice constraints (``review_checklist``).
+    """
+
+    @pytest.mark.parametrize(
+        "name_line",
+        ["name:", "name: null", "name: ~", 'name: "   "'],
+        ids=["empty", "null", "tilde", "blank"],
+    )
+    def test_empty_name_falls_back_to_the_file_stem(self, tmp_path: Path, name_line: str):
+        p = tmp_path / "project"
+        _write_card(p, "wu_ming.md", f"{name_line}\nrole: protagonist\n")
+        assert list(build_index(p).characters) == ["wu_ming"]
+
+    @pytest.mark.parametrize(
+        ("frontmatter", "expected"),
+        [("role: protagonist\n", "wu_ming"), ("name: 123\n", "123")],
+        ids=["no-name-key", "non-string-name"],
+    )
+    def test_other_cards_keep_their_name(self, tmp_path: Path, frontmatter: str, expected: str):
+        p = tmp_path / "project"
+        _write_card(p, "wu_ming.md", frontmatter)
+        assert list(build_index(p).characters) == [expected]
+
+    def test_unparseable_card_is_skipped_with_a_warning(self, tmp_path: Path):
+        """A card whose frontmatter is not valid YAML is left out of the index
+        with one warning naming the card relative to the project directory.
+        The other cards are still indexed.
+        """
+        p = tmp_path / "project"
+        _write_card(p, "broken.md", "name: 角: 色\nrole: protagonist\n")
+        _write_card(p, "chenjin.md", "name: 陈烬\nrole: protagonist\n")
+        with capture_logs() as logs:
+            idx = build_index(p)
+        assert list(idx.characters) == ["陈烬"]
+        warnings = _warnings(logs)
+        assert len(warnings) == 1
+        assert "characters/broken.md" in warnings[0].values()
 
 
 class TestQueryIndex:
