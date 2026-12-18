@@ -19,9 +19,15 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 from shenbi.gates.shared import strip_narrative_body
+from shenbi.pipeline.truth_index import (
+    CharacterCard,
+    is_character_card,
+    read_character_card,
+)
 from shenbi.text.voice_lexicon import (
     DEFAULT_VOICE_DENSITY_MIN,
     catchphrases_from_card,
@@ -100,6 +106,22 @@ def _genre_params(project: Path) -> dict:
         return {}
 
 
+def _read_cards(project: Path, card_paths: Iterable[Path]) -> list[CharacterCard]:
+    """The character cards among *card_paths* that can be read.
+
+    A path that is not a character card, and a card that cannot be read, are
+    left out. The card reader logs a warning that names an unreadable card.
+    """
+    cards: list[CharacterCard] = []
+    for card_path in card_paths:
+        if not is_character_card(card_path):
+            continue
+        card = read_character_card(project, card_path)
+        if card is not None:
+            cards.append(card)
+    return cards
+
+
 def lint_chapter(project: Path, chapter: int) -> list[str]:
     """Voice density report (the v2 FAIL verdict lives in G4.cd)."""
     memo = project / "plans" / f"chapter-{chapter}-plan.md"
@@ -118,7 +140,9 @@ def lint_chapter(project: Path, chapter: int) -> list[str]:
     cps: list[str] = []
     pcard = project / "characters" / "protagonist.md"
     if pcard.is_file():
-        cps = catchphrases_from_card(pcard.read_text(encoding="utf-8"))
+        protagonist = read_character_card(project, pcard)
+        if protagonist is not None:
+            cps = catchphrases_from_card(protagonist.text)
     signals = distinct_voice_signals(strip_narrative_body(body), cps)
     # spec #118 T1 起 min_per_chapter 语义=密度/WARN 臂（本工具报告密度面——
     # 取键口径不变；在场 hard 臂归门侧 presence_min，非本工具面）。
@@ -179,17 +203,15 @@ def lint_volume(project: Path, volume: int) -> list[str]:
         ln for ln in _volume_section(vm, volume).split("\n") if re.match(r"\s*\|\s*第\d+章", ln)
     ]
     vol_text = corpus
-    for card in sorted((project / "characters" / "major").glob("*.md")):
-        card_text = card.read_text(encoding="utf-8")
-        cps = catchphrases_from_card(card_text)
+    major_cards = sorted((project / "characters" / "major").glob("*.md"))
+    for character in _read_cards(project, major_cards):
+        cps = catchphrases_from_card(character.text)
         if not cps:
             continue
         # 登场判据：卡 name: 域显示名在本卷节点行（stem 回退），或任一口癖在卷正文
-        nm = re.search(r"^name[：:]\s*(\S+)", card_text, re.MULTILINE)
-        display = nm.group(1) if nm else card.stem
-        present = any(display in ln for ln in node_rows) or any(cp in vol_text for cp in cps)
+        present = any(character.name in ln for ln in node_rows) or any(cp in vol_text for cp in cps)
         if present and not any(cp in vol_text for cp in cps):
-            out.append(f"[配角声口] {display} 卷内登场但口癖 0 次")
+            out.append(f"[配角声口] {character.name} 卷内登场但口癖 0 次")
     # spec #82 T4: per-catchphrase 卷配额（超用帽——默认每 3 章 ≤1；
     # 「这笔我先记下」卷一 26 处 vs 建议值 12 的教训。超配 → FAIL 面，
     # 由 regen-accept 判据 4 消费（既有调用面自动获得））
@@ -198,12 +220,12 @@ def lint_volume(project: Path, volume: int) -> list[str]:
     # audit-T7/C2: protagonist card rides too — the motivating case
     # （「这笔我先记下」卷一 35 处 vs 帽 12）lives on the protagonist card,
     # which the major-only glob never saw.
-    cards = sorted((project / "characters" / "major").glob("*.md"))
+    cards = list(major_cards)
     prot = project / "characters" / "protagonist.md"
     if prot.is_file():
         cards.append(prot)
-    for card in cards:
-        for cp in catchphrases_from_card(card.read_text(encoding="utf-8")):
+    for character in _read_cards(project, cards):
+        for cp in catchphrases_from_card(character.text):
             hits = vol_text.count(cp)
             if hits > cap_scale:
                 # audit-T7/C2: FAIL 域 token — without it the exit-code filter

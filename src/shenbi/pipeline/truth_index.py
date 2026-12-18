@@ -7,9 +7,10 @@ canonical names harvested from structured truth files.
 
 Sources:
     - characters/*.md     -> frontmatter ``name`` key (fallback for a missing,
-      null or blank name: file stem); a card that cannot be read, is not
-      UTF-8, or has frontmatter that is not valid YAML is skipped with a
-      warning
+      null or blank name: file stem). characters/relationships.md is the
+      relationship map, not a card (:func:`is_character_card`). A card that
+      cannot be read, is not UTF-8, or has frontmatter that is not valid YAML
+      is skipped with a warning
     - truth/pending_hooks.md -> ``hooks`` list in frontmatter
     - world/rules.md      -> ``## <id>: <text>`` headings
 """
@@ -152,6 +153,18 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     return fm, body
 
 
+def is_character_card(path: Path) -> bool:
+    """Whether *path* is a character card.
+
+    A character card is a ``.md`` file whose stem is not ``relationships``:
+    characters/ also holds the relationship map, which can carry a ``name``
+    of its own. Every enumeration of character cards filters through this
+    predicate, so no reader takes the map for a character. The check looks at
+    the path only.
+    """
+    return path.suffix == ".md" and path.stem != "relationships"
+
+
 class CharacterCard(NamedTuple):
     """A character card as its readers need it.
 
@@ -160,11 +173,15 @@ class CharacterCard(NamedTuple):
             ``name``, or the file stem when that is missing, null or blank.
         file: The card's path relative to the project directory.
         frontmatter: The card's parsed frontmatter.
+        text: The card's whole text, as read from disk. A reader that scans
+            the card body takes the text from here instead of reading the
+            file again.
     """
 
     name: str
     file: str
     frontmatter: dict[str, Any]
+    text: str
 
 
 def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | None:
@@ -201,6 +218,7 @@ def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | N
         name=str(name),
         file=str(card_path.relative_to(project_dir)),
         frontmatter=frontmatter,
+        text=text,
     )
 
 
@@ -210,6 +228,8 @@ def _index_characters(project_dir: Path, idx: TruthIndex) -> None:
     if not chars_dir.exists():
         return
     for card_path in chars_dir.rglob("*.md"):
+        if not is_character_card(card_path):
+            continue
         card = read_character_card(project_dir, card_path)
         if card is None:
             continue

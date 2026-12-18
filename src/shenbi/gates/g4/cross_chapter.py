@@ -23,7 +23,7 @@ from typing import Any
 
 from shenbi.gates.shared import chapter_no, chapter_no_raw
 from shenbi.logging import get_logger
-from shenbi.pipeline.truth_index import read_character_card
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.status import GateStatus
 
 log = get_logger(__name__)
@@ -180,17 +180,26 @@ def load_known_props(registry_path: Path | None) -> dict[str, str]:
     return out
 
 
-def load_known_orgs(card_dir: Path | None) -> set[str]:
+def load_known_orgs(card_dir: Path | None, project_dir: Path | None = None) -> set[str]:
     """Prose-side org scan vocabulary: bootstrap seeds ∪ card 机构 fields.
 
     #74 项 2 修卡后 real data flows in via the cards; the bootstrap pair is
     the documented fallback for the old corpus (and the fixture regression
     set), not a second source of truth.
+
+    Cards are read through ``truth_index.read_character_card``: a card that
+    cannot be read is skipped with a warning that names it relative to
+    *project_dir*, or to *card_dir* when no project directory is given.
     """
     orgs = set(_BOOTSTRAP_ORGS)
     if card_dir and card_dir.is_dir():
         for f in sorted(card_dir.glob("*.md")):
-            m = re.search(r"^\s*机构[：:]\s*(\S+)", f.read_text(encoding="utf-8"), re.MULTILINE)
+            if not is_character_card(f):
+                continue
+            character = read_character_card(project_dir or card_dir, f)
+            if character is None:
+                continue
+            m = re.search(r"^\s*机构[：:]\s*(\S+)", character.text, re.MULTILINE)
             if m:
                 orgs.add(m.group(1))
     return orgs
@@ -211,14 +220,16 @@ def load_card_attributes(
     """
     if not card_dir or not card_dir.is_dir():
         return {}
-    known_orgs = load_known_orgs(card_dir)
+    known_orgs = load_known_orgs(card_dir, project_dir)
     org_re = re.compile("|".join(re.escape(o) for o in sorted(known_orgs))) if known_orgs else None
     out: dict[str, dict[str, str]] = {}
     for f in sorted(card_dir.glob("*.md")):
+        if not is_character_card(f):
+            continue
         character = read_character_card(project_dir or card_dir, f)
         if character is None:
             continue
-        text = f.read_text(encoding="utf-8")
+        text = character.text
         prose = "\n".join(
             ln for ln in text.split("\n") if not ln.startswith(("---", "name:", "role:", "source:"))
         )
@@ -669,7 +680,7 @@ def check_cross_chapter(
     # round-2 review: hoisted once (was re-globbed per card); the three
     # sub-checks are independent of each other — none gates the others.
     all_orgs = load_known_orgs(
-        ctx.project_dir / "characters" / "major" if ctx.project_dir else None
+        ctx.project_dir / "characters" / "major" if ctx.project_dir else None, ctx.project_dir
     )
     org_drift_flagged: set[tuple[str, str]] = set()
     for name, card in cards.items():

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from shenbi.gates.g4.chapter_drafting import (
+    _load_protagonist_names,
     ending_archetype_of,
     g4_chapter_drafting,
 )
@@ -230,20 +231,6 @@ def _caliber(cid: str) -> str:
     return "—"
 
 
-def _protagonist_names(project_dir: Path) -> list[str]:
-    """Re-derive the gate's protagonist roster (frontmatter name + 他)."""
-    protag = project_dir / "characters" / "protagonist.md"
-    if not protag.is_file():
-        return []
-    names: list[str] = []
-    m = re.search(r"^name:\s*(.+)$", protag.read_text(encoding="utf-8"), re.MULTILINE)
-    if m:
-        names.append(m.group(1).strip())
-    if "他" not in names:
-        names.append("他")
-    return names
-
-
 def render_report(
     project_dir: Path, pattern: str = "chapter-*.md", state_free_only: bool = False
 ) -> str:
@@ -303,7 +290,7 @@ def render_report(
         f"- gate_class 三向: {gate_class_n}（spec #118 T2）",
         "",
     ]
-    names = _protagonist_names(project_dir)
+    names = _load_protagonist_names(str(project_dir))
     if names and contents:
         totals = [sum(c.count(n) for n in names) for c in contents]
         lines += [

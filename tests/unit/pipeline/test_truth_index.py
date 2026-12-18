@@ -182,6 +182,26 @@ class TestWhichFilesAreCharacterCards:
         assert names == ["陈烬"]
         assert _warnings(logs) == []
 
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("characters/protagonist.md", True),
+            ("characters/major/lao-tuo.md", True),
+            ("characters/nameless.md", True),
+            ("characters/relationships.md", False),
+            ("characters/major/relationships.md", False),
+            ("characters/protagonist.txt", False),
+            ("characters/relationships.json", False),
+        ],
+    )
+    def test_is_character_card(self, path: str, expected: bool):
+        """A character card is a ``.md`` file whose stem is not
+        ``relationships``.
+        """
+        from shenbi.pipeline.truth_index import is_character_card
+
+        assert is_character_card(Path(path)) is expected
+
 
 class TestQueryIndex:
     def test_query_known_character(self, project_with_truth):
