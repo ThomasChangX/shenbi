@@ -23,6 +23,7 @@ from shenbi.contracts.paths import (
     resolve_or_skip_ctx,
 )
 from shenbi.contracts.registry import bootstrap_registry
+from shenbi.exceptions import DispatcherError
 from shenbi.logging import get_logger
 from shenbi.process_guard import run_subprocess_json
 
@@ -135,10 +136,11 @@ def run_g2(outputs: list[str], file_type: str, round_dir: Path) -> dict[str, Any
 
 
 def detect_mode() -> str:
-    """Detect available dispatch mode.
+    """Detect the dispatch backend available on PATH. Pure probe, never raises.
 
-    Prefers codex CLI when available (for LLM-backed skill execution),
-    falls back to internal mode for development/debugging.
+    Returns ``"codex"`` when the codex CLI is on PATH, ``"internal"`` otherwise.
+    ``"internal"`` is not a working backend: :func:`dispatch` hard-rejects it
+    in its ``else`` branch.
     """
     import shutil
 
@@ -226,9 +228,12 @@ def dispatch(skill: str, test_type: str, round_dir: Path, prompt: str) -> int:
                 log.warning("dual_scorer_config_unreadable", round_dir=str(round_dir))
         rc = dispatch_codex(skill, test_type, round_dir, prompt, agent_id, output_files, dual=dual)
     else:
-        from shenbi.dispatcher.modes.internal import dispatch_internal
-
-        rc = dispatch_internal(skill, test_type, round_dir, prompt, agent_id)
+        # "internal" is a probe result, not a mode that can run a skill.
+        raise DispatcherError(
+            "internal mode has no LLM backend, cannot score. "
+            "Install the codex CLI for dispatch, or use the pipeline API "
+            "entrypoint (pipeline/dispatch_helper)."
+        )
 
     # F227: G2 runs AFTER execution. Validating outputs before the skill runs
     # failed every fresh round (the outputs did not exist yet). Pipeline mode
@@ -255,12 +260,14 @@ def _audit_watch_paths(
 
 
 def dispatch_with_write_audit(skill: str, test_type: str, round_dir: Path, prompt: str) -> int:
-    """Audited dispatch (pillar 4 Tier B topology) — legacy CLI route only.
+    """Audited dispatch (pillar 4 Tier B topology), for the ``shenbi-dispatch`` CLI only.
 
     Covers ONLY dispatches that go through :func:`dispatch` above, i.e. the
-    ``shenbi-dispatch`` CLI subprocess (T1 testing / legacy fallback). The
-    production API/IDE routes live in ``pipeline.dispatch_helper`` and get
-    the identical audit via its ``_with_write_audit`` wrapper (C32 R3/F518).
+    standalone ``shenbi-dispatch`` command (T1 testing). The pipeline's
+    production API/IDE routes live in ``pipeline.dispatch_helper`` and get the
+    equivalent audit via its ``_with_write_audit`` wrapper (C32 R3/F518). The
+    two wrappers are kept separate; ``docs/framework/dispatcher.md`` records
+    which route each one covers.
 
     pre snapshot(declared write surface) -> dispatch -> post snapshot -> audit ->
     record. Returns 0 = shippable; 2 = GATE_FAIL (write overreach or drift),

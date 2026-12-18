@@ -222,7 +222,7 @@ def test_run_g2_returns_parsed_dict(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_dispatch_returns_0_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Dispatch returns 0 when all gates pass and internal mode succeeds."""
+    """Dispatch returns 0 when all gates pass and the codex adapter succeeds."""
     import subprocess
     from pathlib import Path
 
@@ -233,9 +233,8 @@ def test_dispatch_returns_0_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
     from shenbi.dispatcher.executor import dispatch
 
-    monkeypatch.setattr("shenbi.dispatcher.executor.detect_mode", lambda: "internal")
-
-    monkeypatch.setattr("shenbi.dispatcher.modes.internal.dispatch_internal", lambda *a, **kw: 0)
+    monkeypatch.setattr("shenbi.dispatcher.executor.detect_mode", lambda: "codex")
+    monkeypatch.setattr("shenbi.dispatcher.modes.codex.dispatch_codex", lambda *a, **kw: 0)
 
     result = dispatch("shenbi-worldbuilding", "generative", Path("/tmp/round-001"), "test")
     assert result == 0

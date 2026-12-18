@@ -1,44 +1,57 @@
-"""Unit tests for dispatcher fallback modes (internal + codex_api)."""
+"""Unit tests for the dispatcher's backend selection.
+
+``executor.detect_mode`` is a pure probe: ``"codex"`` when the codex CLI is on
+PATH, ``"internal"`` otherwise. ``executor.dispatch`` runs the codex adapter
+for ``"codex"`` and hard-rejects every other mode inline. There is no
+internal-mode adapter to call.
+"""
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 
-from shenbi.dispatcher.modes.codex_api import dispatch_codex_api
-from shenbi.dispatcher.modes.internal import dispatch_internal
+from shenbi.dispatcher import executor
 from shenbi.exceptions import DispatcherError
 
 
-def test_dispatch_internal_raises_dispatcher_error(tmp_path: Path) -> None:
-    """dispatch_internal hard-rejects because internal mode has no LLM backend.
+def _no_codex_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
 
-    Covers dispatcher/modes/internal.py:16-19 (the raise path).
-    """
-    round_dir = tmp_path / "round"
-    round_dir.mkdir()
+
+def _g1_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(executor, "run_g1", lambda *a, **k: {"status": "PASS"})
+
+
+def test_dispatch_without_codex_hard_rejects(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No codex on PATH: G1 still runs first, then dispatch rejects. Nothing executes."""
+    _no_codex_on_path(monkeypatch)
+    _g1_passes(monkeypatch)
+
     with pytest.raises(DispatcherError, match="internal mode has no LLM backend"):
-        dispatch_internal(
-            "shenbi-worldbuilding", "generative", round_dir, "complete the task", "agent-1"
-        )
-
-
-def test_dispatch_codex_api_raises_dispatcher_error() -> None:
-    """codex-api mode is unimplemented and raises DispatcherError (covers codex_api.py:15)."""
-    with pytest.raises(DispatcherError):
-        dispatch_codex_api()
+        executor.dispatch("shenbi-worldbuilding", "generative", tmp_path, "complete the task")
 
 
 @pytest.mark.c13_regression
-def test_internal_error_message_no_misleading_env_var() -> None:
-    """F219: the internal-mode rejection must not point at the never-read
-    SHENBI_LLM_API_KEY env var.
+def test_no_backend_rejection_points_elsewhere_not_at_the_env_var(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """F219: the rejection must not point at ``SHENBI_LLM_API_KEY``.
+
+    This entry point (``shenbi-dispatch``) never reads that variable. The
+    variable is the pipeline API route's switch. So the two ways out are the
+    codex CLI and the pipeline API entrypoint.
     """
-    from shenbi.dispatcher.modes.internal import dispatch_internal
+    _no_codex_on_path(monkeypatch)
+    _g1_passes(monkeypatch)
 
     with pytest.raises(DispatcherError, match="codex CLI") as exc:
-        dispatch_internal("shenbi-x", "generative", Path("/tmp"), "p", "a")
+        executor.dispatch("shenbi-x", "generative", tmp_path, "p")
+
     assert "SHENBI_LLM_API_KEY" not in str(exc.value)
 
 
