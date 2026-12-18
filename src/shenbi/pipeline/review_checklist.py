@@ -65,7 +65,11 @@ from typing import Any
 import yaml
 
 from shenbi.logging import get_logger
-from shenbi.pipeline.truth_index import CharacterCard, read_character_card
+from shenbi.pipeline.truth_index import (
+    CharacterCard,
+    is_character_card,
+    read_character_card,
+)
 from shenbi.safe_write import safe_write
 from shenbi.truth_format import split_frontmatter  # spec #85 T6
 
@@ -547,7 +551,8 @@ def _extract_voice_constraints(
     :func:`shenbi.pipeline.truth_index.read_character_card`, so a character is
     addressed by the same name as in the character index and a card that
     cannot be read or has unparseable frontmatter is skipped with a warning.
-    A card without a usable ``voice_profile`` contributes nothing.
+    The relationship map (``characters/relationships.md``) is not a card. A
+    card without a usable ``voice_profile`` contributes nothing.
     """
     chapter_path = project_dir / "chapters" / f"chapter-{chapter}.md"
     if chapter_content is None:
@@ -562,6 +567,8 @@ def _extract_voice_constraints(
 
     voice_map: dict[str, str] = {}
     for card_path in characters_dir.glob("**/*.md"):
+        if not is_character_card(card_path):
+            continue
         card = read_character_card(project_dir, card_path)
         if card is None or card.name not in chapter_text:
             continue

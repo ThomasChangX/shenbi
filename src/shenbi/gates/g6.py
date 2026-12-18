@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from shenbi.contracts.schemas.deps import load_deps as deps_load
 from shenbi.gates.g6_checks import check_continuity, check_pacing, check_style_consistency
-from shenbi.pipeline.truth_index import read_character_card
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_terms
 from shenbi.text.voice_lexicon import catchphrases_from_card
 from shenbi.gates.shared import (
@@ -209,10 +209,12 @@ def gate_G6(
     if char_dir6.exists() and chapters:
         char_voice: dict[str, dict[str, Any]] = {}  # name -> voice_data
         for cf in char_dir6.rglob("*.md"):
+            if not is_character_card(cf):
+                continue
             card = read_character_card(pd, cf)
-            # characters/ also holds files that are not character cards, such as
-            # a relationship map: a file whose frontmatter declares no name is
-            # not counted as a character.
+            # characters/ also holds files that are not character cards, such
+            # as an index: a file whose frontmatter declares no name is not
+            # counted as a character.
             if card is None or "name" not in card.frontmatter:
                 continue
             cname = card.name

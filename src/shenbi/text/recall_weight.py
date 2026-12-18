@@ -17,6 +17,7 @@ from pathlib import Path
 
 from shenbi.cli_utils import echo
 from shenbi.gates.shared import strip_narrative_body
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_quote_spans
 
 _DEATH_PATTERNS = re.compile(r"(萤死|而死|战死|病故|身死|殁)")
@@ -73,7 +74,13 @@ def _card_death_chapter(card_text: str, volume_map: Path | None) -> int | None:
 
 
 def seed_recall_registry(project_dir: Path) -> Path:
-    """Cards + volume_map → truth/recall_registry.md (idempotent skip-if-exists)."""
+    """Cards + volume_map → truth/recall_registry.md (idempotent skip-if-exists).
+
+    A dead character is registered under the name the character index
+    addresses it by (``truth_index.read_character_card``): the card's
+    frontmatter ``name``, or the file stem when that is missing, null or
+    blank. A card that cannot be read is skipped with a warning that names it.
+    """
     target = project_dir / "truth" / "recall_registry.md"
     if target.exists():
         echo("recall_registry 已存在——跳过", err=True)
@@ -86,8 +93,13 @@ def seed_recall_registry(project_dir: Path) -> Path:
         "|---|---|---|---|---|",
     ]
     for area in ("major", "minor"):
-        for card in sorted((project_dir / "characters" / area).glob("*.md")):
-            text = card.read_text(encoding="utf-8")
+        for card_path in sorted((project_dir / "characters" / area).glob("*.md")):
+            if not is_character_card(card_path):
+                continue
+            card = read_character_card(project_dir, card_path)
+            if card is None:
+                continue
+            text = card.text
             alive_marker = re.search(r"current_state[：:]\s*([^\n(（]*)", text)
             dead = bool(_CURRENT_DEATH.search(text)) or (
                 alive_marker and any(k in alive_marker.group(1) for k in ("已故", "已消散"))
@@ -101,8 +113,6 @@ def seed_recall_registry(project_dir: Path) -> Path:
                 alias_death = "萤死" in vm_text or _DEATH_PATTERNS.search(vm_text) is not None
             if not dead and not alias_death and death_ch is None:
                 continue
-            nm = re.search(r"^name[：:]\s*(\S+)", text, re.MULTILINE)
-            name = nm.group(1) if nm else card.stem
             weight = "高" if re.search(r"情感主轴|情感投资|挚友|至交|师承", text) else "中"
             aliases_m = re.search(r"aliases_note[：:]\s*([^\n]+)", text)
             alias_names: list[str] = []
@@ -118,7 +128,7 @@ def seed_recall_registry(project_dir: Path) -> Path:
             aliases = "、".join(dict.fromkeys(alias_names)) or "—"
             if death_ch is None:
                 death_ch = 0  # dead per marker but chapter unresolvable — row parked at 0 for manual_override
-            rows.append(f"| {name} | {death_ch} | {weight} | {aliases} | — |")
+            rows.append(f"| {card.name} | {death_ch} | {weight} | {aliases} | — |")
     target.parent.mkdir(parents=True, exist_ok=True)
     from shenbi.safe_write import safe_write
 
@@ -135,10 +145,15 @@ def _lexicons(project_dir: Path, extra: tuple[str, ...] = ()) -> list[str]:
             m = re.match(r"\|\s*([^|\s][^|]*?)\s*\|", ln)
             if m and not set(m.group(1)) <= {"-", "实"} and "实体" not in m.group(1):
                 words.append(m.group(1))
-    for card in (project_dir / "characters").rglob("*.md"):
+    for card_path in (project_dir / "characters").rglob("*.md"):
+        if not is_character_card(card_path):
+            continue
+        card = read_character_card(project_dir, card_path)
+        if card is None:
+            continue
         from shenbi.text.voice_lexicon import catchphrases_from_card
 
-        words.extend(catchphrases_from_card(card.read_text(encoding="utf-8")))
+        words.extend(catchphrases_from_card(card.text))
     nreg = project_dir / "truth" / "name_registry.md"
     if nreg.is_file():
         words.extend(

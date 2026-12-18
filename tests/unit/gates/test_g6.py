@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from structlog.testing import capture_logs
 
 from shenbi.gates.g6 import gate_G6
 
@@ -568,6 +569,48 @@ def test_g68_does_not_count_files_that_declare_no_name(tmp_path: Path) -> None:
         "chars_with_voice": 0,
         "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
     }
+
+
+def test_g68_relationship_map_is_not_counted_as_a_character(tmp_path: Path) -> None:
+    """characters/relationships.md is the relationship map, not a card, even
+    when its frontmatter declares a name: it is left out of both counters and
+    out of the catchphrase check. The card next to it is counted.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "老王走了过来。正文内容。" * 100,
+        {
+            "wang.md": "---\nname: 老王\n---\n",
+            "relationships.md": (
+                "---\nname: relationships\nvoice_profile:\n  catchphrases:\n    - 关系暗号\n---\n"
+            ),
+        },
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
+    }
+    assert _g68_catchphrase_warns(result) == []
+
+
+def test_g68_relationship_map_is_not_read(tmp_path: Path) -> None:
+    """The relationship map is skipped before it is read: a damaged one raises
+    no card warning, and the gate still concludes.
+    """
+    project_dir = _voice_project(
+        tmp_path, "正文内容。" * 100, {"wang.md": "---\nname: 老王\n---\n"}
+    )
+    (project_dir / "characters" / "relationships.md").write_bytes("关系图谱".encode("gbk"))
+
+    with capture_logs() as logs:
+        result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {"chars_total": 1, "chars_with_voice": 0, "ghosts": []}
+    assert not [entry for entry in logs if "relationships.md" in str(entry.get("path", ""))]
 
 
 _CATCHPHRASE_LIST_STYLES = [
