@@ -56,6 +56,7 @@ def g4_character_design(
             for f in required_fields:
                 if (
                     f not in fm
+                    or fm[f] is None
                     or (isinstance(fm[f], (list, dict)) and not fm[f])
                     or (isinstance(fm[f], str) and not fm[f].strip())
                 ):
