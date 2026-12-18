@@ -11,8 +11,12 @@ Business rules under test:
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -354,6 +358,19 @@ class TestCmdPreSkill:
 # --- TestCmdPostSkill ----------------------------------------------------
 
 
+def _stub_derive_output_files(
+    monkeypatch: pytest.MonkeyPatch, stub: Callable[..., list[str]]
+) -> None:
+    """Replace derive_output_files for cmd_post_skill only.
+
+    cmd_post_skill reads the name from shenbi.audit._shared on every call, so
+    the stub goes there. dispatcher.executor copies the name when Python first
+    imports it, so this helper loads executor before the stub exists.
+    """
+    importlib.import_module("shenbi.dispatcher.executor")
+    monkeypatch.setattr("shenbi.audit._shared.derive_output_files", stub)
+
+
 class TestCmdPostSkill:
     def test_runs_g2_and_g4_when_output_files_present(
         self,
@@ -378,9 +395,9 @@ class TestCmdPostSkill:
             return {"gate": gate, "status": "PASS"}
 
         monkeypatch.setattr(phase_runner, "run_gate", fake_run_gate)
-        monkeypatch.setattr(
-            "shenbi.audit._shared.derive_output_files",
-            lambda skill, chapter, proj: [str(proj / "chapter.md")],
+        _stub_derive_output_files(
+            monkeypatch,
+            lambda skill, chapter=None, proj=project_dir, ctx=None: [str(proj / "chapter.md")],
         )
         cmd_post_skill("design", "shenbi-x", str(round_dir), str(project_dir))
         gates_run = {g for g, _ in gate_calls}
@@ -802,10 +819,8 @@ class TestPostSkillOutputDiscovery:
             lambda skill: "decisions",
             raising=True,
         )
-        monkeypatch.setattr(
-            "shenbi.audit._shared.derive_output_files",
-            lambda skill, chapter, rd: [str(out_file)],
-            raising=True,
+        _stub_derive_output_files(
+            monkeypatch, lambda skill, chapter=None, rd=None, ctx=None: [str(out_file)]
         )
 
         phase_runner.cmd_post_skill(
@@ -849,11 +864,7 @@ class TestPostSkillOutputDiscovery:
 
         # derive_output_files returns only contract-declared paths (empty here)
         monkeypatch.setattr(phase_runner, "run_gate", mock_run_gate)
-        monkeypatch.setattr(
-            "shenbi.audit._shared.derive_output_files",
-            lambda skill, chapter, rd: [],
-            raising=True,
-        )
+        _stub_derive_output_files(monkeypatch, lambda skill, chapter=None, rd=None, ctx=None: [])
         monkeypatch.setattr(
             "shenbi.dispatcher.executor.derive_file_type",
             lambda skill: "chapter",
@@ -876,6 +887,52 @@ class TestPostSkillOutputDiscovery:
         # never leak into validation. The old `if captured_outputs:` wrapper
         # was vacuous on this exact path.
         assert captured_outputs == [], "G2 must not run with no declared outputs"
+
+
+# --- Stub leak: a post-skill stub must not outlive its test ------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_CHILD_TIMEOUT_S = 45.0
+_STUB_THEN_AUDIT = (
+    "tests/unit/test_phase_runner.py::TestCmdPostSkill::test_runs_g2_and_g4_when_output_files_present",
+    "tests/unit/test_t4_scatter_guards.py::TestExecutorFinallyGuard::test_audit_chain_error_sets_rc2_and_reraises",
+)
+
+
+class TestDeriveOutputFilesStubLeak:
+    def test_post_skill_stub_does_not_break_executor_audit(self) -> None:
+        """Run the stubbing test and the executor audit test in one fresh process.
+
+        dispatcher.executor binds derive_output_files when Python first imports
+        it. A stub that reaches executor through that import outlives
+        monkeypatch, and the next executor audit fails with TypeError.
+        """
+        # The child is a session of its own: drop this process's pytest and
+        # coverage subprocess identity.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST", "COV_CORE_"))}
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-p",
+                "no:randomly",
+                "-p",
+                "no:cacheprovider",
+                "--no-cov",
+                "-q",
+                *_STUB_THEN_AUDIT,
+            ],
+            cwd=_REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=_CHILD_TIMEOUT_S,
+            check=False,
+        )
+        output = child.stdout + child.stderr
+        assert child.returncode == 0, output
+        assert "unexpected keyword argument" not in output
 
 
 # --- F158: phase name sanitization (path traversal) ---
