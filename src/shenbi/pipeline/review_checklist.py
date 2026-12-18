@@ -65,7 +65,7 @@ from typing import Any
 import yaml
 
 from shenbi.logging import get_logger
-from shenbi.pipeline.truth_index import _parse_frontmatter  # pyright: ignore[reportPrivateUsage]
+from shenbi.pipeline.truth_index import CharacterCard, read_character_card
 from shenbi.safe_write import safe_write
 from shenbi.truth_format import split_frontmatter  # spec #85 T6
 
@@ -496,16 +496,56 @@ def _extract_fatigue_warnings(genre_config: dict[str, Any]) -> dict[str, Any]:
     return fw if isinstance(fw, dict) else {}
 
 
+def _voice_profile_text(card: CharacterCard) -> str | None:
+    """Render a card's ``voice_profile`` as the text of one voice constraint.
+
+    The shape is the one ``shenbi-character-design`` prescribes: a mapping
+    with ``speech_patterns``, ``catchphrases`` and ``avoid_patterns``. Each
+    item that is present and not empty becomes one line, in that order: the
+    item name, a colon, a space, and the item's entries joined by a full-width
+    semicolon. A ``voice_profile`` that is one string is used as it is.
+
+    Returns ``None`` when the card has no ``voice_profile``. A ``voice_profile``
+    that is neither a mapping nor a string is skipped with a warning that
+    names the card, and ``None`` is returned.
+    """
+    frontmatter = card.frontmatter
+    if "voice_profile" not in frontmatter:
+        return None
+    profile = frontmatter["voice_profile"]
+    if isinstance(profile, str):
+        return profile
+    if not isinstance(profile, dict):
+        log.warning(
+            "voice_profile_shape_error",
+            path=card.file,
+            profile_type=type(profile).__name__,
+        )
+        return None
+    lines: list[str] = []
+    for item in ("speech_patterns", "catchphrases", "avoid_patterns"):
+        entries = profile.get(item)
+        if isinstance(entries, str):
+            entries = [entries]
+        if not isinstance(entries, list):
+            continue
+        kept = [entry for entry in entries if isinstance(entry, str) and entry.strip()]
+        if kept:
+            lines.append(f"{item}: {'；'.join(kept)}")
+    return "\n".join(lines)
+
+
 def _extract_voice_constraints(
     project_dir: Path, chapter: int, chapter_content: str | None = None
 ) -> dict[str, str]:
-    """Extract voice fingerprints for characters appearing in this chapter.
+    """Collect the voice profile of every character that appears in the chapter.
 
-    Deterministic name-matching — simpler and more reliable than embedding search.
-    Both the display name and the fingerprint are read from each card's
-    frontmatter. A card without a frontmatter ``name`` is addressed by its
-    file stem, like the character index does. A card without a frontmatter
-    ``voice_fingerprint`` is skipped.
+    Deterministic name-matching -- simpler and more reliable than embedding
+    search. Cards are read through
+    :func:`shenbi.pipeline.truth_index.read_character_card`, so a character is
+    addressed by the same name as in the character index and a card with
+    unparseable frontmatter is skipped with a warning. A card without a usable
+    ``voice_profile`` contributes nothing.
     """
     chapter_path = project_dir / "chapters" / f"chapter-{chapter}.md"
     if chapter_content is None:
@@ -519,32 +559,16 @@ def _extract_voice_constraints(
         return {}
 
     voice_map: dict[str, str] = {}
-    for profile_path in characters_dir.glob("**/*.md"):
+    for card_path in characters_dir.glob("**/*.md"):
         try:
-            profile_text = profile_path.read_text(encoding="utf-8")
+            card = read_character_card(project_dir, card_path)
         except OSError:
             continue
-
-        # Name and fingerprint come from the frontmatter only: a ``name:`` line
-        # in the body is prose, not a field.
-        try:
-            frontmatter = _parse_frontmatter(profile_text)
-        except yaml.YAMLError as exc:
-            log.warning(
-                "voice_constraints_frontmatter_parse_error",
-                path=str(profile_path),
-                error=str(exc),
-            )
+        if card is None or card.name not in chapter_text:
             continue
-        display_name = str(frontmatter.get("name", profile_path.stem))
-
-        # Check if character appears in chapter
-        if display_name not in chapter_text:
-            continue
-
-        fingerprint = frontmatter.get("voice_fingerprint")
-        if fingerprint is not None:
-            voice_map[display_name] = str(fingerprint)
+        text = _voice_profile_text(card)
+        if text is not None:
+            voice_map[card.name] = text
 
     return voice_map
 

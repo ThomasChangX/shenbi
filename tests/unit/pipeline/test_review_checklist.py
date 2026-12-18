@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
+
+import pytest
+from structlog.testing import capture_logs
 
 from shenbi.gates.g4.chapter_drafting import transition_review_budget
 from shenbi.pipeline.review_checklist import (
@@ -13,6 +18,30 @@ from shenbi.pipeline.review_checklist import (
     inject_checklist_into_prompt,
 )
 from shenbi.pipeline.truth_index import build_index
+
+
+def _write_card(project: Path, filename: str, frontmatter: str) -> None:
+    """Write ``characters/<filename>`` with *frontmatter* between the fences."""
+    path = project / "characters" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{frontmatter}---\n", encoding="utf-8")
+
+
+def _project_with_one_card(
+    tmp_path: Path, frontmatter: str, chapter_text: str = "陈烬走在路上。\n"
+) -> Path:
+    """A project with chapter 1 holding *chapter_text* and one card,
+    ``characters/chenjin.md``.
+    """
+    (tmp_path / "characters").mkdir()
+    (tmp_path / "chapters").mkdir()
+    (tmp_path / "chapters" / "chapter-1.md").write_text(chapter_text, encoding="utf-8")
+    _write_card(tmp_path, "chenjin.md", frontmatter)
+    return tmp_path
+
+
+def _warnings(logs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [entry for entry in logs if entry.get("log_level") == "warning"]
 
 
 class TestReviewChecklistGeneration:
@@ -158,8 +187,11 @@ class TestChecklistInjection:
 
 
 class TestExtractVoiceConstraints:
-    def test_extracts_voice_fingerprints_for_present_characters(self, tmp_path: Path):
-        """Characters with voice fingerprints appearing in chapter are extracted."""
+    def test_extracts_voice_profile_for_present_characters(self, tmp_path: Path):
+        """A character present in the chapter contributes its ``voice_profile``:
+        the three items, one line each, entries joined by a full-width
+        semicolon.
+        """
         from shenbi.pipeline.review_checklist import _extract_voice_constraints
 
         (tmp_path / "characters").mkdir()
@@ -168,15 +200,19 @@ class TestExtractVoiceConstraints:
 
         profile = tmp_path / "characters" / "chenjin.md"
         profile.write_text(
-            "---\nname: 陈烬\nvoice_fingerprint: 低沉沙哑，常用短句\n---\n# Profile\n",
+            "---\nname: 陈烬\nvoice_profile:\n"
+            "  speech_patterns: [账房腔, 越惨越贫]\n"
+            "  catchphrases: [这笔我先记下。]\n"
+            "  avoid_patterns: [不背口号]\n---\n# Profile\n",
             encoding="utf-8",
         )
         result = _extract_voice_constraints(tmp_path, 1)
-        assert "陈烬" in result
-        assert "低沉沙哑" in result["陈烬"]
+        assert result == {
+            "陈烬": "speech_patterns: 账房腔；越惨越贫\ncatchphrases: 这笔我先记下。\navoid_patterns: 不背口号"
+        }
 
     def test_returns_empty_when_no_voice_match(self, tmp_path: Path):
-        """Characters without voice_fingerprint field are skipped."""
+        """Characters without a voice_profile field are skipped."""
         from shenbi.pipeline.review_checklist import _extract_voice_constraints
 
         (tmp_path / "characters").mkdir()
@@ -330,7 +366,10 @@ class TestFullChecklistPipeline:
         )
         (tmp_path / "characters").mkdir()
         (tmp_path / "characters" / "chenjin.md").write_text(
-            "---\nname: 陈烬\nvoice_fingerprint: 低沉沙哑\n---\n",
+            "---\nname: 陈烬\nvoice_profile:\n"
+            "  speech_patterns: [账房腔, 越惨越贫]\n"
+            "  catchphrases: [这笔我先记下。]\n"
+            "  avoid_patterns: [不背口号]\n---\n",
             encoding="utf-8",
         )
 
@@ -342,6 +381,9 @@ class TestFullChecklistPipeline:
         assert checklist.transition_budget > 0  # from chapter char count
         assert isinstance(checklist.ending_constraints, list)
         assert isinstance(checklist.world_rules_brief, str)
+        assert checklist.voice_constraints == {
+            "陈烬": "speech_patterns: 账房腔；越惨越贫\ncatchphrases: 这笔我先记下。\navoid_patterns: 不背口号"
+        }
 
 
 class TestEndingWindowTen:
@@ -405,8 +447,8 @@ def test_inject_checklist_single_object_compat() -> None:
 
 
 class TestVoiceConstraintsFromFrontmatter:
-    """Display name and voice fingerprint come from the card's frontmatter
-    only. A ``name:`` or ``voice_fingerprint:`` line in the body is prose.
+    """Display name and voice profile come from the card's frontmatter only. A
+    ``name:`` or ``voice_profile:`` line in the body is prose.
     """
 
     @staticmethod
@@ -422,9 +464,9 @@ class TestVoiceConstraintsFromFrontmatter:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def test_body_prose_line_does_not_supply_a_fingerprint(self, tmp_path: Path) -> None:
-        """The card has no frontmatter voice_fingerprint, so it is skipped even
-        though its body carries a ``voice_fingerprint:`` line.
+    def test_body_prose_line_does_not_supply_a_voice_profile(self, tmp_path: Path) -> None:
+        """The card has no frontmatter voice_profile, so it is skipped even
+        though its body carries a ``voice_profile:`` line.
         """
         from shenbi.pipeline.review_checklist import _extract_voice_constraints
 
@@ -432,7 +474,7 @@ class TestVoiceConstraintsFromFrontmatter:
         self._card(
             proj,
             "chenjin.md",
-            "---\nname: 陈烬\n---\n# 陈烬\n\nvoice_fingerprint: 低沉沙哑，常用短句\n",
+            "---\nname: 陈烬\n---\n# 陈烬\n\nvoice_profile: 低沉沙哑，常用短句\n",
         )
         assert _extract_voice_constraints(proj, 1) == {}
 
@@ -446,7 +488,7 @@ class TestVoiceConstraintsFromFrontmatter:
         self._card(
             proj,
             "linfeng.md",
-            "---\nrole: 配角\n---\n# 林烽\n\nname: 林烽\nvoice_fingerprint: 清亮\n",
+            "---\nrole: 配角\n---\n# 林烽\n\nname: 林烽\nvoice_profile: 清亮\n",
         )
         assert _extract_voice_constraints(proj, 1) == {}
 
@@ -457,7 +499,7 @@ class TestVoiceConstraintsFromFrontmatter:
         from shenbi.pipeline.review_checklist import _extract_voice_constraints
 
         proj = self._project(tmp_path, "陈烬走在路上。\n")
-        self._card(proj, "chenjin.md", "---\ndisplay_name: 陈烬\nvoice_fingerprint: 低沉\n---\n")
+        self._card(proj, "chenjin.md", "---\ndisplay_name: 陈烬\nvoice_profile: 低沉\n---\n")
         assert _extract_voice_constraints(proj, 1) == {}
 
     def test_display_names_match_the_character_index(self, tmp_path: Path) -> None:
@@ -467,10 +509,10 @@ class TestVoiceConstraintsFromFrontmatter:
         from shenbi.pipeline.review_checklist import _extract_voice_constraints
 
         proj = self._project(tmp_path, "陈烬、linfeng、王五、123 都在场。\n")
-        self._card(proj, "chenjin.md", "---\nname: 陈烬\nvoice_fingerprint: 低沉\n---\n")
-        self._card(proj, "linfeng.md", "---\nrole: 配角\nvoice_fingerprint: 清亮\n---\n")
-        self._card(proj, "nested/wangwu.md", "---\nname: 王五\nvoice_fingerprint: 粗哑\n---\n")
-        self._card(proj, "unit07.md", "---\nname: 123\nvoice_fingerprint: 机械\n---\n")
+        self._card(proj, "chenjin.md", "---\nname: 陈烬\nvoice_profile: 低沉\n---\n")
+        self._card(proj, "linfeng.md", "---\nrole: 配角\nvoice_profile: 清亮\n---\n")
+        self._card(proj, "nested/wangwu.md", "---\nname: 王五\nvoice_profile: 粗哑\n---\n")
+        self._card(proj, "unit07.md", "---\nname: 123\nvoice_profile: 机械\n---\n")
         voices = _extract_voice_constraints(proj, 1)
         assert voices == {"陈烬": "低沉", "linfeng": "清亮", "王五": "粗哑", "123": "机械"}
         assert set(voices) == set(build_index(proj).characters)
@@ -482,9 +524,151 @@ class TestVoiceConstraintsFromFrontmatter:
         from shenbi.pipeline.review_checklist import _extract_voice_constraints
 
         proj = self._project(tmp_path, "陈烬走在路上。\n")
-        self._card(proj, "chenjin.md", "---\nname: 陈烬\nvoice_fingerprint: 低沉\n---\n")
-        self._card(proj, "broken.md", "---\nname: [未闭合\nvoice_fingerprint: 沙哑\n---\n")
+        self._card(proj, "chenjin.md", "---\nname: 陈烬\nvoice_profile: 低沉\n---\n")
+        self._card(proj, "broken.md", "---\nname: [未闭合\nvoice_profile: 沙哑\n---\n")
         assert _extract_voice_constraints(proj, 1) == {"陈烬": "低沉"}
+
+
+class TestVoiceProfileText:
+    """``voice_profile`` is read in the shape the character-design skill
+    prescribes: ``speech_patterns``, ``catchphrases`` and ``avoid_patterns``,
+    one line each, the entries of an item joined by a full-width semicolon.
+    """
+
+    @staticmethod
+    def _voices(tmp_path: Path, voice_profile_yaml: str) -> dict[str, str]:
+        from shenbi.pipeline.review_checklist import _extract_voice_constraints
+
+        proj = _project_with_one_card(tmp_path, f"name: 陈烬\n{voice_profile_yaml}")
+        return _extract_voice_constraints(proj, 1)
+
+    @pytest.mark.parametrize(
+        ("profile", "expected"),
+        [
+            (
+                "voice_profile:\n"
+                "  speech_patterns: [账房腔, 越惨越贫]\n"
+                "  catchphrases: [这笔我先记下。]\n"
+                "  avoid_patterns: [不背口号, 不当章自怜]\n",
+                "speech_patterns: 账房腔；越惨越贫\n"
+                "catchphrases: 这笔我先记下。\n"
+                "avoid_patterns: 不背口号；不当章自怜",
+            ),
+            (
+                "voice_profile:\n  catchphrases: [这笔我先记下。]\n  avoid_patterns: [不背口号]\n",
+                "catchphrases: 这笔我先记下。\navoid_patterns: 不背口号",
+            ),
+            (
+                "voice_profile:\n  speech_patterns: [账房腔]\n  avoid_patterns: [不背口号]\n",
+                "speech_patterns: 账房腔\navoid_patterns: 不背口号",
+            ),
+            (
+                "voice_profile:\n  speech_patterns: [账房腔]\n  catchphrases: [这笔我先记下。]\n",
+                "speech_patterns: 账房腔\ncatchphrases: 这笔我先记下。",
+            ),
+            (
+                "voice_profile:\n"
+                "  speech_patterns: []\n"
+                "  catchphrases: [这笔我先记下。]\n"
+                "  avoid_patterns: []\n",
+                "catchphrases: 这笔我先记下。",
+            ),
+            ("voice_profile: 低沉沙哑，常用短句\n", "低沉沙哑，常用短句"),
+        ],
+        ids=[
+            "three-items",
+            "missing-first",
+            "missing-middle",
+            "missing-last",
+            "empty-items",
+            "string",
+        ],
+    )
+    def test_profile_text(self, tmp_path: Path, profile: str, expected: str) -> None:
+        """Every form of a missing or empty item leaves no line, and a
+        ``voice_profile`` that is one string is used as it is.
+        """
+        assert self._voices(tmp_path, profile) == {"陈烬": expected}
+
+    @pytest.mark.parametrize(
+        "profile",
+        ["voice_profile: [账房腔, 越惨越贫]\n", "voice_profile: 3\n", "voice_profile:\n"],
+        ids=["list", "number", "null"],
+    )
+    def test_wrong_shape_skips_the_card_with_a_warning(self, tmp_path: Path, profile: str) -> None:
+        """A ``voice_profile`` that is neither a mapping nor a string leaves
+        no entry, and one warning names the card relative to the project
+        directory.
+        """
+        with capture_logs() as logs:
+            assert self._voices(tmp_path, profile) == {}
+        warnings = _warnings(logs)
+        assert len(warnings) == 1
+        assert "characters/chenjin.md" in warnings[0].values()
+
+    def test_retired_voice_fingerprint_key_is_not_read(self, tmp_path: Path) -> None:
+        """A card that carries only the retired ``voice_fingerprint`` key
+        contributes nothing.
+        """
+        assert self._voices(tmp_path, "voice_fingerprint: 低沉沙哑\n") == {}
+
+
+class TestCharacterCardReading:
+    """Cards are addressed and skipped exactly as ``build_index`` addresses and
+    skips them.
+    """
+
+    @pytest.mark.parametrize(
+        "name_line",
+        ["name:", "name: null", "name: ~", 'name: "   "'],
+        ids=["empty", "null", "tilde", "blank"],
+    )
+    def test_empty_name_falls_back_to_the_file_stem(self, tmp_path: Path, name_line: str) -> None:
+        from shenbi.pipeline.review_checklist import _extract_voice_constraints
+
+        proj = _project_with_one_card(
+            tmp_path, f"{name_line}\nvoice_profile: 低沉\n", "chenjin 走在路上。\n"
+        )
+        assert _extract_voice_constraints(proj, 1) == {"chenjin": "低沉"}
+
+    def test_names_match_the_character_index(self, tmp_path: Path) -> None:
+        """Every form of an empty ``name`` resolves to the file stem in the
+        voice constraints and in the index alike.
+        """
+        from shenbi.pipeline.review_checklist import _extract_voice_constraints
+
+        (tmp_path / "characters").mkdir()
+        (tmp_path / "chapters").mkdir()
+        (tmp_path / "chapters" / "chapter-1.md").write_text(
+            "wu_ming、kongbai、blank、陈烬 都在场。\n", encoding="utf-8"
+        )
+        _write_card(tmp_path, "wu_ming.md", "name:\nvoice_profile: 低沉\n")
+        _write_card(tmp_path, "kongbai.md", "name: null\nvoice_profile: 清亮\n")
+        _write_card(tmp_path, "blank.md", 'name: "   "\nvoice_profile: 沙哑\n')
+        _write_card(tmp_path, "chenjin.md", "name: 陈烬\nvoice_profile: 粗哑\n")
+
+        voices = _extract_voice_constraints(tmp_path, 1)
+
+        assert voices == {"wu_ming": "低沉", "kongbai": "清亮", "blank": "沙哑", "陈烬": "粗哑"}
+        assert set(voices) == set(build_index(tmp_path).characters)
+
+    def test_unparseable_card_is_skipped_with_a_warning(self, tmp_path: Path) -> None:
+        """A card whose frontmatter is not valid YAML is skipped with one
+        warning naming the card relative to the project directory. The other
+        cards are still read.
+        """
+        from shenbi.pipeline.review_checklist import _extract_voice_constraints
+
+        proj = _project_with_one_card(tmp_path, "name: 陈烬\nvoice_profile: 低沉\n")
+        _write_card(proj, "broken.md", "name: 角: 色\nvoice_profile: 沙哑\n")
+
+        with capture_logs() as logs:
+            voices = _extract_voice_constraints(proj, 1)
+
+        warnings = _warnings(logs)
+        assert len(warnings) == 1
+        assert "characters/broken.md" in warnings[0].values()
+        assert voices == {"陈烬": "低沉"}
 
 
 # ---------------------------------------------------------------------------
