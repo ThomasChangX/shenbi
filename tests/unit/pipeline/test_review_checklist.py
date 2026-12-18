@@ -529,6 +529,22 @@ class TestVoiceConstraintsFromFrontmatter:
         assert _extract_voice_constraints(proj, 1) == {"陈烬": "低沉"}
 
 
+#: A ``voice_profile`` that is in the card but empty as a whole.
+_BLANK_VOICE_PROFILES = [
+    pytest.param('voice_profile: ""\n', id="empty-string"),
+    pytest.param("voice_profile: {}\n", id="empty-mapping"),
+    pytest.param(
+        "voice_profile:\n  speech_patterns:\n  catchphrases:\n  avoid_patterns:\n",
+        id="three-missing",
+    ),
+    pytest.param(
+        'voice_profile:\n  speech_patterns: ["", "  "]\n'
+        '  catchphrases: [""]\n  avoid_patterns: ["   "]\n',
+        id="three-blank",
+    ),
+]
+
+
 class TestVoiceProfileText:
     """``voice_profile`` is read in the shape the character-design skill
     prescribes: ``speech_patterns``, ``catchphrases`` and ``avoid_patterns``,
@@ -589,6 +605,31 @@ class TestVoiceProfileText:
         ``voice_profile`` that is one string is used as it is.
         """
         assert self._voices(tmp_path, profile) == {"陈烬": expected}
+
+    @pytest.mark.parametrize("profile", _BLANK_VOICE_PROFILES)
+    def test_blank_profile_leaves_no_entry(self, tmp_path: Path, profile: str) -> None:
+        """A ``voice_profile`` that is present but empty in every item leaves
+        no entry for the character.
+        """
+        assert self._voices(tmp_path, profile) == {}
+
+    @pytest.mark.parametrize("profile", _BLANK_VOICE_PROFILES)
+    def test_blank_profile_stays_out_of_the_cache_and_the_prompt(
+        self, tmp_path: Path, profile: str
+    ) -> None:
+        """The cached JSON and the injected prompt both carry an empty
+        ``voice_constraints`` for a card whose ``voice_profile`` is blank.
+        """
+        proj = _project_with_one_card(tmp_path, f"name: 陈烬\n{profile}")
+
+        checklist = generate_review_checklist(proj, chapter=1)
+        cached = json.loads(
+            (proj / "context" / "review-checklist-1.json").read_text(encoding="utf-8")
+        )
+        prompt = inject_checklist_into_prompt("", checklist)
+
+        assert cached["voice_constraints"] == {}
+        assert '"voice_constraints": {}' in prompt
 
     @pytest.mark.parametrize(
         "profile",
@@ -669,6 +710,37 @@ class TestCharacterCardReading:
         assert len(warnings) == 1
         assert "characters/broken.md" in warnings[0].values()
         assert voices == {"陈烬": "低沉"}
+
+    @pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+    def test_unreadable_card_is_skipped_with_a_warning(self, tmp_path: Path, damage: str) -> None:
+        """A card that cannot be read, or that is not UTF-8, is skipped with
+        one warning naming the card relative to the project directory, and the
+        character index skips it with the same warning. The other cards are
+        still read. ``unreadable`` puts a directory where the card should be,
+        so reading it raises OSError; ``not-utf8`` writes GBK bytes.
+        """
+        from shenbi.pipeline.review_checklist import _extract_voice_constraints
+
+        proj = _project_with_one_card(tmp_path, "name: 陈烬\nvoice_profile: 低沉\n")
+        broken = proj / "characters" / "broken.md"
+        if damage == "unreadable":
+            broken.mkdir()
+        else:
+            broken.write_bytes("---\nname: 坏卡\nvoice_profile: 沙哑\n---\n".encode("gbk"))
+
+        with capture_logs() as voice_logs:
+            voices = _extract_voice_constraints(proj, 1)
+        with capture_logs() as index_logs:
+            indexed = list(build_index(proj).characters)
+
+        voice_warnings = _warnings(voice_logs)
+        assert len(voice_warnings) == 1
+        assert "characters/broken.md" in voice_warnings[0].values()
+        assert voices == {"陈烬": "低沉"}
+        assert indexed == ["陈烬"]
+        assert [(e.get("event"), e.get("path")) for e in _warnings(index_logs)] == [
+            (e.get("event"), e.get("path")) for e in voice_warnings
+        ]
 
 
 # ---------------------------------------------------------------------------

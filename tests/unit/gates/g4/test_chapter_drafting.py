@@ -205,6 +205,50 @@ def test_absent_protagonist_data_skips_check(tmp_path: Path) -> None:
     assert any(c.get("s") == "SKIP" for c in skip_checks)
 
 
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param("name: ~", id="tilde"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+]
+
+
+def _blank_protagonist_card(tmp_path: Path, name_line: str) -> None:
+    (tmp_path / "characters").mkdir()
+    (tmp_path / "characters" / "protagonist.md").write_text(
+        f"---\n{name_line}\nrole: protagonist\n---\n", encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_blank_protagonist_name_falls_back_to_the_file_stem(tmp_path: Path, name_line: str) -> None:
+    """A blank ``name`` in protagonist.md puts the file stem ``protagonist`` on
+    the roster, the way the character index addresses the card.
+    """
+    from shenbi.gates.g4.chapter_drafting import _load_protagonist_names
+
+    _blank_protagonist_card(tmp_path, name_line)
+
+    assert _load_protagonist_names(str(tmp_path)) == ["protagonist", "他"]
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_blank_protagonist_name_is_reported_as_absent_from_the_chapter(
+    tmp_path: Path, name_line: str
+) -> None:
+    """The chapter only says 他, never ``protagonist``: the presence check
+    reports G4.cd.protagonist_name_absent instead of skipping or passing.
+    """
+    _blank_protagonist_card(tmp_path, name_line)
+    fp = tmp_path / "chapter-1.md"
+    fp.write_text("他数着账。他合上册。他睡了。\n", encoding="utf-8")
+
+    r = json.loads(g4_chapter_drafting([str(fp)], project_dir=str(tmp_path)))
+
+    assert any(m.startswith("G4.cd.protagonist_name_absent") for m in _must_fix(r))
+
+
 @pytest.mark.c13_regression
 def test_hook_ids_outside_ledger_section_ignored(tmp_path) -> None:
     """F749: hook IDs appearing only outside the Hook Ledger section are not

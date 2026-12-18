@@ -63,6 +63,50 @@ def test_card_attributes_parsed() -> None:
     assert cards["小满"]["机构"] == "星象局"
 
 
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param("name: ~", id="tilde"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+]
+
+
+@pytest.mark.parametrize(
+    ("filename", "stem"), [("wu_ming.md", "wu_ming"), ("protagonist.md", "protagonist")]
+)
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_blank_card_name_addresses_the_character_by_the_file_stem(
+    tmp_path: Path, filename: str, stem: str, name_line: str
+) -> None:
+    """A card whose ``name`` is blank is keyed by its file stem, the way the
+    character index addresses it.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / filename).write_text(f"---\n{name_line}\n性别: 男\n---\n", encoding="utf-8")
+
+    assert list(load_card_attributes(major)) == [stem]
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_blank_card_name_does_not_skip_the_card_checks(tmp_path: Path, name_line: str) -> None:
+    """The prose names the character ``wu_ming`` and then says 她, the card
+    says 男: pronoun_mismatch is reported. A blank name used to key the card
+    as ``null`` or ``性别:``, which never occurs in prose, so all three card
+    checks were skipped.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "wu_ming.md").write_text(f"---\n{name_line}\n性别: 男\n---\n", encoding="utf-8")
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text("wu_ming回到了屋里。她关上门。\n", encoding="utf-8")
+
+    issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert any(cid == "pronoun_mismatch" and "wu_ming" in det for cid, det in issues), issues
+
+
 def test_handled_prop_passes() -> None:
     import tempfile
 
