@@ -12,7 +12,9 @@ Business rules under test:
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -876,6 +878,52 @@ class TestPostSkillOutputDiscovery:
         # never leak into validation. The old `if captured_outputs:` wrapper
         # was vacuous on this exact path.
         assert captured_outputs == [], "G2 must not run with no declared outputs"
+
+
+# --- Stub leak: a post-skill stub must not outlive its test ------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_CHILD_TIMEOUT_S = 45.0
+_STUB_THEN_AUDIT = (
+    "tests/unit/test_phase_runner.py::TestCmdPostSkill::test_runs_g2_and_g4_when_output_files_present",
+    "tests/unit/test_t4_scatter_guards.py::TestExecutorFinallyGuard::test_audit_chain_error_sets_rc2_and_reraises",
+)
+
+
+class TestDeriveOutputFilesStubLeak:
+    def test_post_skill_stub_does_not_break_executor_audit(self) -> None:
+        """Run the stubbing test and the executor audit test in one fresh process.
+
+        dispatcher.executor binds derive_output_files when Python first imports
+        it. A stub that reaches executor through that import outlives
+        monkeypatch, and the next executor audit fails with TypeError.
+        """
+        # The child is a session of its own: drop this process's pytest and
+        # coverage subprocess identity.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST", "COV_CORE_"))}
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-p",
+                "no:randomly",
+                "-p",
+                "no:cacheprovider",
+                "--no-cov",
+                "-q",
+                *_STUB_THEN_AUDIT,
+            ],
+            cwd=_REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=_CHILD_TIMEOUT_S,
+            check=False,
+        )
+        output = child.stdout + child.stderr
+        assert child.returncode == 0, output
+        assert "unexpected keyword argument" not in output
 
 
 # --- F158: phase name sanitization (path traversal) ---
