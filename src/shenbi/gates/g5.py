@@ -233,7 +233,11 @@ def gate_G5(
             ("穿越者", "穿越客"),
         ]
         term_sampled = False  # C29 R2 (F459): disclose G5.3's 3000-char clips
-        char_files_all = list(char_dir.rglob("*.md")) if (char_dir and char_dir.exists()) else []
+        char_files_all = (
+            [cf for cf in char_dir.rglob("*.md") if is_character_card(cf)]
+            if (char_dir and char_dir.exists())
+            else []
+        )
         char_files_sample = char_files_all[:6]  # C29 R2b: intentional count-sampling
         if char_dir and char_dir.exists():
             sample_text = ""
