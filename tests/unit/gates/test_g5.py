@@ -388,3 +388,47 @@ def test_g53_relationship_map_is_not_a_character_card(tmp_path: Path) -> None:
     )
 
     assert _g53_char_conflicts(project_dir) == []
+
+
+def _g53(project_dir: Path) -> tuple[dict[str, Any], list[str]]:
+    """The G5.3 check row and every ``G5.3`` entry of must_fix."""
+    round_dir = project_dir / "round"
+    round_dir.mkdir()
+    result = _result_dict(gate_G5("genesis", str(round_dir), str(project_dir)))
+    row = next(c for c in result["checks"] if c.get("id") == "G5.3")
+    return row, [mf for mf in result["must_fix"] if mf.startswith("G5.3:")]
+
+
+def test_g53_sampling_disclosure_does_not_count_the_relationship_map(tmp_path: Path) -> None:
+    """G5.3 samples the text of at most six character files for term variants.
+    The relationship map is not one of them: six cards next to it are the
+    whole set, nothing is left out of the sample, and the check row carries
+    no ``files_sampled``.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {f"card{i}.md": f"---\nname: 角色{i}\nrole: 配角\n---\n" for i in range(6)}
+        | {"relationships.md": "---\nname: relationships\n---\n"},
+    )
+
+    row, _must_fix = _g53(project_dir)
+
+    assert "files_sampled" not in row
+
+
+def test_g53_terminology_scan_does_not_read_the_relationship_map(tmp_path: Path) -> None:
+    """Term variants mixed only in the relationship map are not a conflict
+    between character files.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {
+            "hero.md": "---\nname: 主角\nrole: 剑客\n---\n他推门。\n",
+            "relationships.md": "---\nname: relationships\n---\n灵能灵能灵力灵力灵能灵力\n",
+        },
+    )
+
+    row, must_fix = _g53(project_dir)
+
+    assert row["s"] == "PASS"
+    assert must_fix == []
