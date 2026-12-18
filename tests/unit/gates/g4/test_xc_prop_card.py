@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from shenbi.gates.g4.cross_chapter import (
     CrossChapterContext,
     check_cross_chapter,
     load_card_attributes,
+    load_known_orgs,
 )
 
 FIX = Path(__file__).resolve().parents[4] / "tests/fixtures/cross-chapter-regression"
@@ -105,6 +109,53 @@ def test_blank_card_name_does_not_skip_the_card_checks(tmp_path: Path, name_line
     issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
 
     assert any(cid == "pronoun_mismatch" and "wu_ming" in det for cid, det in issues), issues
+
+
+def _damage(path: Path, damage: str) -> None:
+    """Put a card that cannot be read at *path*: a directory, or GBK bytes."""
+    if damage == "unreadable":
+        path.mkdir()
+    else:
+        path.write_bytes("---\nname: 坏卡\n性别: 男\n机构: 坏机构\n---\n".encode("gbk"))
+
+
+def _warned_paths(logs: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Path of every warning that names a file."""
+    return sorted(
+        str(entry["path"])
+        for entry in logs
+        if entry.get("log_level") == "warning" and "path" in entry
+    )
+
+
+@pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+def test_unreadable_major_card_is_skipped_with_a_warning(tmp_path: Path, damage: str) -> None:
+    """One major card that cannot be read no longer stops the cross-chapter
+    check. The card is skipped with a warning that names it by its path
+    relative to the project directory, and the other cards are checked as
+    usual.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "xiaoman.md").write_text(
+        "---\nname: 小满\n性别: 男\n机构: 渡鸦局\n---\n", encoding="utf-8"
+    )
+    _damage(major / "broken.md", damage)
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text("小满回到了屋里。她关上门。\n", encoding="utf-8")
+
+    with capture_logs() as logs:
+        issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert issues == [
+        ("pronoun_mismatch", "角色「小满」正文用「她」而卡为男性代词（修复者: 卡修/settling）")
+    ]
+    assert set(_warned_paths(logs)) == {"characters/major/broken.md"}
+
+    orgs = load_known_orgs(major)
+    assert "渡鸦局" in orgs
+    assert "坏机构" not in orgs
+    assert list(load_card_attributes(major, tmp_path)) == ["小满"]
 
 
 def test_handled_prop_passes() -> None:

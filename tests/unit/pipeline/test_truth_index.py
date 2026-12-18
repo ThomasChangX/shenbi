@@ -158,6 +158,31 @@ class TestCharacterCardReading:
         assert "characters/broken.md" in warnings[0].values()
 
 
+class TestWhichFilesAreCharacterCards:
+    """characters/relationships.md is the relationship map. It is left out of
+    every character-card reading, and it is not read at all.
+    """
+
+    def test_relationship_map_is_left_out_of_the_index(self, tmp_path: Path):
+        p = tmp_path / "project"
+        _write_card(p, "relationships.md", "name: relationships\n")
+        _write_card(p, "chenjin.md", "name: 陈烬\n")
+        assert list(build_index(p).characters) == ["陈烬"]
+
+    def test_relationship_map_is_not_read(self, tmp_path: Path):
+        """A relationship map that is not UTF-8 raises no card warning: the
+        file is skipped before it is read.
+        """
+        p = tmp_path / "project"
+        (p / "characters").mkdir(parents=True)
+        (p / "characters" / "relationships.md").write_bytes("关系图谱".encode("gbk"))
+        _write_card(p, "chenjin.md", "name: 陈烬\n")
+        with capture_logs() as logs:
+            names = list(build_index(p).characters)
+        assert names == ["陈烬"]
+        assert _warnings(logs) == []
+
+
 class TestQueryIndex:
     def test_query_known_character(self, project_with_truth):
         idx = build_index(project_with_truth)

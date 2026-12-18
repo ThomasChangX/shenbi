@@ -528,6 +528,16 @@ class TestVoiceConstraintsFromFrontmatter:
         self._card(proj, "broken.md", "---\nname: [未闭合\nvoice_profile: 沙哑\n---\n")
         assert _extract_voice_constraints(proj, 1) == {"陈烬": "低沉"}
 
+    def test_relationship_map_is_not_a_card(self, tmp_path: Path) -> None:
+        """characters/relationships.md is the relationship map: the ``name``
+        and ``voice_profile`` in its frontmatter are not a character's.
+        """
+        from shenbi.pipeline.review_checklist import _extract_voice_constraints
+
+        proj = self._project(tmp_path, "relationships 一词出现在正文里。\n")
+        self._card(proj, "relationships.md", "---\nname: relationships\nvoice_profile: 低沉\n---\n")
+        assert _extract_voice_constraints(proj, 1) == {}
+
 
 #: A ``voice_profile`` that is in the card but empty as a whole.
 _BLANK_VOICE_PROFILES = [

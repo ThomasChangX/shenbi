@@ -274,3 +274,38 @@ class TestHookMirrorGateEquivalence:
         assert not multi_alts & single
         # 镜像单字集与门单字集逐字一致
         assert single == set(gpr.SINGLE_CHAR_TENSION)
+
+
+# --- the report's roster is the gate's roster ---
+
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+    pytest.param("", id="no-name-key"),
+]
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_report_roster_is_the_gate_roster_for_a_blank_protagonist_name(
+    tmp_path: Path, name_line: str
+) -> None:
+    """The roster the report prints is the roster the chapter-drafting gate
+    checks against. A protagonist card whose ``name`` is blank is addressed by
+    its file stem on both sides.
+    """
+    import tools.gate_power_replay as gpr
+    from shenbi.gates.g4.chapter_drafting import _load_protagonist_names
+
+    rd = _mk_project(tmp_path, {"chapter-1.md": CH_WITH_HOOK})
+    (rd / "characters").mkdir()
+    (rd / "characters" / "protagonist.md").write_text(
+        f"---\n{name_line}\nrole: protagonist\n---\n卡。\n", encoding="utf-8"
+    )
+
+    report = gpr.render_report(rd, "chapter-*.md")
+
+    gate_roster = _load_protagonist_names(str(rd))
+    assert gate_roster == ["protagonist", "他"]
+    assert f"- 名单: {'、'.join(gate_roster)}" in report.split("\n")
