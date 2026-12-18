@@ -1,18 +1,21 @@
 """Dispatch + gate helpers for pipeline orchestrators.
 
-Tier B write audit (C32 R3 / F518): ALL THREE dispatch routes below are
-audited — routes 1 (API) and 2 (IDE CLI) wrap every dispatch with
+Tier B write audit (C32 R3 / F518): both dispatch routes below are audited.
+The API route and the IDE CLI route each wrap their dispatch with
 ``_with_write_audit`` (pre/post FS snapshot + ``audit_writes`` + ledger
-record, same finally-hook topology as ``dispatch_with_write_audit``); route
-3 (legacy CLI subprocess) is audited inside the subprocess by that same
-``dispatch_with_write_audit``. The dispatcher runs G1 (input readiness) and
-G2 (output structure) on the legacy route; this module adds G3 (scoring
-independence) and G4 (skill-specific structure) on top.
+record, same finally-hook topology as
+``dispatcher.executor.dispatch_with_write_audit``, which covers the
+standalone ``shenbi-dispatch`` CLI). G1 (input readiness) and G2 (output
+structure) run inside that CLI; the pipeline calls this module's G3 (scoring
+independence) and G4 (skill-specific structure) gate helpers after a dispatch.
 
 Dispatch routing (tried in order):
 1. ``SHENBI_LLM_API_KEY`` set → OpenAI-compatible API (DeepSeek, MiniMax, etc.)
 2. IDE CLI available (codex / zcode) → spawn agent subprocess via stdin
-3. Fallback → ``shenbi-dispatch`` CLI subprocess (T1 testing / legacy)
+3. Neither → no backend: a failed result naming the two ways out
+
+The route table, each route's return shape and the two write-audit wrappers
+are documented in ``docs/framework/dispatcher.md``.
 """
 
 from __future__ import annotations
@@ -115,7 +118,7 @@ _executor_config_cache: list[dict[str, Any]] = []
 
 
 # ---------------------------------------------------------------------------
-# Dynamic timeout (Task 14 — all 3 dispatch paths)
+# Dynamic timeout (Task 14, both dispatch routes)
 # ---------------------------------------------------------------------------
 
 
@@ -131,7 +134,7 @@ def _compute_dispatch_timeout(
     cap = 1800s (30 min)
     state-settling gets 2x multiplier.
 
-    Applied to ALL THREE dispatch paths (CLI subprocess, API, IDE-CLI).
+    Applied to both dispatch routes (API, IDE-CLI).
     """
     base = 900
     extra = 0
@@ -537,9 +540,10 @@ OPTIONAL_READS: dict[str, list[str]] = {
     # F10 (spec #4 §5.1a): the framework-written audit aggregate may be
     # absent on legacy project dirs — G1 must drop the missing read instead
     # of hard-failing before the reads-loop fallback can substitute the raw
-    # glob (executor drops optional non-existent reads pre-G1). Note: this
-    # env-gated drop only runs on the legacy subprocess route; the API/IDE
-    # routes get the raw-glob substitution via _resolve_read_with_fallback.
+    # glob (executor drops optional non-existent reads pre-G1). Note: that
+    # env-gated drop runs only for a direct ``shenbi-dispatch`` run with
+    # ``SHENBI_G1_SKIP_READS`` set; the API/IDE routes get the raw-glob
+    # substitution via _resolve_read_with_fallback.
     "shenbi-chapter-revision": ["chapter-*.aggregate.md"],
     # probe8: faction-builder (genesis step 5) runs BEFORE volume-outlining
     # (step 6) — the grounding read is absent on the first pass and present
@@ -569,8 +573,6 @@ OPTIONAL_READS: dict[str, list[str]] = {
         "style/anchors.md",
     ],
 }
-
-_G1_SKIP_ENV_VAR = "SHENBI_G1_SKIP_READS"
 
 
 # ---------------------------------------------------------------------------
@@ -4388,16 +4390,16 @@ def _with_write_audit(
     """Wrap an in-process dispatch route (API / IDE CLI) with the Tier B write audit.
 
     Same finally-hook topology as ``dispatcher.executor.dispatch_with_write_audit``
-    (the legacy CLI route's auditor): pre snapshot(declared write surface) ->
+    (the ``shenbi-dispatch`` CLI's auditor): pre snapshot(declared write surface) ->
     dispatch -> post snapshot -> audit -> ledger record. The snapshot root is
-    the pipeline project dir — the root ``write_parsed_outputs`` actually
-    writes to (the legacy CLI route snapshots its ``round_dir`` —
-    the same write-tree semantics, fixed by spec #67). With ``uses_staging=True`` the watch face is
+    the pipeline project dir, the root ``write_parsed_outputs`` actually
+    writes to. The ``shenbi-dispatch`` CLI snapshots its ``round_dir`` instead,
+    with the same write-tree semantics (spec #67). With ``uses_staging=True`` the watch face is
     extended to ``staging/<declared>`` and staged snapshot keys are folded
     back onto the declared relpath before auditing (spec #29 R1).
 
-    Audit-failure semantics match the legacy route except the last bullet
-    (infra failures fail-open here; the legacy subprocess crashes instead):
+    Audit-failure semantics match that CLI except the last bullet
+    (infra failures fail-open here; the CLI crashes instead):
     - violations/drift on a rc==0 dispatch downgrade it to GATE_FAIL
       (success=False, returncode=2) with the reasons surfaced in stderr —
       recorded, never swallowed;
@@ -4490,9 +4492,7 @@ def dispatch_skill(
     skill: str,
     project_dir: Path | str,
     prompt: str,
-    test_type: str = "generative",
     round_dir: Path | str | None = None,
-    skip_reads: list[str] | None = None,
     uses_staging: bool = False,
     shared_context: Any = None,
     state: Any = None,
@@ -4501,23 +4501,24 @@ def dispatch_skill(
 ) -> DispatchResult:
     """Dispatch a skill for execution.
 
-    Routing (tried in order, all audited — C32 R3 / F518):
-    1. ``SHENBI_LLM_API_KEY`` set → OpenAI-compatible API (wrapped in
-       ``_with_write_audit``)
-    2. IDE CLI available (codex / zcode) → spawn agent subprocess (wrapped
-       in ``_with_write_audit``)
-    3. Fallback → ``shenbi-dispatch`` CLI subprocess (audited inside the
-       subprocess by ``dispatch_with_write_audit``)
+    Routing (tried in order; C32 R3 / F518). Routes 1 and 2 are wrapped in
+    ``_with_write_audit``:
+    1. ``SHENBI_LLM_API_KEY`` set → OpenAI-compatible API (``dispatch_via_api``)
+    2. IDE CLI available (codex / zcode) → spawn agent subprocess
+       (``_dispatch_via_ide``)
+    3. Neither → no backend: a failed result naming the two ways out, without
+       spawning a process or running an audit
+
+    Each route's return shape is tabulated in ``docs/framework/dispatcher.md``.
 
     Args:
         skill: The skill name to dispatch (e.g. 'shenbi-chapter-drafting').
         project_dir: Pipeline project root directory.
         prompt: The task prompt describing what to generate/audit.
-        test_type: Test mode identifier (default 'generative').
-        round_dir: Optional round-specific directory for output isolation.
+        round_dir: Optional directory that receives the write-audit ledger;
+            defaults to ``project_dir``.
         timeout is computed adaptively via _compute_dispatch_timeout (C37 F345:
         the fixed ``timeout=900`` signature param was never used by the body).
-        skip_reads: Optional list of read patterns to skip.
         uses_staging: If True, dispatch writes to staging/ first.
         shared_context: Optional SharedAuditContext with pre-extracted fields.
             Passed through to build_skill_prompt so auditors skip re-reading
@@ -4527,11 +4528,11 @@ def dispatch_skill(
             state (C10 spec T1). Spec #81 §2: the API route now consumes it
             for loop_id/feedback_ref (loop-level retry ordinals + feedback
             provenance in the DISPATCH trace and dispatch archive); the
-            IDE/legacy routes still only toggle instrumentation diagnostics.
+            IDE route still only toggles instrumentation diagnostics.
         path_context: Optional per-family placeholder context (spec #6 R5).
             When provided, the ``[path-context]`` carrier line is appended to
             the prompt (visible to the executing LLM as a machine-generated
-            echo of the Files-to-create list) and reaches all three routes.
+            echo of the Files-to-create list) and reaches both routes.
         outputs_override: Explicit output set forwarded to the API/IDE routes
             (genesis dispatch: the GenesisStep's declared output_path).
     """
@@ -4579,67 +4580,18 @@ def dispatch_skill(
             uses_staging=uses_staging,
         )
 
-    # Legacy CLI subprocess path
-    if uses_staging:
-        log.warning(
-            "legacy_dispatch_ignores_staging",
-            skill=skill,
-            hint="uses_staging=True cannot be honored in legacy subprocess path",
-        )
-    patterns = list(skip_reads or [])
-    patterns.extend(OPTIONAL_READS.get(skill, []))
-
-    path_ctx = parse_path_context(prompt)
-    # only an int chapter is authoritative — a tolerant-parse str sentinel
-    # would crash %03d placeholder formatting downstream
-    chapter = (
-        path_ctx.chapter if path_ctx is not None and isinstance(path_ctx.chapter, int) else None
+    # No backend: no API key and no codex/zcode on PATH. Fail here. A
+    # ``shenbi-dispatch`` child would share this PATH and hit the same
+    # no-backend rejection inside itself.
+    log.error("dispatch_no_backend", skill=skill)
+    return DispatchResult(
+        False,
+        -1,
+        "",
+        "no LLM backend: SHENBI_LLM_API_KEY is not set and neither codex nor zcode "
+        "is on PATH. Set SHENBI_LLM_API_KEY (API route), or install the codex or "
+        "zcode CLI (IDE route).",
     )
-    if chapter is None:
-        # F234 (spec #38): ambiguous multi-chapter prompts must not silently
-        # route to the first match — fall back to no chapter + warn.
-        try:
-            chapter = extract_chapter(prompt, strict=True)
-        except AmbiguousChapterError:
-            log.warning("chapter_ambiguous_in_prompt", skill=skill)
-            chapter = None
-    chapter_path = pd / "chapters" / f"chapter-{chapter}.md" if chapter is not None else None
-    cli_timeout = _compute_dispatch_timeout(skill, chapter_path)
-
-    rd = str(round_dir) if round_dir else str(project_dir)
-    log.info("dispatch_start", skill=skill, test_type=test_type, round_dir=rd)
-    if state is not None:
-        # C10 spec T1: the legacy subprocess path receives state but cannot
-        # thread it anywhere — surface the drop instead of silently discarding.
-        log.warning(
-            "legacy_dispatch_state_uninstrumented",
-            skill=skill,
-            hint="legacy subprocess path records no token usage; cost evidence requires the API path (C10 spec T5)",
-        )
-    env = build_child_env("uv")
-    if patterns:
-        env[_G1_SKIP_ENV_VAR] = ",".join(patterns)
-        log.debug("dispatch_skip_reads", skill=skill, patterns=patterns)
-    try:
-        _run_cmd = ["uv", "run", "shenbi-dispatch", skill, test_type, rd, prompt]
-        r = subprocess.run(_run_cmd, capture_output=True, text=True, timeout=cli_timeout, env=env)
-    except subprocess.TimeoutExpired as exc:
-        _handle_timeout_gracefully(skill, chapter)
-        log.error("dispatch_timeout", skill=skill, timeout=cli_timeout)
-        return DispatchResult(False, -1, "", str(exc))
-    if r.returncode != 0:
-        log.error(
-            "dispatch_subprocess_failed",
-            skill=skill,
-            rc=r.returncode,
-            stderr_preview=r.stderr[:2000] if r.stderr else "(empty)",
-            cmd_preview=" ".join(str(x)[:80] for x in _run_cmd),
-        )
-    else:
-        log.info("dispatch_subprocess_ok", skill=skill, rc=0)
-    # C10 spec #36 T5: legacy subprocess cannot report usage — estimated row.
-    _record_estimate_row(skill, chapter, prompt, pd)
-    return DispatchResult(r.returncode == 0, r.returncode, r.stdout, r.stderr)
 
 
 def run_gate_g4(
