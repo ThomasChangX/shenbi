@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from shenbi.plugins import generate as gen_mod
 from shenbi.plugins.generate import (
     _common_header,
     gen_codex,
@@ -151,3 +154,98 @@ def test_main_delegates_to_generate_all(monkeypatch) -> None:
 
     monkeypatch.setattr(gen_mod, "generate_all", lambda: 42)
     assert gen_mod.main() == 42
+
+
+# ---------------------------------------------------------------------------
+# --check: render and compare only
+# ---------------------------------------------------------------------------
+
+_MANIFEST = ".codex-plugin/plugin.json"
+
+
+def _cli(entry: Callable[..., int], *argv: str) -> int:
+    """Run a CLI entry point with an explicit argv."""
+    return entry(list(argv))
+
+
+def _forbid_write(*_args: object, **_kwargs: object) -> None:
+    raise AssertionError("--check wrote a file")
+
+
+def _one_platform(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the generator at a tmp master.json with one codex-cli platform."""
+    master_data = {
+        "name": "t",
+        "version": "0.1.0",
+        "description": "d",
+        "author": "a",
+        "skills": ["s1"],
+        "platforms": {
+            "codex-cli": {
+                "format": "codex-cli",
+                "output": _MANIFEST,
+                "fields": {"marketplace": "mp", "type": "skill"},
+            },
+        },
+    }
+    fake = tmp_path / "master.json"
+    fake.write_text(json.dumps(master_data), encoding="utf-8")
+    monkeypatch.setattr(gen_mod, "MASTER_PATH", fake)
+    monkeypatch.setattr(gen_mod, "REPO_ROOT", tmp_path)
+    return tmp_path / _MANIFEST
+
+
+def test_check_names_the_missing_manifest_and_does_not_create_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = _one_platform(tmp_path, monkeypatch)
+    monkeypatch.setattr(gen_mod, "safe_write", _forbid_write)
+
+    assert _cli(gen_mod.main, "--check") == 1
+
+    assert _MANIFEST in capsys.readouterr().out
+    assert not manifest.parent.exists()  # neither the manifest nor its directory
+
+
+def test_check_names_the_tampered_manifest_and_does_not_repair_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = _one_platform(tmp_path, monkeypatch)
+    assert gen_mod.generate_all() == 0  # generate, then tamper the manifest
+    tampered = manifest.read_text(encoding="utf-8").replace('"mp"', '"hacked"')
+    assert '"hacked"' in tampered
+    manifest.write_text(tampered, encoding="utf-8")
+    monkeypatch.setattr(gen_mod, "safe_write", _forbid_write)
+
+    assert _cli(gen_mod.main, "--check") == 1
+
+    assert _MANIFEST in capsys.readouterr().out
+    assert manifest.read_text(encoding="utf-8") == tampered
+
+
+def test_check_current_manifest_exits_0_without_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = _one_platform(tmp_path, monkeypatch)
+    assert gen_mod.generate_all() == 0
+    current = manifest.read_text(encoding="utf-8")
+    inode = manifest.stat().st_ino
+    monkeypatch.setattr(gen_mod, "safe_write", _forbid_write)
+
+    assert _cli(gen_mod.main, "--check") == 0
+
+    assert capsys.readouterr().out == ""
+    assert manifest.read_text(encoding="utf-8") == current
+    assert manifest.stat().st_ino == inode
+
+
+def test_without_check_still_writes_the_missing_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _one_platform(tmp_path, monkeypatch)
+    assert not manifest.exists()
+
+    assert _cli(gen_mod.main) == 0
+
+    manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert manifest_data["marketplace"] == "mp"
