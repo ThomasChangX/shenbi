@@ -1,19 +1,22 @@
-"""Tests for dispatch helper (G3/G4 + write-audit integration).
+"""Tests for dispatch helper (route selection, G3/G4 gate calls, output writing).
 
-Wave 3 Task 1: dispatch wrapper that reuses the existing dispatcher CLI
-(which runs G1+G2 + write-overreach audit) and adds G3/G4 gate calls.
+The route table pinned here is the one documented in
+``docs/framework/dispatcher.md``.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+import shenbi.pipeline.dispatch_helper as dh
 from shenbi.pipeline.dispatch_helper import (
     DispatchResult,
     _validate_json_output,
@@ -24,85 +27,105 @@ from shenbi.pipeline.dispatch_helper import (
 )
 
 PATCH = "shenbi.pipeline.dispatch_helper.subprocess.run"
-IDE_CLI_PATCH = "shenbi.pipeline.dispatch_helper._find_ide_cli"
 
 
 @pytest.fixture(autouse=True)
-def _force_legacy_cli_path(monkeypatch: pytest.MonkeyPatch):
-    """Force the legacy subprocess CLI path these tests mock.
+def _strip_api_key(monkeypatch: pytest.MonkeyPatch):
+    """Keep ``dispatch_skill`` off the live API route.
 
-    ``dispatch_skill`` routes to a REAL API dispatch when
-    ``SHENBI_LLM_API_KEY`` is in the environment (probe session 2026-09-28:
-    ``just`` recipes auto-load ``.env``, so the key is present for every
-    local run) — the API path bypasses the mocked ``subprocess.run``
-    entirely, leaving ``mock_run.call_args`` None, AND issues real paid LLM
-    calls from inside unit tests. Deleting the key restores hermetic
-    behavior regardless of the developer's shell/env state.
+    ``just`` recipes auto-load ``.env``, so ``SHENBI_LLM_API_KEY`` can be in
+    the environment for every local run. With it set, ``dispatch_skill``
+    takes the API route, which bypasses the mocked ``subprocess.run``
+    entirely AND issues real paid LLM calls from inside unit tests. Deleting
+    the key restores hermetic behavior regardless of the shell/env state.
     """
     monkeypatch.delenv("SHENBI_LLM_API_KEY", raising=False)
 
 
-class TestDispatchSkill:
-    @patch(PATCH)
-    def test_calls_subprocess(self, mock_run, tmp_path):
-        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
-        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
-        assert isinstance(result, DispatchResult)
+@pytest.fixture
+def no_backend(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """No API key, no codex or zcode on PATH: ``dispatch_skill``'s terminal branch.
 
-    @patch(PATCH)
-    def test_failure_returns_error(self, mock_run, tmp_path):
-        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="err")
-        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
-        assert result.success is False
+    ``shutil.which`` answers None for every name, so the outcome does not
+    depend on which CLIs the host has installed. Returns the commands handed
+    to ``subprocess.run``. A spawned child process would land there.
+    """
+    spawned: list[list[str]] = []
 
-    @patch(PATCH)
-    def test_success_is_true(self, mock_run, tmp_path):
-        # Since T2b (spec #38) removed the literal-fallback: every declared
-        # literal path must appear in the parsed output or it is quarantined.
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout=(
-                "### FILE: novel.json\n"
-                '{"title": "X"}\n'
-                "### FILE: genre-config.json\n"
-                "{}\n"
-                "### FILE: world/story_bible.md\n"
-                "bible\n"
-                "### FILE: world/rules.md\n"
-                "rules\n"
-                "### FILE: world/locations.md\n"
-                "locations\n"
-            ),
-            stderr="",
-        )
-        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "prompt")
+    def spy_run(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        spawned.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, "", "child failed")
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(subprocess, "run", spy_run)
+    return spawned
+
+
+def _spy_route(monkeypatch: pytest.MonkeyPatch, name: str) -> list[str]:
+    """Replace an in-process route body with a spy that records each call."""
+    calls: list[str] = []
+
+    def spy(*args: Any, **kwargs: Any) -> DispatchResult:
+        calls.append(name)
+        return DispatchResult(True, 0, "", "")
+
+    monkeypatch.setattr(dh, name, spy)
+    return calls
+
+
+class TestDispatchSkillRouting:
+    """``dispatch_skill`` picks a route by asking, in order: API key? IDE CLI?"""
+
+    def test_api_key_wins_over_an_available_ide_cli(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("SHENBI_LLM_API_KEY", "test-key")
+        monkeypatch.setattr(shutil, "which", lambda name: f"/fake/bin/{name}")
+        api_calls = _spy_route(monkeypatch, "dispatch_via_api")
+        ide_calls = _spy_route(monkeypatch, "_dispatch_via_ide")
+
+        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
+
         assert result.success is True
-        assert result.returncode == 0
+        assert api_calls == ["dispatch_via_api"]
+        assert ide_calls == []
 
-    @patch(PATCH)
-    def test_timeout_returns_error(self, mock_run, tmp_path):
-        mock_run.side_effect = subprocess.TimeoutExpired(cmd=[], timeout=1)
-        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "prompt")
+    def test_ide_cli_runs_when_there_is_no_api_key(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(shutil, "which", lambda name: f"/fake/bin/{name}")
+        api_calls = _spy_route(monkeypatch, "dispatch_via_api")
+        ide_calls = _spy_route(monkeypatch, "_dispatch_via_ide")
+
+        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
+
+        assert result.success is True
+        assert api_calls == []
+        assert ide_calls == ["_dispatch_via_ide"]
+
+
+class TestDispatchSkillNoBackend:
+    """No API key and neither codex nor zcode on PATH: the terminal branch."""
+
+    def test_no_backend_fails_in_place(self, no_backend, tmp_path):
+        """No child process is spawned; the result is a failure naming both ways out."""
+        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
+
+        assert no_backend == []
         assert result.success is False
-        assert result.returncode == -1
+        assert result.returncode != 0
+        assert "SHENBI_LLM_API_KEY" in result.stderr  # way out 1: the API route
+        assert "codex" in result.stderr  # way out 2: the IDE route
+        assert "zcode" in result.stderr
 
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_round_dir_override(self, mock_run, _mock_ide, tmp_path):
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        round_dir = tmp_path / "round-001"
-        round_dir.mkdir()
-        dispatch_skill("shenbi-worldbuilding", tmp_path, "prompt", round_dir=round_dir)
-        cmd = mock_run.call_args[0][0]
-        assert str(round_dir) in cmd
+    def test_no_backend_meters_and_audits_nothing(self, no_backend, tmp_path):
+        """Nothing ran: no estimated usage row, no write-audit row."""
+        dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
 
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_passes_prompt_to_cli(self, mock_run, _mock_ide, tmp_path):
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        dispatch_skill("shenbi-worldbuilding", tmp_path, "do the thing")
-        cmd = mock_run.call_args[0][0]
-        assert "do the thing" in cmd
+        assert not (tmp_path / "cost" / "token-ledger.jsonl").exists()
+        assert not (tmp_path / "write-audit.jsonl").exists()
+
+    @pytest.mark.parametrize("legacy_kwarg", ["test_type", "skip_reads"])
+    def test_subprocess_route_parameters_are_gone(self, legacy_kwarg, no_backend, tmp_path):
+        kwargs: dict[str, Any] = {legacy_kwarg: "x"}
+        with pytest.raises(TypeError):
+            dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world", **kwargs)
 
 
 class TestRequiresIndependent:
@@ -189,7 +212,7 @@ class TestRunGateG3:
 
 
 class TestOptionalReads:
-    """Tests for the OPTIONAL_READS dict and env-var integration."""
+    """Tests for the OPTIONAL_READS dict."""
 
     def test_optional_reads_has_context_composing(self):
         from shenbi.pipeline.dispatch_helper import OPTIONAL_READS
@@ -207,62 +230,6 @@ class TestOptionalReads:
         patterns = OPTIONAL_READS["shenbi-context-composing"]
         assert "arc-*.md" in patterns  # glob pattern, not literal filename
         assert "volume_summaries.md" in patterns
-
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_dispatch_with_known_skill_sets_env(self, mock_run, _mock_ide, tmp_path):
-        """Known skill with optional reads sets SHENBI_G1_SKIP_READS."""
-        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
-        dispatch_skill("shenbi-context-composing", tmp_path, "prompt")
-        env = mock_run.call_args[1].get("env", {})
-        skip = env.get("SHENBI_G1_SKIP_READS", "")
-        assert "arc-*.md" in skip
-        assert "volume_summaries.md" in skip
-
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_dispatch_with_unknown_skill_no_env(self, mock_run, _mock_ide, tmp_path):
-        """Unknown skill without optional reads does not set the env var."""
-        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
-        dispatch_skill("shenbi-worldbuilding", tmp_path, "prompt")
-        env = mock_run.call_args[1].get("env", {})
-        assert "SHENBI_G1_SKIP_READS" not in env
-
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_skip_reads_merges_with_optional(self, mock_run, _mock_ide, tmp_path):
-        """Explicit skip_reads merges with OPTIONAL_READS."""
-        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
-        dispatch_skill(
-            "shenbi-context-composing",
-            tmp_path,
-            "prompt",
-            skip_reads=["extra.md"],
-        )
-        env = mock_run.call_args[1].get("env", {})
-        skip = env.get("SHENBI_G1_SKIP_READS", "")
-        assert "extra.md" in skip
-        assert "arc-*.md" in skip  # from OPTIONAL_READS
-
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_skip_reads_with_unknown_skill(self, mock_run, _mock_ide, tmp_path):
-        """Explicit skip_reads work even without OPTIONAL_READS entry."""
-        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
-        dispatch_skill("shenbi-worldbuilding", tmp_path, "prompt", skip_reads=["temp.md"])
-        env = mock_run.call_args[1].get("env", {})
-        skip = env.get("SHENBI_G1_SKIP_READS", "")
-        assert "temp.md" in skip
-
-    @patch(IDE_CLI_PATCH, return_value=None)  # force legacy CLI path
-    @patch(PATCH)
-    def test_subprocess_uses_copied_env(self, mock_run, _mock_ide, tmp_path):
-        """Subprocess gets a modified env copy, not os.environ directly."""
-        mock_run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
-        dispatch_skill("shenbi-context-composing", tmp_path, "prompt")
-        env = mock_run.call_args[1].get("env", {})
-        assert env is not None
-        assert env.get("SHENBI_G1_SKIP_READS", "") != ""
 
 
 class TestMultiFileOutputFormat:
@@ -1426,7 +1393,7 @@ class TestOptionalReadsFacts:
             assert f"truth/facts/{dim}.json" in patterns
 
     def test_executor_prefilter_drops_absent_facts_reads(self, tmp_path) -> None:
-        # executor 的 pre-G1 过滤 (SHENBI_G1_SKIP_READS ← OPTIONAL_READS)
+        # executor 的 pre-G1 过滤（SHENBI_G1_SKIP_READS 里带上 OPTIONAL_READS 的样式时）
         # 复现：在途项目无 truth/facts/ ⇒ 三维读被丢弃，G1 不见它们
         from shenbi.dispatcher.executor import derive_input_files
         from shenbi.gates.shared import optional_read_hit
