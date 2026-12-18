@@ -421,10 +421,7 @@ def test_g68_ghost_voice_detected(tmp_path: Path) -> None:
 
 
 def test_g68_catchphrase_not_found_warns(tmp_path: Path) -> None:
-    """Character with a voice_profile whose catchphrase is absent from chapters -> G6.8 WARN.
-
-    Covers the catchphrase-not-found branch (g6.py:191-198).
-    """
+    """A catchphrase listed in the card frontmatter and absent from every chapter -> G6.8 WARN."""
     round_dir = tmp_path / "round"
     round_dir.mkdir()
     project_dir = tmp_path / "project"
@@ -433,18 +430,17 @@ def test_g68_catchphrase_not_found_warns(tmp_path: Path) -> None:
     char_dir = project_dir / "characters"
     char_dir.mkdir()
     (char_dir / "hero.md").write_text(
-        '---\nname: 主角\nvoice_profile:\n  "专属口头禅"\n---\n', encoding="utf-8"
+        "---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - 专属口头禅\n---\n",
+        encoding="utf-8",
     )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
-    g68_warns = [c for c in result["checks"] if c.get("id") == "G6.8" and c.get("s") == "WARN"]
-    assert any("主角" in c.get("r", "") for c in g68_warns)
+    assert _g68_catchphrase_warns(result) == ["主角:catchphrases_not_found_in_chapters"]
 
 
 def test_g68_voice_profile_pass_when_catchphrase_present(tmp_path: Path) -> None:
-    """Character whose catchphrase appears in a chapter -> no G6.8 WARN, PASS emitted.
+    """A net catchphrase present in a chapter -> no G6.8 WARN.
 
-    Covers the found_any=True break (g6.py:187-190) and the trailing PASS check
-    (g6.py:199-206).
+    The card lists the phrase with a trailing note; the note is not part of it.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -454,12 +450,13 @@ def test_g68_voice_profile_pass_when_catchphrase_present(tmp_path: Path) -> None
     char_dir = project_dir / "characters"
     char_dir.mkdir()
     (char_dir / "hero.md").write_text(
-        '---\nname: 主角\nvoice_profile:\n  "必胜口号"\n---\n', encoding="utf-8"
+        '---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - "必胜口号。（初期）"\n---\n',
+        encoding="utf-8",
     )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
+    assert _g68_catchphrase_warns(result) == []
     g68 = [c for c in result["checks"] if c.get("id") == "G6.8"]
     assert any(c.get("s") == "PASS" for c in g68)
-    assert not any(c.get("s") == "WARN" and "主角" in c.get("r", "") for c in g68)
 
 
 _BLANK_NAME_LINES = [
@@ -492,6 +489,23 @@ def _g68_voice(result: dict[str, Any]) -> dict[str, Any]:
         "chars_with_voice": row["chars_with_voice"],
         "ghosts": [mf for mf in result["must_fix"] if mf.startswith("G6.8:")],
     }
+
+
+def _g68_catchphrase_warns(result: dict[str, Any]) -> list[str]:
+    """The reason of every G6.8 catchphrase WARN row."""
+    return [
+        c["r"]
+        for c in result["checks"]
+        if c.get("id") == "G6.8"
+        and c.get("s") == "WARN"
+        and "catchphrases_not_found" in c.get("r", "")
+    ]
+
+
+def _g68_of(tmp_path: Path, chapter_body: str, card: str) -> dict[str, Any]:
+    """The gate result for a one-chapter project whose only card is *card*."""
+    project_dir = _voice_project(tmp_path, chapter_body, {"hero.md": card})
+    return _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
 
 
 @pytest.mark.parametrize(
@@ -554,6 +568,74 @@ def test_g68_does_not_count_files_that_declare_no_name(tmp_path: Path) -> None:
         "chars_with_voice": 0,
         "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
     }
+
+
+_CATCHPHRASE_LIST_STYLES = [
+    pytest.param(
+        "---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - 这笔我先记下\n---\n",
+        id="unquoted-block-list",
+    ),
+    pytest.param(
+        "---\nname: 主角\nvoice_profile:\n  catchphrases: [这笔我先记下]\n---\n",
+        id="flow-list",
+    ),
+    pytest.param(
+        '---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - "这笔我先记下"\n---\n\n'
+        '他说："今天天气不错。"\n',
+        id="quoted-list",
+    ),
+    pytest.param(
+        "---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - 这笔我先记下。（初期）\n---\n",
+        id="annotated-entry",
+    ),
+]
+
+
+@pytest.mark.parametrize("card", _CATCHPHRASE_LIST_STYLES)
+def test_g68_catchphrase_check_reads_the_net_frontmatter_phrase(tmp_path: Path, card: str) -> None:
+    """Every list syntax yields the net phrase 这笔我先记下, and nothing else.
+
+    Absent from the chapters, it raises one WARN naming the character; present,
+    it raises none. The quoted-list card ends its frontmatter with voice_profile
+    and quotes a line in its body. The "absent" chapter repeats that quoted line,
+    which must not satisfy the check.
+    """
+    absent = _g68_of(tmp_path / "absent", '他说："今天天气不错。"正文内容。' * 100, card)
+    assert _g68_catchphrase_warns(absent) == ["主角:catchphrases_not_found_in_chapters"]
+    assert not any("catchphrases_not_found" in mf for mf in absent["must_fix"])
+
+    present = _g68_of(tmp_path / "present", "主角说：这笔我先记下。正文内容。" * 100, card)
+    assert _g68_catchphrase_warns(present) == []
+    assert any(c.get("s") == "PASS" for c in present["checks"] if c.get("id") == "G6.8")
+
+
+@pytest.mark.parametrize(
+    "voice_profile",
+    [
+        pytest.param(
+            'voice_profile:\n  speech_patterns:\n    - "沉默寡言"\n',
+            id="no-catchphrases-key",
+        ),
+        pytest.param(
+            'voice_profile:\n  speech_patterns:\n    - "沉默寡言"\n  catchphrases: []\n',
+            id="empty-catchphrases",
+        ),
+    ],
+)
+def test_g68_no_catchphrase_warn_when_the_card_lists_none(
+    tmp_path: Path, voice_profile: str
+) -> None:
+    """A voice_profile that lists no catchphrases raises no catchphrase WARN.
+
+    The quoted speech pattern is not a catchphrase. The character still counts
+    as having a voice.
+    """
+    card = f"---\nname: 主角\n{voice_profile}---\n"
+
+    result = _g68_of(tmp_path, "正文内容。" * 100, card)
+
+    assert _g68_catchphrase_warns(result) == []
+    assert _g68_voice(result) == {"chars_total": 1, "chars_with_voice": 1, "ghosts": []}
 
 
 def test_g69_world_rule_limit_exceeded(tmp_path: Path) -> None:

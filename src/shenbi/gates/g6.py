@@ -17,6 +17,7 @@ from shenbi.contracts.schemas.deps import load_deps as deps_load
 from shenbi.gates.g6_checks import check_continuity, check_pacing, check_style_consistency
 from shenbi.pipeline.truth_index import read_character_card
 from shenbi.text.cjk import find_terms
+from shenbi.text.voice_lexicon import catchphrases_from_card
 from shenbi.gates.shared import (
     CHAPTER_WORD_FLOOR,
     FIXTURES,
@@ -216,23 +217,8 @@ def gate_G6(
                 continue
             cname = card.name
             has_vp = "voice_profile" in card.frontmatter
-            cps: list[str] = []
-            if has_vp:
-                ct = cf.read_text(encoding="utf-8")
-                # Extract catchphrases — bounded at the NEXT top-level
-                # field, not EOF (F4A4: quotes from later sections leaked
-                # into the catchphrase list).
-                vp_start = ct.find("voice_profile:")
-                if vp_start >= 0:
-                    rest = ct[vp_start:]
-                    after_line = rest[rest.index("\n") + 1 :] if "\n" in rest else ""
-                    next_field = re.search(r"^[A-Za-z_][\w]*:", after_line, re.MULTILINE)
-                    cp_section = (
-                        ct[vp_start : len(ct) - len(after_line) + next_field.start()]
-                        if next_field
-                        else ct[vp_start:]
-                    )
-                    cps = re.findall(r'"([^"]{2,30})"', cp_section)
+            # Same reader as G4 voice density and lint_voice_meme: frontmatter only.
+            cps = catchphrases_from_card(cf.read_text(encoding="utf-8")) if has_vp else []
             char_voice[cname] = {
                 "has_voice_profile": has_vp,
                 "catchphrases": cps,
