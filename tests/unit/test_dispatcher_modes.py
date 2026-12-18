@@ -37,14 +37,14 @@ def test_dispatch_without_codex_hard_rejects(
 
 
 @pytest.mark.c13_regression
-def test_no_backend_rejection_points_elsewhere_not_at_the_env_var(
+def test_no_backend_rejection_names_the_env_var_for_the_pipeline_route(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """F219: the rejection must not point at ``SHENBI_LLM_API_KEY``.
+    """F219: ``shenbi-dispatch`` does not read ``SHENBI_LLM_API_KEY``.
 
-    This entry point (``shenbi-dispatch``) never reads that variable. The
-    variable is the pipeline API route's switch. So the two ways out are the
-    codex CLI and the pipeline API entrypoint.
+    The pipeline API route reads it. The rejection names the variable on its
+    second way out, so a caller who follows it knows what the pipeline API
+    entrypoint needs. The codex CLI is the other way out.
     """
     _no_codex_on_path(monkeypatch)
     _g1_passes(monkeypatch)
@@ -52,7 +52,7 @@ def test_no_backend_rejection_points_elsewhere_not_at_the_env_var(
     with pytest.raises(DispatcherError, match="codex CLI") as exc:
         executor.dispatch("shenbi-x", "generative", tmp_path, "p")
 
-    assert "SHENBI_LLM_API_KEY" not in str(exc.value)
+    assert "SHENBI_LLM_API_KEY" in str(exc.value)
 
 
 @pytest.mark.c13_regression
