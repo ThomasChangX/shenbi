@@ -231,8 +231,8 @@ def dispatch(skill: str, test_type: str, round_dir: Path, prompt: str) -> int:
         # "internal" is a probe result, not a mode that can run a skill.
         raise DispatcherError(
             "internal mode has no LLM backend, cannot score. "
-            "Install the codex CLI for dispatch, or use the pipeline API "
-            "entrypoint (pipeline/dispatch_helper)."
+            "Install the codex CLI for dispatch, or set SHENBI_LLM_API_KEY "
+            "and use the pipeline API entrypoint (pipeline/dispatch_helper)."
         )
 
     # F227: G2 runs AFTER execution. Validating outputs before the skill runs

@@ -45,7 +45,7 @@ G1.4 对 in-place 修改型 skill（`BACKUP_SKILLS` 名单）在 dispatch 前创
 生产派发路由（API 与 IDE CLI，经 `pipeline/dispatch_helper.py` 的 `_with_write_audit`）在写审计基础设施自己出错时放行：后置快照、`audit_writes`、账本记录三环任一抛异常，派发结果照常返回，这次派发没有审计结论。这是 AGENTS.md「no gate can be skipped」的一类成文例外：被跳过的不是 gate，是审计基础设施自己出错时的那次审计。它和上面 G1.4 一节不是同一条规则的豁免：G1.4 豁免的是「checker 无副作用」，本节豁免的是「门不可跳过」。
 
 - **被跳过的不是 gate**：写审计照常尝试执行（`finally` 钩子，派发抛异常时也跑），出错的只是这一次审计的基础设施（快照、比对、记账）。审计链正常跑完时的结论语义不变：违规或漂移照样把 rc=0 的派发降为 GATE_FAIL（`success=False`、`returncode=2`）。
-- **范围只限这一种出错**：只有审计链抛出基础设施异常才放行。legacy CLI 路由（`dispatcher/executor.py` 的 `dispatch_with_write_audit`）在同一种出错下做法不同：置 rc=2 并抛出（spec #38 F517），本节不改变它。
+- **范围只限这一种出错**：只有审计链抛出基础设施异常才放行。只管 `shenbi-dispatch` 命令的 `dispatch_with_write_audit`（`dispatcher/executor.py`）在同一种出错下做法不同：置 rc=2 并抛出（spec #38 F517），本节不改变它。
 - **放行时留下的可查标记**：除 `write_audit_infra_error` 错误日志外，`audit/record.py` 的 `record_audit_skipped` 向账本 `write-audit.jsonl` 追加一行（`skill`、`audit_skipped: true`、`exc_type`、`exc_msg`），并向 trace 追加一条 `AUDIT_SKIPPED` 事件。账本行故意不带 `blocked`：没有结论，不冒充通过，也不冒充拦截。账本和 trace 各自尽力写、绝不抛出；两处都写不进去时只剩 `write_audit_skip_marker_failed` 错误日志，派发结果仍不受影响。
 - **事后怎么查**：按 `"audit_skipped": true` 数 `write-audit.jsonl` 的行，或按 `action == "AUDIT_SKIPPED"` 筛 `trace.jsonl`，得到没被审计的派发清单。
 - **钉住它的测试**：`tests/unit/pipeline/test_dispatch_skill_write_audit.py` 的 `test_audit_infra_crash_preserves_dispatch_result`（放行不变）与 `test_audit_infra_crash_leaves_machine_checkable_skip_marker`（留痕）。

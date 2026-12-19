@@ -52,10 +52,10 @@ graph TD
 
 两处消息写的是同样两条出路。一条是给流水线设上 `SHENBI_LLM_API_KEY`，让 `dispatch_skill` 走 API 路由。另一条是装 `codex`，`dispatch_skill` 也认 `zcode`。
 
-`shenbi-dispatch` 那一条不提环境变量的名字，因为命令本身不读它。它的原文是：
+`shenbi-dispatch` 那一条也写了环境变量的名字，但命令本身不读它，读它的是流水线的 API 路由。它的原文是：
 
 ```text
-internal mode has no LLM backend, cannot score. Install the codex CLI for dispatch, or use the pipeline API entrypoint (pipeline/dispatch_helper).
+internal mode has no LLM backend, cannot score. Install the codex CLI for dispatch, or set SHENBI_LLM_API_KEY and use the pipeline API entrypoint (pipeline/dispatch_helper).
 ```
 
 ## 两个写审计包装各管哪条路由
