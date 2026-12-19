@@ -14,6 +14,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from shenbi.cli_utils import echo
 from shenbi.gates.shared import strip_narrative_body
@@ -21,7 +22,13 @@ from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_quote_spans
 
 _DEATH_PATTERNS = re.compile(r"(萤死|而死|战死|病故|身死|殁)")
-_CURRENT_DEATH = re.compile(r"已故|已消散")
+_DEATH_STATE = re.compile(
+    r"已故|已消散|deceased|\bdead\b|已死|身亡|身故|战死|病故|身死|殁", re.IGNORECASE
+)
+_DEATH_STATEMENT = re.compile(
+    r"已故|已消散|deceased|已死|身亡|身故|而死|战死|病故|身死|殁|死于", re.IGNORECASE
+)
+_STATE_KEY = re.compile(r"(?:^|_)(?:state|status)$", re.IGNORECASE)
 _COLD_TONES = ("悲", "惧", "平")
 _TONE_WORDLIST = frozenset({"悲", "喜", "怒", "惧", "平"})  # spec #82 cold predicate branch ①
 
@@ -61,14 +68,49 @@ def load_recall_registry(path: Path) -> list[RecallEntry]:
     return out
 
 
-def _card_death_chapter(card_text: str, volume_map: Path | None) -> int | None:
-    """Death chapter from volume_map node-table cells (萤死/而死 族取证)."""
+def _card_aliases(text: str) -> list[str]:
+    """Aliases named in the card's ``aliases_note`` line, in order, deduped."""
+    m = re.search(r"aliases_note[：:]\s*([^\n]+)", text)
+    if not m:
+        return []
+    note = m.group(1)
+    # 裸名提取：学徒X/之女X/女童X 形态 + 顿号分隔的短名（≤3 字）
+    names = re.findall(r"(?:学徒|之女|女童|之子)([\u4e00-\u9fa5]{1,2})", note)
+    names += [
+        a.strip()
+        for a in re.split(r"[、，,；;]", note.split("；")[0])
+        if 0 < len(a.strip()) <= 3 and not re.search(r"卷|为|学徒|之女|女童|身份", a)
+    ]
+    return list(dict.fromkeys(names))
+
+
+def _card_is_dead(text: str, frontmatter: dict[str, Any]) -> bool:
+    """Whether the card itself carries death evidence.
+
+    A state field (``current_state`` and the like) decides when present: an
+    explicit living state such as ``active`` keeps prose mentions of death
+    from counting. A card without a state field is dead only on an explicit
+    death statement in its text.
+    """
+    states = [
+        str(value)
+        for key, value in frontmatter.items()
+        if value is not None and _STATE_KEY.search(str(key))
+    ]
+    if states:
+        return any(_DEATH_STATE.search(value) for value in states)
+    return _DEATH_STATEMENT.search(text) is not None
+
+
+def _card_death_chapter(name: str, aliases: list[str], volume_map: Path | None) -> int | None:
+    """Death chapter from the first volume_map death node naming the card or an alias."""
     if volume_map is None or not volume_map.is_file():
         return None
+    names = [n for n in (name, *aliases) if n]
     for m in re.finditer(
         r"\|\s*第(\d+)章\s*\|[^|]*\|([^|]*)\|", volume_map.read_text(encoding="utf-8")
     ):
-        if _DEATH_PATTERNS.search(m.group(2)):
+        if _DEATH_PATTERNS.search(m.group(2)) and any(n in m.group(2) for n in names):
             return int(m.group(1))
     return None
 
@@ -80,6 +122,9 @@ def seed_recall_registry(project_dir: Path) -> Path:
     addresses it by (``truth_index.read_character_card``): the card's
     frontmatter ``name``, or the file stem when that is missing, null or
     blank. A card that cannot be read is skipped with a warning that names it.
+    A card is dead only on death evidence on the card itself; its death
+    chapter comes from the first volume_map death node that names the card or
+    one of its aliases, else 0.
     """
     target = project_dir / "truth" / "recall_registry.md"
     if target.exists():
@@ -100,34 +145,15 @@ def seed_recall_registry(project_dir: Path) -> Path:
             if card is None:
                 continue
             text = card.text
-            alive_marker = re.search(r"current_state[：:]\s*([^\n(（]*)", text)
-            dead = bool(_CURRENT_DEATH.search(text)) or (
-                alive_marker and any(k in alive_marker.group(1) for k in ("已故", "已消散"))
-            )
-            death_ch = _card_death_chapter(text, vm)
-            # 化身卡（active）但卷内有死亡节点（萤死类）→ 死者行按化身名入表
-            alias_death = False
-            aliases_m0 = re.search(r"aliases_note[：:]\s*([^\n]+)", text)
-            if not dead and death_ch is not None and aliases_m0:
-                vm_text = vm.read_text(encoding="utf-8") if vm.is_file() else ""
-                alias_death = "萤死" in vm_text or _DEATH_PATTERNS.search(vm_text) is not None
-            if not dead and not alias_death and death_ch is None:
+            if not _card_is_dead(text, card.frontmatter):
                 continue
+            alias_names = _card_aliases(text)
+            death_ch = _card_death_chapter(card.name, alias_names, vm)
             weight = "高" if re.search(r"情感主轴|情感投资|挚友|至交|师承", text) else "中"
-            aliases_m = re.search(r"aliases_note[：:]\s*([^\n]+)", text)
-            alias_names: list[str] = []
-            if aliases_m:
-                note = aliases_m.group(1)
-                # 裸名提取：学徒X/之女X/女童X 形态 + 顿号分隔的短名（≤3 字）
-                alias_names = re.findall(r"(?:学徒|之女|女童|之子)([\u4e00-\u9fa5]{1,2})", note)
-                alias_names += [
-                    a.strip()
-                    for a in re.split(r"[、，,；;]", note.split("；")[0])
-                    if 0 < len(a.strip()) <= 3 and not re.search(r"卷|为|学徒|之女|女童|身份", a)
-                ]
-            aliases = "、".join(dict.fromkeys(alias_names)) or "—"
+            aliases = "、".join(alias_names) or "—"
             if death_ch is None:
-                death_ch = 0  # dead per marker but chapter unresolvable — row parked at 0 for manual_override
+                # dead per card face but no matching node — row parked at 0 for manual_override
+                death_ch = 0
             rows.append(f"| {card.name} | {death_ch} | {weight} | {aliases} | — |")
     target.parent.mkdir(parents=True, exist_ok=True)
     from shenbi.safe_write import safe_write
