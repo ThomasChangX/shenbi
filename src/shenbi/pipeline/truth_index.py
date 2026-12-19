@@ -7,10 +7,11 @@ canonical names harvested from structured truth files.
 
 Sources:
     - characters/*.md     -> frontmatter ``name`` key (fallback for a missing,
-      null or blank name: file stem). characters/relationships.md is the
-      relationship map, not a card (:func:`is_character_card`). A card that
-      cannot be read, is not UTF-8, or has frontmatter that is not valid YAML
-      is skipped with a warning
+      null or blank name: file stem), with a trailing parenthetical note
+      dropped (see :func:`read_character_card`).
+      characters/relationships.md is the relationship map, not a card
+      (:func:`is_character_card`). A card that cannot be read, is not UTF-8,
+      or has frontmatter that is not valid YAML is skipped with a warning
     - truth/pending_hooks.md -> ``hooks`` list in frontmatter
     - world/rules.md      -> ``## <id>: <text>`` headings
 """
@@ -165,12 +166,27 @@ def is_character_card(path: Path) -> bool:
     return path.suffix == ".md" and path.stem != "relationships"
 
 
+_TRAILING_NOTE_RE = re.compile(r"(?:\s*(?:（[^（）]*）|\([^()]*\)))+\s*$")
+
+
+def _net_character_name(name: str) -> str:
+    """Drop trailing parenthetical notes from a character name.
+
+    A name ending with a parenthetical note addresses the text before the
+    note; when the note is the whole name, the original text is kept.
+    """
+    base = _TRAILING_NOTE_RE.sub("", name)
+    return base if base.strip() else name
+
+
 class CharacterCard(NamedTuple):
     """A character card as its readers need it.
 
     Attributes:
         name: The name the character is addressed by: the frontmatter
             ``name``, or the file stem when that is missing, null or blank.
+            A trailing parenthetical note is dropped; a name that is only a
+            note keeps its original text.
         file: The card's path relative to the project directory.
         frontmatter: The card's parsed frontmatter.
         text: The card's whole text, as read from disk. A reader that scans
@@ -191,7 +207,9 @@ def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | N
     or its frontmatter is not valid YAML. Each case logs one warning that
     names the card by its path relative to *project_dir*. Every reader of
     character cards goes through here, so they agree on the name a character
-    is addressed by and on which cards are skipped.
+    is addressed by and on which cards are skipped. The addressable name
+    drops a trailing parenthetical note; when that would leave nothing, the
+    original name is kept.
     """
     try:
         text = card_path.read_text(encoding="utf-8")
@@ -215,7 +233,7 @@ def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | N
     if name is None or (isinstance(name, str) and not name.strip()):
         name = card_path.stem
     return CharacterCard(
-        name=str(name),
+        name=_net_character_name(str(name)),
         file=str(card_path.relative_to(project_dir)),
         frontmatter=frontmatter,
         text=text,

@@ -210,11 +210,11 @@ def load_card_attributes(
 ) -> dict[str, dict[str, str]]:
     """characters/major/*.md → 正文用名 → 卡属性（性别代词/机构）。
 
-    Keyed by the card's ``name:`` frontmatter (the prose name; a blank name
-    falls back to the file stem), read through
-    ``truth_index.read_character_card``. A card that cannot be read is skipped
-    with a warning that names it relative to *project_dir*, or to *card_dir*
-    when no project directory is given. 性别 prefers
+    Keyed by the addressable name ``truth_index.read_character_card``
+    resolves: the ``name:`` frontmatter (the prose name; a blank name falls
+    back to the file stem), with a trailing parenthetical note dropped. A card
+    that cannot be read is skipped with a warning that names it relative to
+    *project_dir*, or to *card_dir* when no project directory is given. 性别 prefers
     an explicit 性别 field, else 他/她 density over the card prose; 机构 from
     an explicit 机构 field, else the first known-org mention in the card.
     """

@@ -93,6 +93,52 @@ def test_blank_card_name_addresses_the_character_by_the_file_stem(
     assert list(load_card_attributes(major)) == [stem]
 
 
+@pytest.mark.parametrize(
+    ("card_name", "prose_name", "expected_name"),
+    [
+        ("灯（未出场·末世女主）", "灯", "灯"),
+        ("小满", "小满", "小满"),
+    ],
+    ids=["parenthetical", "normal"],
+)
+def test_card_attributes_check_uses_the_net_name(
+    tmp_path: Path, card_name: str, prose_name: str, expected_name: str
+) -> None:
+    """A card whose ``name`` ends with a parenthetical note is checked under
+    its net name, the name the prose uses; a normal name is unchanged.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "card.md").write_text(f"---\nname: {card_name}\n性别: 男\n---\n", encoding="utf-8")
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text(f"{prose_name}回到了屋里。她关上门。\n", encoding="utf-8")
+
+    issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert list(load_card_attributes(major, tmp_path)) == [expected_name]
+    assert any(
+        cid == "pronoun_mismatch" and f"角色「{expected_name}」" in det for cid, det in issues
+    ), issues
+
+
+def test_only_parenthetical_card_name_keeps_the_original_name(tmp_path: Path) -> None:
+    """Dropping the note would leave nothing, so the name stays as written and
+    the card checks still address it by that text.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "card.md").write_text("---\nname: （未出场）\n性别: 男\n---\n", encoding="utf-8")
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text("（未出场）回到了屋里。她关上门。\n", encoding="utf-8")
+
+    issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert list(load_card_attributes(major, tmp_path)) == ["（未出场）"]
+    assert any(cid == "pronoun_mismatch" and "角色「（未出场）」" in det for cid, det in issues), (
+        issues
+    )
+
+
 @pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
 def test_blank_card_name_does_not_skip_the_card_checks(tmp_path: Path, name_line: str) -> None:
     """The prose names the character ``wu_ming`` and then says 她, the card
