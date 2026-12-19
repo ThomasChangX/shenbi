@@ -153,7 +153,7 @@ def test_main_delegates_to_generate_all(monkeypatch) -> None:
     from shenbi.plugins import generate as gen_mod
 
     monkeypatch.setattr(gen_mod, "generate_all", lambda: 42)
-    assert gen_mod.main() == 42
+    assert gen_mod.main([]) == 42
 
 
 # ---------------------------------------------------------------------------

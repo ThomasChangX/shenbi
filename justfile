@@ -18,15 +18,16 @@ default:
 install group="dev":
     uv sync --group "$1"
 
-# Run all checks (single source of truth — CI calls this; see spec #63 C25)
+# Run all checks (single source of truth — CI calls this; see spec #63 C25).
+# The three generators run in check mode and only compare, so this recipe
+# never rewrites a tracked file.
 check:
     uv lock --check
     just lint
     just type
-    uv run shenbi-sync-contracts >/dev/null
-    uv run python tools/generate_autocheck_docs.py
-    uv run shenbi-generate-plugins
-    git diff --exit-code -- tests/tiers/deps.json docs/framework/ skills/ .codex-plugin/
+    uv run shenbi-sync-contracts --check
+    uv run python tools/generate_autocheck_docs.py --check
+    uv run shenbi-generate-plugins --check
     just test-ci
 
 # Lint face: lint tools + ruff (spec #92 T4)

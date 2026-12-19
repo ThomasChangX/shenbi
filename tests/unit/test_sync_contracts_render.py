@@ -105,7 +105,7 @@ def test_main_end_to_end_regenerates_artifacts(
         },
     )
     # real registry is read-only; keep the production loader for registry
-    assert sc.main() == 0
+    assert sc.main([]) == 0
     # deps.json: expected_outputs regenerated in place, org fields preserved
     deps_out = json.loads(paths["deps"].read_text(encoding="utf-8"))
     assert deps_out["t2-phases"]["p1"]["expected_outputs"] == ["out/alpha.md"]
@@ -122,7 +122,7 @@ def test_main_end_to_end_regenerates_artifacts(
 def test_main_bails_when_no_contracts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _make_tmp_repo(tmp_path, monkeypatch)
     monkeypatch.setattr(sc, "load_all_contracts", dict)
-    assert sc.main() == 1
+    assert sc.main([]) == 1
 
 
 def test_main_fails_closed_on_corrupt_deps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,7 +140,7 @@ def test_main_fails_closed_on_corrupt_deps(tmp_path: Path, monkeypatch: pytest.M
         },
     )
     paths["deps"].write_text("{corrupt", encoding="utf-8")
-    assert sc.main() == 1
+    assert sc.main([]) == 1
     # fail-closed: no partial artifact writes before the deps bail
     assert not paths["index"].exists()
 
