@@ -68,9 +68,10 @@ class TestJustfileCheckScope:
     def test_check_includes_lock_and_codegen_idempotency(self):
         check_body = _check_body()
         assert "uv lock --check" in check_body
-        assert "generate_autocheck_docs.py" in check_body
-        assert "shenbi-generate-plugins" in check_body
-        assert ".codex-plugin/" in check_body
+        assert "shenbi-sync-contracts --check" in check_body
+        assert "generate_autocheck_docs.py --check" in check_body
+        assert "shenbi-generate-plugins --check" in check_body
+        assert "git diff --exit-code" not in check_body
 
     def test_check_runs_fixture_mirror(self):
         # lint face lives in the `lint:` recipe invoked by check (spec #92 T4)
