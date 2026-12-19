@@ -309,3 +309,46 @@ def test_report_roster_is_the_gate_roster_for_a_blank_protagonist_name(
     gate_roster = _load_protagonist_names(str(rd))
     assert gate_roster == ["protagonist", "他"]
     assert f"- 名单: {'、'.join(gate_roster)}" in report.split("\n")
+
+
+class TestProtagonistReportCases:
+    """The report separates a missing card, a card with no chapters, and an
+    unreadable card instead of printing the missing-card SKIP line for all.
+    """
+
+    def test_card_without_chapters_prints_roster(self, tmp_path: Path) -> None:
+        import tools.gate_power_replay as gpr
+
+        (tmp_path / "characters").mkdir()
+        (tmp_path / "characters" / "protagonist.md").write_text(
+            "---\nname: 林烽\nrole: protagonist\n---\n卡。\n", encoding="utf-8"
+        )
+        report = gpr.render_report(tmp_path, "chapter-*.md")
+        assert "- 名单: 林烽、他" in report.split("\n")
+        assert "SKIP：无 characters/protagonist.md" not in report
+
+    def test_xinghuo_fixture_without_chapters_prints_roster(self) -> None:
+        import tools.gate_power_replay as gpr
+
+        fixture = Path(__file__).resolve().parents[2] / "fixtures" / "xinghuo-ranqiong"
+        report = gpr.render_report(fixture)
+        assert "- 名单: 林烽、他" in report.split("\n")
+        assert "SKIP：无 characters/protagonist.md" not in report
+
+    def test_unreadable_protagonist_card_is_not_reported_as_missing(self, tmp_path: Path) -> None:
+        import tools.gate_power_replay as gpr
+
+        rd = _mk_project(tmp_path, {"chapter-1.md": CH_WITH_HOOK})
+        (rd / "characters").mkdir()
+        (rd / "characters" / "protagonist.md").write_bytes("---\nname: 林烽\n---\n".encode("gbk"))
+        report = gpr.render_report(rd, "chapter-*.md")
+        assert "SKIP：无 characters/protagonist.md" not in report
+        assert "主角卡读不出来" in report
+        assert "characters/protagonist.md" in report
+
+    def test_missing_protagonist_card_keeps_skip_line(self, tmp_path: Path) -> None:
+        import tools.gate_power_replay as gpr
+
+        rd = _mk_project(tmp_path, {"chapter-1.md": CH_WITH_HOOK})
+        report = gpr.render_report(rd, "chapter-*.md")
+        assert "SKIP：无 characters/protagonist.md" in report

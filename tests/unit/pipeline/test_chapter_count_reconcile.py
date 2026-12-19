@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from shenbi.pipeline._shared import reconcile_chapter_counts
 
@@ -147,3 +148,72 @@ class TestFirstAppearanceReconcile:
             encoding="utf-8",
         )
         assert reconcile_first_appearances(tmp_path) == []
+
+    def test_non_utf8_card_is_skipped_and_warned(self, tmp_path: Path, monkeypatch) -> None:
+        from shenbi.pipeline import truth_index
+        from shenbi.pipeline._shared import reconcile_first_appearances
+
+        calls: list[tuple[str, dict[str, Any]]] = []
+
+        class _Spy:
+            def warning(self, event: str, **kw) -> None:
+                calls.append((event, kw))
+
+        monkeypatch.setattr(truth_index, "log", _Spy())
+        self._card(tmp_path, "major", "han-laosuan", 3)
+        d = tmp_path / "characters" / "major"
+        (d / "bad.md").write_bytes(
+            "---\nname: 坏\nfirst_appearance_chapter: 9\n---\n".encode("gbk")
+        )
+        (tmp_path / "characters" / "relationships.md").write_text(
+            "| 角色 | slug | path | groups | 首次出场 |\n"
+            "|---|---|---|---|---|\n"
+            "| 韩老栓 | han-laosuan | characters/major/han-laosuan.md | x | 第3章 |\n"
+            "| 坏 | bad | characters/major/bad.md | y | 第1章 |\n",
+            encoding="utf-8",
+        )
+        assert reconcile_first_appearances(tmp_path) == []
+        assert any(
+            event == "character_card_read_error"
+            and "characters/major/bad.md" in str(kw.get("path", ""))
+            for event, kw in calls
+        )
+
+    def test_non_utf8_relationships_file_is_tolerated(self, tmp_path: Path, monkeypatch) -> None:
+        import shenbi.logging as shenbi_logging
+        from shenbi.pipeline._shared import reconcile_first_appearances
+
+        calls: list[tuple[str, dict[str, Any]]] = []
+
+        class _Spy:
+            def warning(self, event: str, **kw) -> None:
+                calls.append((event, kw))
+
+        monkeypatch.setattr(shenbi_logging, "get_logger", lambda _name: _Spy())
+        self._card(tmp_path, "major", "han-laosuan", 3)
+        (tmp_path / "characters" / "relationships.md").write_bytes(
+            "| 角色 | slug | path | groups | 首次出场 |\n".encode("gbk")
+        )
+        assert reconcile_first_appearances(tmp_path) == []
+        assert any(
+            event == "relationships_index_read_error"
+            and "characters/relationships.md" in str(kw.get("path", ""))
+            for event, kw in calls
+        )
+
+    def test_genesis_completion_survives_non_utf8_card(self, tmp_path: Path) -> None:
+        from shenbi.pipeline.genesis import GENESIS_STEPS, _advance
+        from shenbi.pipeline.state import CheckpointType, GenesisState, PipelineState
+
+        state = PipelineState.default(str(tmp_path))
+        state.genesis.state = GenesisState.IN_PROGRESS
+        d = tmp_path / "characters" / "major"
+        d.mkdir(parents=True)
+        (d / "bad.md").write_bytes("---\nname: 坏\n---\n".encode("gbk"))
+        (tmp_path / "characters" / "relationships.md").write_text(
+            "| 角色 | slug | path | groups | 首次出场 |\n|---|---|---|---|---|\n",
+            encoding="utf-8",
+        )
+        done = _advance(state, len(GENESIS_STEPS) - 1, tmp_path)
+        assert done is True
+        assert state.pending_checkpoint.type == CheckpointType.GENESIS_COMPLETE

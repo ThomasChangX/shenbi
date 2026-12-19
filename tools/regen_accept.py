@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from shenbi.gates.shared import chapter_word_min_max, word_count_md
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_quote_spans
 from shenbi.text.voice_lexicon import catchphrases_from_card
 
@@ -307,14 +308,16 @@ def _load_cards(project_dir: Path) -> list[_Card]:
     cdir = project_dir / "characters"
     if not cdir.is_dir():
         return cards
-    for card in sorted(cdir.rglob("*.md")):
-        if card.stem == "relationships":  # 关系表非角色卡
+    for card_path in sorted(cdir.rglob("*.md")):
+        if not is_character_card(card_path):
             continue
-        text = card.read_text(encoding="utf-8")
-        markers = catchphrases_from_card(text)
+        card = read_character_card(project_dir, card_path)
+        if card is None:
+            continue
+        markers = catchphrases_from_card(card.text)
         if markers:
             # spec #83 T7: 卡面引语 token（「…」切口形，avoid 段排除）并入 markers
-            cards.append(_Card(_card_name(text, card.stem), markers + _card_tokens(text)))
+            cards.append(_Card(_card_name(card.text, card.name), markers + _card_tokens(card.text)))
     return cards
 
 
@@ -421,11 +424,11 @@ def check_blind_recognition(project_dir: Path, through: int) -> Verdict:
     # 不入归属桶——命中一切反问）。36 章真语料实测可归属精度 67-100%（vs 修前
     # 4-33%）；整卷五角色全 ≥4/5 归 regen 窗口校准（那罕/老驼残差=转引语义）
     _prot_path = project_dir / "characters" / "protagonist.md"
-    protagonist = (
-        _card_name(_prot_path.read_text(encoding="utf-8"), "protagonist")
-        if _prot_path.is_file()
-        else None
-    )
+    protagonist = None
+    if _prot_path.is_file():
+        _prot_card = read_character_card(project_dir, _prot_path)
+        if _prot_card is not None:
+            protagonist = _card_name(_prot_card.text, _prot_card.name)
     buckets = voice_token_buckets(cards, protagonist)
     correct: dict[str, int] = defaultdict(int)
     total: dict[str, int] = defaultdict(int)
