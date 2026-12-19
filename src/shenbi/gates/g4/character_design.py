@@ -14,6 +14,7 @@ from shenbi.gates.shared import (
     yload,
 )
 from shenbi.paths import RoundPaths
+from shenbi.pipeline.truth_index import is_character_card
 
 
 def g4_character_design(
@@ -90,7 +91,7 @@ def g4_character_design(
                 mf.append("G4.voice.not_a_dict")
 
         # relationships.md checks
-        if "relationships" in str(fp) and pf.suffix == ".md":
+        if pf.suffix == ".md" and not is_character_card(pf):
             content = pf.read_text(encoding="utf-8")
             # Count ## 关系对 headings (not table rows — bug fix #5)
             rel_pairs = len(re.findall(r"## 关系对", content))

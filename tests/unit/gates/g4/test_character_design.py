@@ -623,3 +623,17 @@ archetype_sources:
     assert failures  # the bad source fails
     # F421: no PASS check may coexist with a failure for this character
     assert checks == []
+
+
+def test_relationships_notes_is_not_treated_as_relationship_map(
+    project_with_characters: Path,
+) -> None:
+    notes = project_with_characters / "characters" / "relationships_notes.md"
+    notes.write_text("# 关系笔记\n\n不是关系对表。\n", encoding="utf-8")
+    fps = [
+        str(project_with_characters / "characters" / "protagonist.md"),
+        str(notes),
+    ]
+    data = _result(g4_character_design(fps, rd=str(project_with_characters)))
+    assert data["status"] == "PASS", data.get("must_fix")
+    assert not any(c.get("id") == "G4.rel.pairs" for c in data.get("checks", []))

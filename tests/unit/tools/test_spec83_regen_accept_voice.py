@@ -8,6 +8,7 @@ residuals are driver-side calibration items — spec-deviations T13).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from tools.regen_accept import (
     _card_name,
@@ -75,3 +76,40 @@ def test_attribution_semantics_unattributable_excluded() -> None:
         )
         v = check_blind_recognition(d, through=1)
         assert v.status == "FAIL"  # 带卡面标记的角色卡仅 1 张 <5——硬 FAIL 分支（非崩溃）
+
+
+def test_load_cards_skips_non_utf8_card(tmp_path: Path, monkeypatch) -> None:
+    from shenbi.pipeline import truth_index
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class _Spy:
+        def warning(self, event: str, **kw) -> None:
+            calls.append((event, kw))
+
+    monkeypatch.setattr(truth_index, "log", _Spy())
+    cdir = tmp_path / "characters"
+    cdir.mkdir()
+    (cdir / "good.md").write_text(
+        "---\nname: 好\nvoice_profile:\n  catchphrases: ['记下了']\n---\n", encoding="utf-8"
+    )
+    (cdir / "bad.md").write_bytes("---\nname: 坏\n---\n".encode("gbk"))
+    cards = _load_cards(tmp_path)
+    assert [c.name for c in cards] == ["好"]
+    assert any(
+        event == "character_card_read_error" and "characters/bad.md" in str(kw.get("path", ""))
+        for event, kw in calls
+    )
+
+
+def test_load_cards_skips_relationships_map(tmp_path: Path) -> None:
+    cdir = tmp_path / "characters"
+    cdir.mkdir()
+    (cdir / "good.md").write_text(
+        "---\nname: 好\nvoice_profile:\n  catchphrases: ['记下了']\n---\n", encoding="utf-8"
+    )
+    (cdir / "relationships.md").write_text(
+        "---\nname: 关系\nvoice_profile:\n  catchphrases: ['关系说']\n---\n", encoding="utf-8"
+    )
+    cards = _load_cards(tmp_path)
+    assert [c.name for c in cards] == ["好"]
