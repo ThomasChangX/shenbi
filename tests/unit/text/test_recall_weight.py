@@ -25,7 +25,7 @@ def test_seeding_deng_alias_expansion(tmp_path: Path) -> None:
     (tmp_path / "characters" / "major").mkdir(parents=True)
     (tmp_path / "outline").mkdir()
     (tmp_path / "characters" / "major" / "deng.md").write_text(
-        "---\nname: 灯\nrole: 情感主轴\ncurrent_state: active\n"
+        "---\nname: 灯\nrole: 情感主轴\ncurrent_state: 已故\n"
         "aliases_note: 卷一为染坊学徒萤\n---\n卡。\n",
         encoding="utf-8",
     )
@@ -35,8 +35,86 @@ def test_seeding_deng_alias_expansion(tmp_path: Path) -> None:
     )
     target = seed_recall_registry(tmp_path)
     entries = load_recall_registry(target)
-    # 卡面 active 但死亡章从节点表取证 + 化名进别名（weight 高=情感主轴）
+    # 卡面死亡 + 死亡章从提到化名的节点取证 + 化名进别名（weight 高=情感主轴）
     assert any(e.death_chapter == 3 and "萤" in e.aliases and e.weight == "高" for e in entries)
+
+
+def test_seeding_alive_card_is_not_registered_by_an_unrelated_death_node(tmp_path: Path) -> None:
+    """An alive card stays out of the registry even when the volume map has a
+    death node at chapter 3 for another character.
+    """
+    (tmp_path / "characters" / "major").mkdir(parents=True)
+    (tmp_path / "outline").mkdir()
+    (tmp_path / "characters" / "major" / "bai-shuang.md").write_text(
+        "---\nname: 白霜\nrole: 配角\ncurrent_state: active（档案馆员）\n---\n卡。\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "outline" / "volume_map.md").write_text(
+        "| 第3章 | 收官 | 老塾师拒用旌名而死 |\n", encoding="utf-8"
+    )
+
+    entries = load_recall_registry(seed_recall_registry(tmp_path))
+
+    assert entries == []
+
+
+def test_seeding_death_chapter_uses_a_node_naming_the_card(tmp_path: Path) -> None:
+    """Death chapter comes from a death node that names the card or an alias;
+    an unrelated death node is ignored and no matching node parks the row at 0.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (tmp_path / "outline").mkdir()
+    (major / "lao-tuo.md").write_text(
+        "---\nname: 老驼\nrole: 配角\ncurrent_state: deceased（城破之夜战死）\n---\n卡。\n",
+        encoding="utf-8",
+    )
+    (major / "fan-guang.md").write_text(
+        "---\nname: 梵光\nrole: 配角\ncurrent_state: 已消散（只余残卷）\n---\n卡。\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "outline" / "volume_map.md").write_text(
+        "| 第3章 | 收官 | 老塾师拒用旌名而死 |\n| 第8章 | 转折 | 城破之夜，老驼战死在街上 |\n",
+        encoding="utf-8",
+    )
+
+    entries = {e.name: e for e in load_recall_registry(seed_recall_registry(tmp_path))}
+
+    assert entries["老驼"].death_chapter == 8
+    assert entries["梵光"].death_chapter == 0
+
+
+def test_seeding_registers_a_deceased_state_without_a_matching_node(tmp_path: Path) -> None:
+    """A card whose state is deceased is registered even when no death node
+    names it; its death chapter is parked at 0.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "tie-mu-ge.md").write_text(
+        "---\nname: 帖木哥\nrole: 配角\ncurrent_state: deceased（大雪封驿之年以身抵役）\n"
+        "---\n卡。\n",
+        encoding="utf-8",
+    )
+
+    entries = load_recall_registry(seed_recall_registry(tmp_path))
+
+    assert [(e.name, e.death_chapter) for e in entries] == [("帖木哥", 0)]
+
+
+def test_seeding_living_card_mentioning_death_words_in_prose(tmp_path: Path) -> None:
+    """A card whose current_state is active stays alive even when the prose
+    mentions 已故 or 已消散 elsewhere on the card.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "deng.md").write_text(
+        "---\nname: 灯\nrole: 配角\ncurrent_state: active\n---\n她想起已故的师父与已消散的旧梦。\n",
+        encoding="utf-8",
+    )
+
+    entries = load_recall_registry(seed_recall_registry(tmp_path))
+
+    assert entries == []
 
 
 def test_seeding_minor_heuristic(tmp_path: Path) -> None:
