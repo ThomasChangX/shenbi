@@ -404,8 +404,8 @@ def test_g6_volume_boundary_passes_with_chapters(tmp_path: Path) -> None:
 def test_g68_ghost_voice_detected(tmp_path: Path) -> None:
     """A character without a voice_profile who appears in a chapter -> G6.8:ghost_voice.
 
-    Covers the ghost-detection branch (g6.py:175-179): name >=2 chars, no
-    voice_profile, name substring present in a sampled chapter.
+    Covers the G6.8 ghost-detection branch: name >=2 chars, no voice_profile,
+    name substring present in a sampled chapter.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -684,9 +684,8 @@ def test_g68_no_catchphrase_warn_when_the_card_lists_none(
 def test_g69_world_rule_limit_exceeded(tmp_path: Path) -> None:
     """A chapter violating an upper-bound numerical rule -> G6.9:limit_exceeded.
 
-    Covers the constraint-extraction + chapter-scan violation branch
-    (g6.py:213-258). rules.md declares 队伍人数 不超过3人; a chapter states
-    队伍人数 reached 5人.
+    Covers the G6.9 constraint-extraction and chapter-scan violation branch.
+    rules.md declares 队伍人数 不超过3人; a chapter states 队伍人数 reached 5人.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -703,7 +702,7 @@ def test_g69_world_rule_limit_exceeded(tmp_path: Path) -> None:
 def test_g69_world_rule_pass_with_constraints_extracted(tmp_path: Path) -> None:
     """rules.md with a constraint no chapter violates -> G6.9 PASS with count.
 
-    Covers the no-violation path and the PASS append (g6.py:259).
+    Covers the no-violation path and the G6.9 PASS append.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -723,8 +722,8 @@ def test_g69_world_rule_pass_with_constraints_extracted(tmp_path: Path) -> None:
 def test_g611_missing_ending_hook_on_non_final_volume(tmp_path: Path) -> None:
     """A non-final volume whose last chapter lacks a hook marker -> G6.11:no_ending_hook.
 
-    Covers the nested _ch_num helper and ending-hook check (g6.py:319-329)
-    which only run for non-final volumes.
+    Covers the nested _ch_num helper and ending-hook check in the G6.11
+    volume loop, which only run for non-final volumes.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
