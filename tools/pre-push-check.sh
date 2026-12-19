@@ -3,8 +3,8 @@
 # `just check` (spec #63 C25); this hook adds push-time ergonomics only.
 # Faces 2-5 are constructive (call the just sub-recipes); the remaining
 # hook-only faces are the spec #92 T4 exception table: pip-audit (4b),
-# mkdocs conditional (4c), dead-code warn (6); 8/9 are command-level
-# copies of check's inline codegen face.
+# mkdocs conditional (4c), dead-code warn (6); 8/9 run check's inline
+# codegen commands in --check mode (read-only, no tracked-file rewrites).
 # Install: pre-commit install --hook-type pre-push
 set -euo pipefail
 
@@ -68,16 +68,15 @@ if [ "$UNUSED_COUNT" -gt 5 ]; then
     echo "Review with: grep -rn 'reportUnusedFunction' src/shenbi/"
 fi
 
-# 8. Contract sync idempotency — command-level copy of check's inline
-# codegen face (spec #92 T4: constructive ⊆ check by identical commands)
+# 8. Contract sync idempotency — same --check command as check's inline
+# codegen face (spec #92 T4: constructive ⊆ check by identical commands;
+# --check renders and compares only, never writes tracked files)
 echo "--- contract-sync idempotency ---"
-uv run shenbi-sync-contracts >/dev/null
-git diff --exit-code -- tests/tiers/deps.json docs/framework/ skills/ .codex-plugin/
+uv run shenbi-sync-contracts --check
 
-# 9. Auto-check docs idempotency — command-level copy of check's inline
-# codegen face (spec #92 T4)
+# 9. Auto-check docs idempotency — same --check command as check's inline
+# codegen face (spec #92 T4; --check compares only, never writes)
 echo "--- autocheck-docs idempotency ---"
-uv run python tools/generate_autocheck_docs.py >/dev/null
-git diff --exit-code -- skills/
+uv run python tools/generate_autocheck_docs.py --check
 
 echo "=== pre-push: all checks passed ==="
