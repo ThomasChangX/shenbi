@@ -652,6 +652,61 @@ def test_g68_catchphrase_check_reads_the_net_frontmatter_phrase(tmp_path: Path, 
     assert any(c.get("s") == "PASS" for c in present["checks"] if c.get("id") == "G6.8")
 
 
+def test_g68_findings_capped_uses_the_net_name(tmp_path: Path) -> None:
+    """A card whose ``name`` ends with a parenthetical note is listed in
+    findings_capped under its net name.
+    """
+    card = (
+        "---\nname: 灯（未出场·末世女主）\nvoice_profile:\n  catchphrases:\n"
+        "    - 拿着。\n    - 走吧。\n    - 不贵。\n    - 我先去，你跟不跟？\n---\n"
+    )
+    project_dir = _voice_project(tmp_path, "灯说：拿着。正文内容。" * 100, {"deng.md": card})
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    row = next(c for c in result["checks"] if c.get("id") == "G6.8" and "chars_total" in c)
+    assert row["findings_capped"] == "灯:3/4"
+    assert "未出场" not in str(result)
+
+
+def test_g68_ghost_voice_uses_the_net_name(tmp_path: Path) -> None:
+    """A parenthetical card with no voice_profile is a ghost under its net
+    name when the prose uses that name.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "老王走了过来。正文内容。" * 100,
+        {"wang.md": "---\nname: 老王（配角）\n---\n一个配角。\n"},
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
+    }
+
+
+def test_g68_only_parenthetical_name_keeps_the_original_name(tmp_path: Path) -> None:
+    """Dropping the note would leave nothing, so the G6.8 list keeps the
+    original name.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "（未出场）走了过来。正文内容。" * 100,
+        {"note.md": "---\nname: （未出场）\n---\n"},
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:（未出场）:in_chapter-001.md:no_voice_profile"],
+    }
+
+
 @pytest.mark.parametrize(
     "voice_profile",
     [

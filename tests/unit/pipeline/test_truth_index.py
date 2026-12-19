@@ -19,6 +19,7 @@ from shenbi.pipeline.truth_index import (
     build_index,
     extract_entities_from_plan,
     query_index,
+    read_character_card,
 )
 
 
@@ -118,6 +119,28 @@ class TestCharacterCardReading:
         p = tmp_path / "project"
         _write_card(p, "wu_ming.md", frontmatter)
         assert list(build_index(p).characters) == [expected]
+
+    @pytest.mark.parametrize(
+        ("name_line", "expected"),
+        [
+            ("name: 灯（未出场·末世女主）", "灯"),
+            ("name: 陈烬", "陈烬"),
+            ("name: （未出场·末世女主）", "（未出场·末世女主）"),
+        ],
+        ids=["parenthetical", "normal", "parenthetical-only"],
+    )
+    def test_trailing_note_is_not_part_of_the_name(
+        self, tmp_path: Path, name_line: str, expected: str
+    ):
+        """A trailing parenthetical note is dropped from the addressable name;
+        a name that is only a note keeps its original text.
+        """
+        p = tmp_path / "project"
+        _write_card(p, "deng.md", f"{name_line}\nrole: major\n")
+        assert list(build_index(p).characters) == [expected]
+        card = read_character_card(p, p / "characters" / "deng.md")
+        assert card is not None
+        assert card.name == expected
 
     def test_unparseable_card_is_skipped_with_a_warning(self, tmp_path: Path):
         """A card whose frontmatter is not valid YAML is left out of the index
