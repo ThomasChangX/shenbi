@@ -9,6 +9,7 @@ hook, PRE/POST check blocks, transition-word density, and fatigue words.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -247,6 +248,65 @@ def test_blank_protagonist_name_is_reported_as_absent_from_the_chapter(
     r = json.loads(g4_chapter_drafting([str(fp)], project_dir=str(tmp_path)))
 
     assert any(m.startswith("G4.cd.protagonist_name_absent") for m in _must_fix(r))
+
+
+# --- characters/protagonist.md present but unreadable: FAIL, not a silent skip ---
+
+_GATE_POWER_PROJECT = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "gate-power"
+
+#: A real chapter that passes G4.cd outright while the project's card is readable.
+_CLEAN_CHAPTER = "chapter-3-ending-writing.md"
+
+_UNREADABLE_CARDS = [
+    pytest.param("---\nname: [那罕\n---\n".encode(), id="bad-yaml"),
+    pytest.param("---\nname: 那罕\n---\n".encode("gbk"), id="not-utf-8"),
+]
+
+
+def _gate_clean_chapter(project: Path) -> dict[str, Any]:
+    """Run G4.cd on the clean chapter, with *project* as round dir and project dir."""
+    chapter = str(project / _CLEAN_CHAPTER)
+    return json.loads(g4_chapter_drafting([chapter], str(project), str(project)))
+
+
+@pytest.mark.parametrize("card", _UNREADABLE_CARDS)
+def test_unreadable_protagonist_card_fails_presence_gate(tmp_path: Path, card: bytes) -> None:
+    """characters/protagonist.md is there but cannot be read: a chapter that
+    passes with the readable card FAILs, and must_fix names the card. It used
+    to skip the presence check (bad YAML) or raise UnicodeDecodeError (not UTF-8).
+    """
+    shutil.copytree(_GATE_POWER_PROJECT, tmp_path, dirs_exist_ok=True)
+    assert _gate_clean_chapter(tmp_path)["status"] == "PASS"
+    (tmp_path / "characters" / "protagonist.md").write_bytes(card)
+
+    r = _gate_clean_chapter(tmp_path)
+
+    assert r["status"] == "FAIL"
+    assert any(
+        m.startswith("G4.cd.protagonist_presence:")
+        and "characters/protagonist.md" in m
+        and "读不出来" in m
+        for m in _must_fix(r)
+    ), _must_fix(r)
+
+
+@pytest.mark.parametrize("card", _UNREADABLE_CARDS)
+def test_unreadable_protagonist_card_reaches_the_g4_subprocess_caller(
+    tmp_path: Path, card: bytes
+) -> None:
+    """run_gate_g4 hands the parent the same FAIL with the card named, instead
+    of an output error or a traceback.
+    """
+    from shenbi.pipeline.dispatch_helper import run_gate_g4
+
+    shutil.copytree(_GATE_POWER_PROJECT, tmp_path, dirs_exist_ok=True)
+    (tmp_path / "characters" / "protagonist.md").write_bytes(card)
+
+    res = run_gate_g4("shenbi-chapter-drafting", [str(tmp_path / _CLEAN_CHAPTER)], tmp_path)
+
+    assert res["status"] == "FAIL"
+    assert "error" not in res
+    assert any(m.startswith("G4.cd.protagonist_presence:") for m in res["must_fix"])
 
 
 @pytest.mark.c13_regression

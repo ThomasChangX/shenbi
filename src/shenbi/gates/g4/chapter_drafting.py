@@ -497,10 +497,20 @@ def _check_protagonist_presence(
     return issues
 
 
+#: The protagonist card, relative to the project directory. Gate output names
+#: it in this form.
+_PROTAGONIST_CARD = "characters/protagonist.md"
+
+
 def _load_protagonist_names(project_dir: str) -> list[str]:
-    """Load protagonist names from character design files."""
+    """Load protagonist names from character design files.
+
+    Empty when the card is absent and also when it is there but
+    ``read_character_card`` cannot read it; the caller tells the two apart by
+    checking whether the file exists.
+    """
     root = Path(project_dir)
-    protag = root / "characters" / "protagonist.md"
+    protag = root / _PROTAGONIST_CARD
     if not protag.exists():
         return []
     card = read_character_card(root, protag)
@@ -1331,7 +1341,20 @@ def _check_protagonist(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
     """Protagonist presence >= threshold."""
     # G4.cd.protagonist_presence: protagonist appears >= threshold times
     protagonist_names = _load_protagonist_names(str(ctx.project_root)) if ctx.project_dir else []
-    if not protagonist_names:
+    if protagonist_names:
+        protagonist_issues = _check_protagonist_presence(ctx.content, protagonist_names)
+        if protagonist_issues:
+            mf.extend(protagonist_issues)
+        else:
+            c.append({"id": "G4.cd.protagonist_presence", "file": ctx.fp, "s": GateStatus.PASS})
+    elif ctx.project_dir and (ctx.project_root / _PROTAGONIST_CARD).exists():
+        # An empty roster with the card on disk means read_character_card
+        # rejected it: fail closed instead of skipping the check.
+        mf.append(
+            f"G4.cd.protagonist_presence:{ctx.fp}:主角卡读不出来：{_PROTAGONIST_CARD}"
+            "（不是 UTF-8，或 frontmatter 不是合法 YAML）——主角在场检查没做，先修好这张卡再跑"
+        )
+    else:
         c.append(
             {
                 "id": "G4.cd.protagonist_presence",
@@ -1340,12 +1363,6 @@ def _check_protagonist(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
                 "r": "no protagonist data",
             }
         )
-    else:
-        protagonist_issues = _check_protagonist_presence(ctx.content, protagonist_names)
-        if protagonist_issues:
-            mf.extend(protagonist_issues)
-        else:
-            c.append({"id": "G4.cd.protagonist_presence", "file": ctx.fp, "s": GateStatus.PASS})
 
 
 def _check_surge(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]) -> None:
@@ -1499,9 +1516,12 @@ def _check_voice_density(ctx: CheckContext, c: list[dict[str, Any]], mf: list[st
     _body = ctx.narrative
     _cps: list[str] = []
     if ctx.project_dir:
-        _pcard = Path(ctx.project_dir) / "characters" / "protagonist.md"
+        _pcard = Path(ctx.project_dir) / _PROTAGONIST_CARD
         if _pcard.is_file():
-            _cps = catchphrases_from_card(_pcard.read_text(encoding="utf-8"))
+            # Same reader as the presence check: an unreadable card yields no
+            # catchphrases instead of raising.
+            _card = read_character_card(Path(ctx.project_dir), _pcard)
+            _cps = catchphrases_from_card(_card.text) if _card is not None else []
     _signals = distinct_voice_signals(_body, _cps)
     _vdm = (
         (read_genre_config(ctx.project_dir or str(ctx.pf.parent)) or {})
