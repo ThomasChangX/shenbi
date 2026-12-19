@@ -290,6 +290,73 @@ def test_unreadable_protagonist_card_fails_presence_gate(tmp_path: Path, card: b
     ), _must_fix(r)
 
 
+# --- no genre-config + chapters/ layout: the card root follows the project ---
+
+_READABLE_PROTAGONIST_CARD = b"---\nname: \xe9\x82\xa3\xe7\xbd\x95\n---\n"
+
+
+def _no_genre_config_chapters_project(tmp_path: Path, card: bytes) -> Path:
+    proj = tmp_path / "proj"
+    (proj / "chapters").mkdir(parents=True)
+    (proj / "characters").mkdir()
+    (proj / "characters" / "protagonist.md").write_bytes(card)
+    return proj
+
+
+def test_chapters_layout_without_genre_config_reads_the_protagonist_card(tmp_path: Path) -> None:
+    """No genre-config + chapters/: the card root is the project (the same
+    base voice_density reads), not the chapters/ directory the genre-config
+    walk falls back to. A readable card feeds the presence check instead of
+    SKIP.
+    """
+    proj = _no_genre_config_chapters_project(tmp_path, _READABLE_PROTAGONIST_CARD)
+    ch = proj / "chapters" / "chapter-1.md"
+    ch.write_text("那罕推开门。那罕坐下。那罕点头。\n", encoding="utf-8")
+
+    r = json.loads(g4_chapter_drafting([str(ch)], str(proj), str(proj)))
+
+    rows = [c for c in r.get("checks", []) if c.get("id") == "G4.cd.protagonist_presence"]
+    assert rows and rows[0]["s"] == "PASS", rows
+
+
+@pytest.mark.parametrize("card", _UNREADABLE_CARDS)
+def test_chapters_layout_without_genre_config_bad_card_fails(tmp_path: Path, card: bytes) -> None:
+    """Same layout with an unreadable card: fail closed, naming the card."""
+    proj = _no_genre_config_chapters_project(tmp_path, card)
+    ch = proj / "chapters" / "chapter-1.md"
+    ch.write_text("正文\n", encoding="utf-8")
+
+    r = json.loads(g4_chapter_drafting([str(ch)], str(proj), str(proj)))
+
+    assert r["status"] == "FAIL"
+    assert any(
+        m.startswith("G4.cd.protagonist_presence:")
+        and "characters/protagonist.md" in m
+        and "读不出来" in m
+        for m in _must_fix(r)
+    ), _must_fix(r)
+
+
+@pytest.mark.parametrize("card", _UNREADABLE_CARDS)
+def test_unreadable_protagonist_card_fails_without_project_dir(tmp_path: Path, card: bytes) -> None:
+    """Caller passes no project_dir (the CLI shape): a bad card still FAILs,
+    resolved from the chapter under chapters/ up to the project root.
+    """
+    proj = _no_genre_config_chapters_project(tmp_path, card)
+    ch = proj / "chapters" / "chapter-1.md"
+    ch.write_text("正文\n", encoding="utf-8")
+
+    r = json.loads(g4_chapter_drafting([str(ch)]))
+
+    assert r["status"] == "FAIL"
+    assert any(
+        m.startswith("G4.cd.protagonist_presence:")
+        and "characters/protagonist.md" in m
+        and "读不出来" in m
+        for m in _must_fix(r)
+    ), _must_fix(r)
+
+
 @pytest.mark.parametrize("card", _UNREADABLE_CARDS)
 def test_unreadable_protagonist_card_reaches_the_g4_subprocess_caller(
     tmp_path: Path, card: bytes

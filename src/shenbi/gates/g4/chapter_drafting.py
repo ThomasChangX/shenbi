@@ -502,6 +502,20 @@ def _check_protagonist_presence(
 _PROTAGONIST_CARD = "characters/protagonist.md"
 
 
+def _protagonist_root(project_dir: str | None, project_root: Path, chapter_path: Path) -> Path:
+    """Single resolution of the directory that holds ``characters/protagonist.md``.
+
+    Same base as voice_density: an explicit ``project_dir`` wins. Without one,
+    the chapter's project root, with a chapter under ``chapters/`` resolving to
+    that directory's parent.
+    """
+    if project_dir:
+        return Path(project_dir)
+    if chapter_path.parent.name == "chapters":
+        return chapter_path.parent.parent
+    return project_root
+
+
 def _load_protagonist_names(project_dir: str) -> list[str]:
     """Load protagonist names from character design files.
 
@@ -1340,14 +1354,15 @@ def _check_chapter_end_hook(ctx: CheckContext, c: list[dict[str, Any]], mf: list
 def _check_protagonist(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]) -> None:
     """Protagonist presence >= threshold."""
     # G4.cd.protagonist_presence: protagonist appears >= threshold times
-    protagonist_names = _load_protagonist_names(str(ctx.project_root)) if ctx.project_dir else []
+    card_root = _protagonist_root(ctx.project_dir, ctx.project_root, ctx.pf)
+    protagonist_names = _load_protagonist_names(str(card_root))
     if protagonist_names:
         protagonist_issues = _check_protagonist_presence(ctx.content, protagonist_names)
         if protagonist_issues:
             mf.extend(protagonist_issues)
         else:
             c.append({"id": "G4.cd.protagonist_presence", "file": ctx.fp, "s": GateStatus.PASS})
-    elif ctx.project_dir and (ctx.project_root / _PROTAGONIST_CARD).exists():
+    elif (card_root / _PROTAGONIST_CARD).exists():
         # An empty roster with the card on disk means read_character_card
         # rejected it: fail closed instead of skipping the check.
         mf.append(
@@ -1515,13 +1530,13 @@ def _check_voice_density(ctx: CheckContext, c: list[dict[str, Any]], mf: list[st
     """
     _body = ctx.narrative
     _cps: list[str] = []
-    if ctx.project_dir:
-        _pcard = Path(ctx.project_dir) / _PROTAGONIST_CARD
-        if _pcard.is_file():
-            # Same reader as the presence check: an unreadable card yields no
-            # catchphrases instead of raising.
-            _card = read_character_card(Path(ctx.project_dir), _pcard)
-            _cps = catchphrases_from_card(_card.text) if _card is not None else []
+    _card_root = _protagonist_root(ctx.project_dir, ctx.project_root, ctx.pf)
+    _pcard = _card_root / _PROTAGONIST_CARD
+    if _pcard.is_file():
+        # Same reader as the presence check: an unreadable card yields no
+        # catchphrases instead of raising.
+        _card = read_character_card(_card_root, _pcard)
+        _cps = catchphrases_from_card(_card.text) if _card is not None else []
     _signals = distinct_voice_signals(_body, _cps)
     _vdm = (
         (read_genre_config(ctx.project_dir or str(ctx.pf.parent)) or {})
