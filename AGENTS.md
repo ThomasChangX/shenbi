@@ -144,7 +144,7 @@ When processing PR review comments and CI failures, follow these rules in order:
 
 领票、写报告、读任何记录之前，先读 `docs/agents/ops-flow.md`；拿不准一个动作会不会被拒时，也读它。
 
-票外发现不开票，只写进报告的那一节给维护者看，不进账、不处置；只有维护者点名（票号或标题）才能开票、改回 ready-for-agent、写准入记录。完成定义以 `docs/agents/ops-flow.md` 开头那一节为准，优先于技能里的说法。
+票外发现写进报告的那一节，不进发现账、不写处置记录；一轮的票收齐后由和实现者不同血统的只读席位评估长期影响和修理的利弊，评估通过（对系统长期有帮助、好处比代价大）的，协调者可以开票并准入（同一次提交写决策记录，`evidence` 引维护者 2026-12-18 的原话，注明代理操作、可推翻）；没通过的留在那一节。涉及提交闸自己的文件、准入规矩或流程页本身的，仍要维护者点名。完成定义以 `docs/agents/ops-flow.md` 开头那一节为准，优先于技能里的说法。
 <!-- agent-ops:end -->
 
 ## Agent skills
