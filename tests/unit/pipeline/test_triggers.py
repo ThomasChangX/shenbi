@@ -617,7 +617,7 @@ class TestGenreConfigGovernanceWiring:
             "produced_at": "2026-08-29T00:00:00",
         }
 
-        def fake_dispatch(skill, project_dir, prompt):
+        def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(json.dumps(bad), encoding="utf-8")
             (Path(project_dir) / "genre-config-decisions.json").write_text(
                 json.dumps(sidecar), encoding="utf-8"
@@ -644,7 +644,7 @@ class TestGenreConfigGovernanceWiring:
         bad = copy.deepcopy(cfg)
         bad["auditDimensions"]["texture"] = False
 
-        def fake_dispatch(skill, project_dir, prompt):
+        def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(json.dumps(bad), encoding="utf-8")
             return DispatchResult(True, 0, "ok", "")
 
@@ -678,7 +678,7 @@ class TestGenreConfigGovernanceWiring:
             "produced_at": "2026-08-29T00:00:00",
         }
 
-        def fake_dispatch(skill, project_dir, prompt):
+        def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(json.dumps(good), encoding="utf-8")
             (Path(project_dir) / "genre-config-decisions.json").write_text(
                 json.dumps(sidecar), encoding="utf-8"
@@ -702,7 +702,7 @@ class TestMalformedSnapshotRollback:
         """audit-T5 I: unparseable pre-dispatch snapshot must not escape as a crash."""
         (tmp_path / "genre-config.json").write_text("not json at all", encoding="utf-8")
 
-        def fake_dispatch(skill, project_dir, prompt):
+        def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(
                 json.dumps({"auditDimensions": {}}), encoding="utf-8"
             )
@@ -726,7 +726,7 @@ class TestMalformedSnapshotRollback:
         """Snapshot is None branch: rejected update leaves nothing on disk."""
         bad = {"auditDimensions": {"texture": False}}
 
-        def fake_dispatch(skill, project_dir, prompt):
+        def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(json.dumps(bad), encoding="utf-8")
             return DispatchResult(True, 0, "ok", "")
 

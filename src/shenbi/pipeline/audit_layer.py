@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping
 from shenbi.config.thresholds import resolve_audit_dimensions
 from shenbi.contracts.severity import ROUTING_HARD_TIER_ALIASES, ROUTING_TIERS
 from shenbi.logging import get_logger
-from shenbi.pipeline.dispatch_helper import dispatch_skill, run_gate_g4
+from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill, run_gate_g4
 from shenbi.status import gate_passed
 
 log = get_logger(__name__)
@@ -232,7 +232,12 @@ def run_audit_layer(
         rel_path = audit_relative_path(chapter, skill)
         log.info("audit_dispatch", skill=skill, chapter=chapter)
 
-        disp = dispatch_skill(skill, project_dir, f"Execute {skill} audit for chapter {chapter}.")
+        disp = dispatch_skill(
+            skill,
+            project_dir,
+            f"Execute {skill} audit for chapter {chapter}.",
+            ctx=DispatchContext(),
+        )
         if not disp.success:
             log.error("audit_dispatch_failed", skill=skill, chapter=chapter)
             result.blocking_found = True

@@ -1846,7 +1846,10 @@ def cmd_resume(args: argparse.Namespace) -> int:
                         # C1: dispatch the deferred volume-boundary snapshot
                         # that was held pending checkpoint clearance (spec
                         # section 6.4: [CHECKPOINT] -> snapshot-manage).
-                        from shenbi.pipeline.dispatch_helper import dispatch_skill
+                        from shenbi.pipeline.dispatch_helper import (
+                            DispatchContext,
+                            dispatch_skill,
+                        )
 
                         # Update total_chapters from the revised volume map
                         # (volume-boundary expansion may change the chapter count).
@@ -1857,6 +1860,7 @@ def cmd_resume(args: argparse.Namespace) -> int:
                             "shenbi-snapshot-manage",
                             project_dir,
                             f"Volume-boundary snapshot after chapter {snap_ch}.",
+                            ctx=DispatchContext(),
                         )
                         if not snap_result.success:
                             log.error(
