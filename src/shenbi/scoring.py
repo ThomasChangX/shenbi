@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Score a test report against its rubric. Output structured JSON."""
 
+import argparse
 import json
 import math
 import re
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypedDict
@@ -193,18 +195,43 @@ def filter_dimensions_by_test_type(
     return filtered if filtered else dimensions
 
 
-_INT_KEY_RE = re.compile(r"-?\d+")
+_INT_KEY_RE = re.compile(r"(?:-?[1-9]\d*|0)")
 
 
-def parse_scores_dict(raw: dict[str, Any]) -> dict[int, Any]:
-    """Convert JSON string-keyed scores to int-keyed, warning on dropped keys (F151)."""
-    scores: dict[int, Any] = {}
+def normalize_scores(raw: Mapping[Any, Any]) -> tuple[dict[int, float], list[str]]:
+    """Normalize raw score dicts from scoring CLI and codex dispatch (single source).
+
+    Returns ``(normalized, dropped)``: ``normalized`` maps dimension numbers to
+    float scores, ``dropped`` names entries discarded by the rules below.
+    """
+    normalized: dict[int, float] = {}
     dropped: list[str] = []
     for k, v in raw.items():
-        if _INT_KEY_RE.fullmatch(k):
-            scores[int(k)] = v
-        else:
-            dropped.append(k)
+        dim_num: int | None = None
+        if isinstance(k, int) and not isinstance(k, bool):
+            # Int keys are valid dimension numbers (codex passes int-keyed dicts;
+            # regex fullmatch on an int key would raise TypeError).
+            dim_num = k
+        elif isinstance(k, str) and _INT_KEY_RE.fullmatch(k):
+            # Strict canonical key grammar: int() would also accept "01", " 1",
+            # and "+1", silently merging non-canonical keys onto a dimension.
+            dim_num = int(k)
+        if dim_num is None:
+            dropped.append(str(k))
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            # Drop non-numeric and bool values here: bool is an int subclass that
+            # downstream numeric checks would read as 0/1; the CLI still rejects
+            # the missing dimension through validate_scores.
+            dropped.append(str(k))
+            continue
+        normalized[dim_num] = float(v)
+    return normalized, dropped
+
+
+def parse_scores_dict(raw: Mapping[Any, Any]) -> dict[int, float]:
+    """Convert JSON score dicts to int-keyed floats, warning on dropped entries (F151)."""
+    scores, dropped = normalize_scores(raw)
     if dropped:
         log.warning("non_numeric_score_keys_dropped", keys=sorted(dropped))
     return scores
@@ -376,71 +403,128 @@ def flag_score_collapse(scores: dict[int, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve_scored_by() -> ScoredBy:
+def _resolve_scored_by(*, subagent: bool = False, interactive: bool = False) -> ScoredBy:
     """Explicit provenance (spec #31 T3 / F113 residual).
 
-    Replaces the two-value argv sniff: codex dispatch passes ``--subagent``,
-    the interactive CLI passes ``--interactive``, and a default batch-file
-    invocation (no flags) is provenance ``file``.
+    Codex dispatch passes ``--subagent``, the interactive CLI passes
+    ``--interactive``, and a default batch-file invocation is provenance ``file``.
     """
-    if "--subagent" in sys.argv:
+    if subagent:
         return "subagent"
-    if "--interactive" in sys.argv:
+    if interactive:
         return "interactive"
     return "file"
 
 
-def main() -> int:
-    configure_logging()
-    if len(sys.argv) < 3 and "--gate-only" not in sys.argv:
-        usage = """Usage: shenbi-score <rubric.md> <scores.json> [--kill-switch] [--test-type bug-hunt|clean|generative]
+_USAGE = """Usage: shenbi-score <command> [options]
+  shenbi-score score <rubric.md> <scores.json> [--kill-switch] [--test-type bug-hunt|clean|generative]
+  shenbi-score gate-only [GATE] [--files <f1,f2>] [--type <file-type>]
+  Legacy positional form: shenbi-score <rubric.md> <scores.json> [...]
   scores.json format: {"1": 100, "2": 95, "3": 80, ...}
   --kill-switch: force final score to 0 (any kill switch triggered)
   --test-type: filter dimensions by applicability (renormalizes weights)
-  --gate-only <GATE> --files <f1,f2>: run gate check only, no scoring
-  Or: scoring.py <rubric.md> --interactive"""
-        log.info("usage", message=usage)
+  Or: shenbi-score score <rubric.md> --interactive"""
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="shenbi-score",
+        description="Score a test report against its rubric, or run a single gate check.",
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="{score,gate-only}")
+
+    score_parser = subparsers.add_parser(
+        "score",
+        help="score a rubric against dimension scores",
+        description="Score a rubric against dimension scores from a JSON file or stdin.",
+    )
+    score_parser.add_argument("rubric", help="path to rubric.md")
+    score_parser.add_argument(
+        "scores_file",
+        nargs="?",
+        help="path to scores JSON (omit with --interactive)",
+    )
+    score_parser.add_argument(
+        "--kill-switch",
+        action="store_true",
+        help="force final score to 0 (any kill switch triggered)",
+    )
+    score_parser.add_argument(
+        "--test-type",
+        default=None,
+        help="filter dimensions by applicability (bug-hunt|clean|generative)",
+    )
+    score_parser.add_argument("--round-dir", default=None, help="round output directory")
+    score_parser.add_argument("--tier", default=None, help="tier for pre-scoring gate checks")
+    score_parser.add_argument(
+        "--subagent",
+        action="store_true",
+        help="record provenance scored_by=subagent",
+    )
+    score_parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="prompt for per-dimension scores on stdin",
+    )
+
+    gate_parser = subparsers.add_parser(
+        "gate-only",
+        help="run a single gate check without scoring",
+        description="Run a single gate check and emit its JSON result.",
+    )
+    gate_parser.add_argument("gate_type", nargs="?", default="G2", help="gate id (default: G2)")
+    gate_parser.add_argument("--files", default=None, help="comma-separated file list")
+    gate_parser.add_argument("--type", dest="file_type", default="chapter", help="gate file type")
+    return parser
+
+
+def _normalize_argv(argv: list[str]) -> list[str]:
+    """Route the legacy positional form (no subcommand) onto ``score``."""
+    if len(argv) <= 1:
+        return argv
+    if argv[1] in {"score", "gate-only", "-h", "--help"}:
+        return argv
+    return [argv[0], "score", *argv[1:]]
+
+
+def main() -> int:
+    configure_logging()
+    argv = sys.argv
+    if len(argv) < 2:
+        log.info("usage", message=_USAGE)
         sys.exit(1)
 
-    # --gate-only mode: run gate check, skip scoring entirely
-    if "--gate-only" in sys.argv:
-        idx = sys.argv.index("--gate-only")
-        gate_type = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else "G2"
-        idx = sys.argv.index("--files") if "--files" in sys.argv else -1
-        files = sys.argv[idx + 1].split(",") if idx >= 0 and idx + 1 < len(sys.argv) else []
-        _ti = sys.argv.index("--type") if "--type" in sys.argv else -1
-        if _ti >= 0 and _ti + 1 >= len(sys.argv):
-            # F107 (spec #38, argv face): --type as last token → usage error,
-            # not IndexError traceback.
-            log.error("usage_error", message="--type requires a value")
-            sys.exit(2)
-        ftype = sys.argv[_ti + 1] if _ti >= 0 else "chapter"
+    args = _build_parser().parse_args(_normalize_argv(argv)[1:])
+
+    if args.command == "gate-only":
+        # gate-only mode: run gate check, skip scoring entirely
         # T1a (spec #38 F107 subprocess face / F125 residual / F204 re-pin):
         # unified guard — timeout → blocked, bad JSON → FAIL with stderr tail.
         from shenbi.process_guard import run_subprocess_json
 
+        files = args.files.split(",") if args.files is not None else []
         gate_output = run_subprocess_json(
-            [sys.executable, "-m", "shenbi.gates.cli", gate_type, join_gate_file_list(files), ftype]
+            [
+                sys.executable,
+                "-m",
+                "shenbi.gates.cli",
+                args.gate_type,
+                join_gate_file_list(files),
+                args.file_type,
+            ]
         )
         emit_json(gate_output)
         # shenbi.gates.cli always returns exit code 0 for known gates,
         # even on FAIL — derive exit code from JSON status field instead.
         sys.exit(0 if gate_output.get("status") not in ("FAIL", "blocked") else 1)
 
-    rubric_path = sys.argv[1]
+    rubric_path = args.rubric
     dimensions, kill_switches = load_rubric(rubric_path)
 
-    kill_switch_triggered = "--kill-switch" in sys.argv
-    test_type = None
-    tier = None
-    round_dir = None
-    for i, arg in enumerate(sys.argv):
-        if arg == "--test-type" and i + 1 < len(sys.argv):
-            test_type = sys.argv[i + 1]
-        if arg == "--round-dir" and i + 1 < len(sys.argv):
-            round_dir = sys.argv[i + 1]
-        if arg == "--tier" and i + 1 < len(sys.argv):
-            tier = sys.argv[i + 1]
+    kill_switch_triggered = args.kill_switch
+    test_type = args.test_type
+    tier = args.tier
+    round_dir = args.round_dir
 
     # Gate integration: run pre-scoring dependency checks
     if tier:
@@ -488,7 +572,8 @@ def main() -> int:
                 emit_json(err)
                 sys.exit(3)
 
-    if sys.argv[2] == "--interactive":
+    scores: dict[int, int | float]
+    if args.interactive:
         scores = {}
         log.info("scoring_start", rubric=rubric_path)
         log.info("dimensions_loaded", count=len(dimensions))
@@ -528,8 +613,15 @@ def main() -> int:
             if d["num"] not in scores:
                 scores[d["num"]] = 0
     else:
-        scores_file = sys.argv[2]
-        if scores_file == "--kill-switch":
+        scores_file = args.scores_file
+        if scores_file is None:
+            if kill_switch_triggered:
+                # Legacy `shenbi-score <rubric> --kill-switch` carried no scores file.
+                scores = {}
+            else:
+                log.info("usage", message=_USAGE)
+                sys.exit(1)
+        elif scores_file == "--kill-switch":
             scores = {}
         else:
             with open(scores_file, encoding="utf-8") as f:
@@ -563,7 +655,7 @@ def main() -> int:
         sys.exit(2)
     result: dict[str, Any] = {
         "_provenance": {
-            "scored_by": _resolve_scored_by(),
+            "scored_by": _resolve_scored_by(subagent=args.subagent, interactive=args.interactive),
             "timestamp": datetime.now(UTC).isoformat(),
             "gate_markers_verified": markers_ok,
             "round_dir": str(round_dir) if round_dir else None,

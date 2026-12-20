@@ -750,6 +750,81 @@ class TestMainFileMode:
         assert exc.value.code == 1
 
 
+# --- TestSubcommands -----------------------------------------------------
+
+
+class TestSubcommands:
+    """shenbi-score exposes score and gate-only subcommands; the legacy
+    positional form stays a thin alias of score.
+    """
+
+    def test_help_lists_score_and_gate_only(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr("sys.argv", ["shenbi-score", "--help"])
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert "score" in out
+        assert "gate-only" in out
+
+    def test_legacy_form_matches_score_subcommand_field_by_field(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sample_rubric: Path,
+        sample_scores: Path,
+        tmp_path: Path,
+    ) -> None:
+        from datetime import datetime as real_datetime
+
+        import shenbi.scoring as scoring_mod
+
+        class _FixedDatetime(real_datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> Any:
+                return cls(2026, 1, 2, 3, 4, 5, tzinfo=tz)
+
+        monkeypatch.setattr(scoring_mod, "datetime", _FixedDatetime)
+        round_dir = tmp_path / "round"
+        round_dir.mkdir()
+        common = [
+            str(sample_rubric),
+            str(sample_scores),
+            "--test-type",
+            "generative",
+            "--round-dir",
+            str(round_dir),
+            "--subagent",
+        ]
+        legacy = _main_dict(["shenbi-score", *common], monkeypatch)
+        subcommand = _main_dict(["shenbi-score", "score", *common], monkeypatch)
+        assert subcommand == legacy
+        assert subcommand["_provenance"]["scored_by"] == "subagent"
+        assert subcommand["_provenance"]["timestamp"] == "2026-01-02T03:04:05+00:00"
+
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            pytest.param(["shenbi-score"], id="legacy"),
+            pytest.param(["shenbi-score", "score"], id="subcommand"),
+        ],
+    )
+    def test_scored_by_file_and_subagent_for_both_forms(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sample_rubric: Path,
+        sample_scores: Path,
+        prefix: list[str],
+    ) -> None:
+        plain = _main_dict([*prefix, str(sample_rubric), str(sample_scores)], monkeypatch)
+        assert plain["_provenance"]["scored_by"] == "file"
+        flagged = _main_dict(
+            [*prefix, str(sample_rubric), str(sample_scores), "--subagent"], monkeypatch
+        )
+        assert flagged["_provenance"]["scored_by"] == "subagent"
+
+
 # --- TestMainTestTypeFiltering ------------------------------------------
 
 
@@ -833,11 +908,10 @@ class TestMainGateOnlyMode:
     def test_gate_only_emits_subprocess_result(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        sample_rubric: Path,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """--gate-only mode imports subprocess lazily inside main(), so we
+        """gate-only mode imports subprocess lazily inside main(), so we
         patch the global subprocess.run (not shenbi.scoring.subprocess.run,
         which doesn't exist at test time).
         """
@@ -857,8 +931,7 @@ class TestMainGateOnlyMode:
             "sys.argv",
             [
                 "shenbi-score",
-                str(sample_rubric),
-                "--gate-only",
+                "gate-only",
                 "G2",
                 "--files",
                 str(tmp_path / "f.md"),
@@ -875,7 +948,6 @@ class TestMainGateOnlyMode:
     def test_gate_only_propagates_nonzero_exit(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        sample_rubric: Path,
         tmp_path: Path,
     ) -> None:
         class _FakeCompleted:
@@ -890,8 +962,7 @@ class TestMainGateOnlyMode:
             "sys.argv",
             [
                 "shenbi-score",
-                str(sample_rubric),
-                "--gate-only",
+                "gate-only",
                 "G2",
                 "--files",
                 str(tmp_path / "f.md"),
@@ -902,6 +973,46 @@ class TestMainGateOnlyMode:
         with pytest.raises(SystemExit) as exc:
             main()
         assert exc.value.code == 1
+
+    def test_gate_only_pre_splits_files_on_commas(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """--files is split on commas at argv parse, before gate file-list join."""
+        import subprocess
+
+        import shenbi.scoring as scoring_mod
+
+        captured: list[list[str]] = []
+
+        def fake_join(files: list[str]) -> str:
+            captured.append(list(files))
+            return ",".join(files)
+
+        class _FakeCompleted:
+            returncode = 0
+            stdout = json.dumps({"gate": "G2", "status": "PASS"})
+            stderr = ""
+
+        monkeypatch.setattr(scoring_mod, "join_gate_file_list", fake_join)
+        monkeypatch.setattr(subprocess, "run", lambda *a, **kw: _FakeCompleted())
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "shenbi-score",
+                "gate-only",
+                "G2",
+                "--files",
+                "a.md,b.md",
+                "--type",
+                "chapter",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 0
+        assert captured == [["a.md", "b.md"]]
 
 
 # --- TestMainTierGateIntegration ----------------------------------------
@@ -1029,6 +1140,20 @@ class TestMainInteractiveMode:
         result = _main_result_from_stdout(monkeypatch)
         assert result["final_score"] == 86.0
 
+    def test_interactive_collects_scores_via_score_subcommand(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sample_rubric: Path,
+    ) -> None:
+        inputs = iter(["n", "90", "80"])
+        monkeypatch.setattr("builtins.input", lambda *a, **kw: next(inputs))
+        monkeypatch.setattr(
+            "sys.argv", ["shenbi-score", "score", str(sample_rubric), "--interactive"]
+        )
+        result = _main_result_from_stdout(monkeypatch)
+        assert result["final_score"] == 86.0
+        assert result["_provenance"]["scored_by"] == "interactive"
+
     def test_interactive_re_prompts_on_non_numeric_input(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -1093,12 +1218,12 @@ class TestMainInteractiveMode:
 
 
 class TestScoringGatePath:
-    """Regression: scoring.py --gate-only and --tier blocks must not reference
+    """Regression: the gate-only subcommand and --tier blocks must not reference
     the deleted tests/validate-gate.py. They must target shenbi.gates.cli.
     """
 
     def test_gate_only_uses_cli_module(self, tmp_path, monkeypatch):
-        """--gate-only must invoke python -m shenbi.gates.cli, not validate-gate.py."""
+        """gate-only must invoke python -m shenbi.gates.cli, not validate-gate.py."""
         captured_cmds: list[list[str]] = []
 
         class FakeCompleted:
@@ -1119,7 +1244,7 @@ class TestScoringGatePath:
             "sys.argv",
             [
                 "shenbi-score",
-                "--gate-only",
+                "gate-only",
                 "G2",
                 "--files",
                 str(tmp_path / "f.md"),
@@ -1251,6 +1376,42 @@ class TestSpec16MicroFixes:
 
         scores = parse_scores_dict({"1": 90, "--3": 70})
         assert scores == {1: 90}
+
+
+class TestNormalizeScores:
+    """Single normalization source shared by scoring CLI and codex dispatch.
+
+    Each test pins one of the four input classes where the two historical
+    implementations disagreed.
+    """
+
+    def test_non_numeric_value_dropped(self) -> None:
+        from shenbi.scoring import normalize_scores
+
+        normalized, dropped = normalize_scores({"1": "bad", "2": 80})
+        assert normalized == {2: 80.0}
+        assert dropped == ["1"]
+
+    def test_non_canonical_string_key_dropped(self) -> None:
+        from shenbi.scoring import normalize_scores
+
+        normalized, dropped = normalize_scores({"01": 90, " 1": 80, "+1": 70, "2": 60})
+        assert normalized == {2: 60.0}
+        assert dropped == ["01", " 1", "+1"]
+
+    def test_int_key_accepted(self) -> None:
+        from shenbi.scoring import normalize_scores
+
+        normalized, dropped = normalize_scores({1: 90, "2": 80})
+        assert normalized == {1: 90.0, 2: 80.0}
+        assert dropped == []
+
+    def test_bool_value_dropped(self) -> None:
+        from shenbi.scoring import normalize_scores
+
+        normalized, dropped = normalize_scores({"1": True, "2": 80})
+        assert normalized == {2: 80.0}
+        assert dropped == ["1"]
 
 
 def test_check_gate_markers_generative_backward_compat(tmp_path):

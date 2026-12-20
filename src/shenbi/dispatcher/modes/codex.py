@@ -15,8 +15,9 @@ from shenbi.cli_utils import emit_json
 from shenbi.env_policy import build_child_env
 from shenbi.exceptions import ShenbiError, SubAgentProtocolError, SubAgentTimeoutError
 from shenbi.logging import get_logger
-from shenbi.status import SkillProgressStatus
 from shenbi.orchestration.scoring_bridge import check_single_scorer_collapse
+from shenbi.scoring import normalize_scores
+from shenbi.status import SkillProgressStatus
 
 log = get_logger(__name__)
 
@@ -63,31 +64,17 @@ def _record_completion(
     locked_transact(progress_path, _mutate)
 
 
-def _normalize_scores(scores: dict[Any, Any]) -> tuple[dict[int, float], list[str]]:
-    """str→int dimension keys, numeric-only values (bool exempt). Returns (normalized, dropped)."""
-    normalized: dict[int, float] = {}
-    dropped: list[str] = []
-    for k, v in scores.items():
-        try:
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                normalized[int(k)] = float(v)
-            else:
-                dropped.append(str(k))
-        except (TypeError, ValueError):
-            dropped.append(str(k))
-    return normalized, dropped
-
-
 def _record_collapse_check(
     round_dir: Path, skill: str, test_type: str, scores: dict[Any, Any]
 ) -> dict[str, object]:
     """Persist single-scorer collapse check next to the scores file (spec #31 T2a).
 
-    Separate artifact (NOT a key inside scores-subagent.json): parse_scores_dict
-    drops non-numeric keys with a WARN, so embedding would be noise. Scores from
-    codex JSON carry str dimension keys — normalized to int here.
+    Separate artifact (NOT a key inside scores-subagent.json): score
+    normalization drops non-numeric entries with a WARN, so embedding would be
+    noise. Scores from codex JSON carry str dimension keys — normalized via the
+    shared scoring normalization.
     """
-    normalized, dropped = _normalize_scores(scores)
+    normalized, dropped = normalize_scores(scores)
     if dropped:
         # Mirrors parse_scores_dict's non_numeric_score_keys_dropped WARN
         # (same severity: data-loss signal, not debug noise).
@@ -214,8 +201,8 @@ def _run_dual_scorer_check(
         return None
     safe_write(second_file, json.dumps(scores2))
 
-    norm_a, _dropped_a = _normalize_scores(scores)
-    norm_b, _dropped_b = _normalize_scores(scores2)
+    norm_a, _dropped_a = normalize_scores(scores)
+    norm_b, _dropped_b = normalize_scores(scores2)
 
     agreement = validate_dual_scorer(norm_a, norm_b)
     if agreement.get("needs_arbitration"):
@@ -289,6 +276,7 @@ def dispatch_codex(
             "uv",
             "run",
             "shenbi-score",
+            "score",
             str(rubric_path),
             str(scores_file),
             "--test-type",
