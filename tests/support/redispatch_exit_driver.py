@@ -35,6 +35,7 @@ def _run(args: argparse.Namespace) -> int:
     from shenbi.logging import configure_logging
 
     configure_logging()
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline import cli, crash_recovery, dispatch_helper
     from shenbi.pipeline.machine import load_state
 
@@ -54,7 +55,7 @@ def _run(args: argparse.Namespace) -> int:
 
     dispatch_helper.dispatch_skill = fake_dispatch  # type: ignore[assignment]
     if args.entry == "memo":
-        cli.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
+        checkpoint_flow.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
     rc = cli.cmd_next(argparse.Namespace(project_dir=str(project)))
     if args.hook == "hook:on":
         crash_recovery.register_emergency_handlers(project, load_state(project))
@@ -69,6 +70,7 @@ def _run2(args: argparse.Namespace) -> int:
     from shenbi.logging import configure_logging
 
     configure_logging()
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline import cli, crash_recovery, dispatch_helper
     from shenbi.pipeline.machine import load_state
     from shenbi.pipeline.state import PipelineState
@@ -94,12 +96,12 @@ def _run2(args: argparse.Namespace) -> int:
         return dispatch_helper.DispatchResult(True, 0, "", "")
 
     dispatch_helper.dispatch_skill = fake_dispatch  # type: ignore[assignment]
-    cli.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
+    checkpoint_flow.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
     captured: list[PipelineState] = []
     if args.unsaved == "unsaved:on":
-        # cli calls save_state through its module global: replacing it keeps cmd_next from
+        # checkpoint_flow calls save_state through its module global: replacing it keeps cmd_next from
         # persisting, so the hook below sees the executor's result and nothing else.
-        cli.save_state = lambda project_dir, state: captured.append(state)  # type: ignore[assignment]
+        checkpoint_flow.save_state = lambda project_dir, state: captured.append(state)  # type: ignore[assignment]
     rc = cli.cmd_next(argparse.Namespace(project_dir=str(project)))
     if args.hook == "hook:on":
         crash_recovery.register_emergency_handlers(
