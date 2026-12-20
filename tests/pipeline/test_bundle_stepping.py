@@ -403,8 +403,9 @@ def test_chapter_step_dispatch_carries_path_context(
         pass
 
     def _fake_dispatch(skill, project_dir, prompt, **kw):
+        ctx = kw.get("ctx")
         captured["skill"] = skill
-        captured["path_context"] = kw.get("path_context")
+        captured["path_context"] = ctx.path_context if ctx is not None else None
         raise _StopError
 
     monkeypatch.setattr(chapter_loop, "dispatch_skill", _fake_dispatch)

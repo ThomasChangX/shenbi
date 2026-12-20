@@ -207,7 +207,7 @@ def resonance_cap_confirm_escalate(
 
     # 函数级局部 import（F947：monkeypatch 源模块属性即生效）
     from shenbi.pipeline.chapter_loop import parse_resonance_score
-    from shenbi.pipeline.dispatch_helper import dispatch_skill
+    from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill
 
     project_dir = Path(project_dir)
     report = project_dir / "audits" / f"chapter-{chapter}-resonance.md"
@@ -222,6 +222,7 @@ def resonance_cap_confirm_escalate(
         "shenbi-review-resonance",
         project_dir,
         f"Re-evaluate chapter {chapter} resonance (cap guard).",
+        ctx=DispatchContext(),
     )
     if not result.success:
         return None

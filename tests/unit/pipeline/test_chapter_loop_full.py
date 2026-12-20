@@ -173,7 +173,8 @@ def chapter_succeeds():
             if skill == "shenbi-chapter-drafting":
                 from shenbi.pipeline.chapter_loop import bundle_chapters
 
-                st = _kw.get("state")
+                ctx = _kw.get("ctx")
+                st = ctx.state if ctx is not None else None
                 n = st.chapter_loop.current_chapter if st is not None else 1
                 for m in bundle_chapters(Path(project_dir), n):
                     _write_singleton_bundle(Path(project_dir), m)

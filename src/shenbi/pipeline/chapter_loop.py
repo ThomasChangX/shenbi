@@ -52,6 +52,7 @@ from shenbi.safe_write import safe_write
 from shenbi.pipeline.audit_aggregate import write_audit_aggregate
 from shenbi.pipeline.audit_layer import GENRE_ACTIVATION_MATRIX, run_audit_layer
 from shenbi.pipeline.dispatch_helper import (
+    DispatchContext,
     DispatchResult,
     dispatch_skill,
     normalize_chapter_header,
@@ -467,7 +468,7 @@ def _run_audit_close_for_chapter(
             "shenbi-chapter-revision",
             project_dir,
             f"Revise chapter {n} to fix audit BLOCKING issues.",
-            state=state,
+            ctx=DispatchContext(state=state),
         )
         if not rev.success:
             return _handle_failure(
@@ -3990,7 +3991,7 @@ def run_post_draft_pair(state: PipelineState) -> tuple[Any, Any]:
         lifecycle_step.skill,
         project_dir,
         lifecycle_prompt,
-        uses_staging=lifecycle_step.uses_staging,
+        ctx=DispatchContext(uses_staging=lifecycle_step.uses_staging),
     )
     # spec #83 §10 行 4 站点①：并行块 settling 派发前 stale 检查（正常
     # per-chapter settle 的真实路径——:3954 分支拦截进本函数）。hard 路由=
@@ -4008,7 +4009,7 @@ def run_post_draft_pair(state: PipelineState) -> tuple[Any, Any]:
             settling_step.skill,
             project_dir,
             settling_prompt,
-            uses_staging=settling_step.uses_staging,
+            ctx=DispatchContext(uses_staging=settling_step.uses_staging),
         )
 
     # Single-writer: merge results on the main thread ONLY.
@@ -4948,9 +4949,11 @@ def _run_serial_dispatch_step(
         step.skill,
         project_dir,
         prompt,
-        uses_staging=step.uses_staging,
-        state=state,
-        path_context=PathContext(chapter=chapter),
+        ctx=DispatchContext(
+            uses_staging=step.uses_staging,
+            state=state,
+            path_context=PathContext(chapter=chapter),
+        ),
     )
 
     # Spec #81 §3: post-dispatch loop-phase escape-hatch drift check.

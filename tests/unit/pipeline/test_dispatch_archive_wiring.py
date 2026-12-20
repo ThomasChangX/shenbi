@@ -52,7 +52,7 @@ def _dispatch_fake(
         ),
     ):
         mock_openai.return_value.chat.completions.create.return_value = chunks
-        return dh.dispatch_via_api(skill, tmp_path, prompt, state=state)
+        return dh.dispatch_via_api(skill, tmp_path, prompt, ctx=dh.DispatchContext(state=state))
 
 
 def _state(loop: int = 7, feedback: str | None = "上一轮反馈") -> SimpleNamespace:

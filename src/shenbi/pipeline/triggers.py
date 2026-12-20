@@ -51,7 +51,7 @@ from typing import Any
 from shenbi.logging import get_logger
 
 from shenbi.config.config_coherence import rollback_genre_config
-from shenbi.pipeline.dispatch_helper import dispatch_skill, run_gate_g4
+from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill, run_gate_g4
 from shenbi.pipeline.machine import set_checkpoint
 from shenbi.pipeline.state import CheckpointType, PipelineState
 from shenbi.safe_write import now_iso
@@ -612,7 +612,7 @@ def run_triggered_skills(
                 f"(incorporate these changes):\n```\n{prior_feedback}\n```"
             )
 
-        disp = dispatch_skill(step.skill, project_dir, prompt)
+        disp = dispatch_skill(step.skill, project_dir, prompt, ctx=DispatchContext())
         if not disp.success:
             log.error(
                 "trigger_dispatch_failed",

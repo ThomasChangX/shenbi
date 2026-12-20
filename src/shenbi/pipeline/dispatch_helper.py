@@ -30,7 +30,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -492,6 +492,21 @@ class DispatchResult:
     returncode: int
     stdout: str
     stderr: str
+
+
+@dataclass
+class DispatchContext:
+    """Per-dispatch context shared by ``dispatch_skill`` and both in-process routes.
+
+    ``round_dir`` is not part of this object: it selects the directory that
+    receives the write-audit ledger and stays a ``dispatch_skill`` parameter.
+    """
+
+    uses_staging: bool = False
+    shared_context: Any = None
+    state: Any = None
+    path_context: PathContext | None = None
+    outputs_override: list[str] | None = None
 
 
 def requires_independent(skill: str) -> bool:
@@ -3382,6 +3397,35 @@ def _record_estimate_row(
         log.warning("ledger_estimate_record_failed", skill=skill, exc_info=True)
 
 
+def _record_prior_and_intermediate_attempts(
+    skill: str,
+    chapter: int | None,
+    usage_acc: dict[str, Any],
+    prompt_text: str,
+    project_dir: Path,
+) -> None:
+    """Record ledger rows shared by the success and failure faces.
+
+    (a) ``usage_acc["prior"]`` holds usage objects delivered by earlier
+    retryably-failed attempts (T410) -> one metered row each, numbered from
+    attempt 1; (b) usage-less failed INTERMEDIATE attempts -> one estimated
+    lower-bound row each, attempt numbers counted back from the final
+    attempt.
+    """
+    attempts = int(usage_acc.get("attempts", 1))
+    prior = list(usage_acc.get("prior", []))
+    for i, prior_usage in enumerate(prior, start=1):
+        _record_usage_to_ledger(skill, chapter, prior_usage, project_dir, attempt=i)
+    for k in range(max(attempts - len(prior) - 1, 0)):
+        _record_estimate_row(
+            skill,
+            chapter,
+            prompt_text,
+            project_dir,
+            attempt=max(attempts - 1 - k, 1),
+        )
+
+
 def _account_failed_attempt(
     skill: str,
     chapter: int | None,
@@ -3399,29 +3443,14 @@ def _account_failed_attempt(
     ledgered, and usage-less failed attempts get estimate rows.
     """
     try:
+        prompt_text = f"{system_prompt}\n\n{user_prompt}"
+        _record_prior_and_intermediate_attempts(skill, chapter, usage_acc, prompt_text, project_dir)
         attempts = int(usage_acc.get("attempts", 1))
-        prior = list(usage_acc.get("prior", []))
         usage = usage_acc.get("usage")
-        for i, prior_usage in enumerate(prior, start=1):
-            _record_usage_to_ledger(skill, chapter, prior_usage, project_dir, attempt=i)
         if usage is not None:
             _record_usage_to_ledger(skill, chapter, usage, project_dir, attempt=attempts)
         else:
-            _record_estimate_row(
-                skill, chapter, f"{system_prompt}\n\n{user_prompt}", project_dir, attempt=attempts
-            )
-        # usage-less failed INTERMEDIATE attempts (the final attempt already
-        # got its own row above — metered or estimated): one estimated row
-        # each, attempt numbers counted back from the end.
-        no_usage = attempts - len(prior) - 1
-        for k in range(max(no_usage, 0)):
-            _record_estimate_row(
-                skill,
-                chapter,
-                f"{system_prompt}\n\n{user_prompt}",
-                project_dir,
-                attempt=max(attempts - 1 - k, 1),
-            )
+            _record_estimate_row(skill, chapter, prompt_text, project_dir, attempt=attempts)
     except Exception:
         log.warning("failed_attempt_accounting_error", skill=skill, exc_info=True)
 
@@ -3493,6 +3522,111 @@ def _emit_dispatch_trace(
         )
     except Exception:
         log.warning("dispatch_trace_append_failed", skill=skill, exc_info=True)
+
+
+@dataclass
+class _DispatchOutcome:
+    """Exit accumulator for one API dispatch.
+
+    Owns the usage accumulator shared with the streaming retries, the archive
+    frame inputs, and the single exit path that writes the dispatch archive
+    before emitting the DISPATCH trace event so the trace carries the archive
+    pointer.
+    """
+
+    project_dir: Path
+    skill: str
+    chapter: int | None
+    model: str
+    system_prompt: str
+    user_prompt: str
+    reads_manifest: list[dict[str, Any]]
+    raw_reads: dict[str, str]
+    loop_id: int | None = None
+    feedback_ref: str | None = None
+    usage_acc: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def attempt(self) -> int:
+        return int(self.usage_acc.get("attempts", 1))
+
+    def archive(
+        self,
+        finish_reason: str | None,
+        response_text: str | None,
+        usage: Any,
+    ) -> str | None:
+        """Write the dispatch archive record (fail-safe); return archive_path."""
+        if not archive_enabled():  # skip frame construction entirely when opted out
+            return None
+        try:
+            from shenbi.observability.archive import ArchiveFrame, write_dispatch_archive
+
+            # usage arrives as the provider's object (or None) — extract the
+            # two durable ints; anything else degrades to None (never a
+            # TypeError from json.dumps on an opaque object).
+            usage_out: dict[str, Any] | None = None
+            if usage is not None and not isinstance(usage, dict):
+                try:
+                    usage_out = {
+                        "prompt_tokens": int(getattr(usage, "prompt_tokens", 0)),
+                        "completion_tokens": int(getattr(usage, "completion_tokens", 0)),
+                    }
+                except (TypeError, ValueError):
+                    usage_out = None
+            elif isinstance(usage, dict):
+                usage_out = usage
+            path = write_dispatch_archive(
+                self.project_dir,
+                ArchiveFrame(
+                    skill=self.skill,
+                    chapter=self.chapter,
+                    attempt=self.attempt,
+                    model=self.model,
+                    system_prompt=self.system_prompt,
+                    user_prompt=self.user_prompt,
+                    reads_manifest=list(self.reads_manifest),
+                    raw_reads=dict(self.raw_reads),
+                    skill_contract_sha256=skill_contract_sha(self.skill),
+                    loop_id=self.loop_id,
+                    feedback_ref=self.feedback_ref,
+                ),
+                finish_reason=finish_reason,
+                response_text=response_text,
+                usage=usage_out,
+            )
+            return str(path.relative_to(self.project_dir)) if path is not None else None
+        except Exception:
+            log.warning("archive_write_wiring_failed", skill=self.skill, exc_info=True)
+            return None
+
+    def record(
+        self,
+        *,
+        success: bool,
+        finish_reason: str | None,
+        response_text: str | None,
+        usage: Any,
+        estimated: bool,
+        failure_class: FailureClass | None = None,
+    ) -> None:
+        """Write the archive, then emit the DISPATCH trace event for one exit."""
+        archive_path = self.archive(finish_reason, response_text, usage)
+        _emit_dispatch_trace(
+            self.project_dir,
+            self.skill,
+            self.chapter,
+            self.model,
+            finish_reason,
+            estimated,
+            self.attempt,
+            success=success,
+            failure_class=failure_class,
+            reads_manifest=self.reads_manifest,
+            loop_id=self.loop_id,
+            feedback_ref=self.feedback_ref,
+            archive_path=archive_path,
+        )
 
 
 def print_token_summary(state: Any) -> None:
@@ -3715,10 +3849,7 @@ def dispatch_via_api(
     skill: str,
     project_dir: Path,
     prompt: str,
-    uses_staging: bool = False,
-    shared_context: Any = None,
-    outputs_override: list[str] | None = None,
-    state: Any = None,
+    ctx: DispatchContext | None = None,
 ) -> DispatchResult:
     """Execute a skill via OpenAI-compatible API.
 
@@ -3735,17 +3866,23 @@ def dispatch_via_api(
         skill: The skill name to dispatch.
         project_dir: Path to the project directory.
         prompt: The prompt text to send to the skill.
-        uses_staging: Whether to use staging directories for output paths.
-        shared_context: Optional shared context object for prompt building.
-        outputs_override: Explicit output set (genesis dispatch).
-        state: Optional PipelineState — spec #81 §2 loop_id/feedback_ref
-            source (retry_budget_consumed / retry_feedback). None keeps the
-            additive trace fields and archive loop_id absent (stateless
+        ctx: Optional DispatchContext with the per-dispatch context (defaults
+            to ``DispatchContext()``): ``uses_staging``, ``shared_context``
+            and ``outputs_override`` go to ``build_skill_prompt`` /
+            ``write_parsed_outputs``; ``path_context`` resolves family
+            placeholders; ``state`` is the spec #81 §2 loop_id/feedback_ref
+            source (retry_budget_consumed / retry_feedback). None state keeps
+            the additive trace fields and archive loop_id absent (stateless
             callers unchanged).
     """
     from openai import OpenAI
 
+    ctx = ctx or DispatchContext()
     path_ctx = parse_path_context(prompt)
+    if path_ctx is None and ctx.path_context is not None:
+        carrier = format_path_context(ctx.path_context)
+        if carrier:
+            path_ctx = parse_path_context(f"{prompt}\n{carrier}")
     # only an int chapter is authoritative — a tolerant-parse str sentinel
     # would crash %03d placeholder formatting downstream
     chapter = (
@@ -3771,11 +3908,11 @@ def dispatch_via_api(
             project_dir,
             prompt,
             chapter,
-            uses_staging=uses_staging,
-            shared_context=shared_context,
+            uses_staging=ctx.uses_staging,
+            shared_context=ctx.shared_context,
             path_context=path_ctx,
             json_mode=True,
-            outputs_override=outputs_override,
+            outputs_override=ctx.outputs_override,
         )
     except Exception as exc:
         return DispatchResult(False, -1, "", f"Prompt build failed: {exc}")
@@ -3785,68 +3922,19 @@ def dispatch_via_api(
     # called directly — the observability layer must never break dispatch).
     _loop_id: int | None = None
     _feedback_ref: str | None = None
-    if state is not None:
+    if ctx.state is not None:
         try:
             from shenbi.pipeline.state import retry_key  # public single source (spec #81 §2)
 
             _retry_k = retry_key(chapter if chapter is not None else 1, skill)
-            budget = getattr(state.chapter_loop, "retry_budget_consumed", None)
+            budget = getattr(ctx.state.chapter_loop, "retry_budget_consumed", None)
             if isinstance(budget, dict):
                 _loop_id = int(budget.get(_retry_k, 0))
-            feedback_text = getattr(state.chapter_loop, "retry_feedback", {}).get(_retry_k)
+            feedback_text = getattr(ctx.state.chapter_loop, "retry_feedback", {}).get(_retry_k)
             if feedback_text and archive_enabled():
                 _feedback_ref = put_blob(project_dir, feedback_text)
         except Exception:
             log.warning("dispatch_archive_state_threading_failed", skill=skill, exc_info=True)
-
-    def _archive(
-        finish_reason: str | None,
-        response_text: str | None,
-        usage: Any,
-    ) -> str | None:
-        """Write the dispatch archive record (fail-safe); return archive_path."""
-        if not archive_enabled():  # skip frame construction entirely when opted out
-            return None
-        try:
-            from shenbi.observability.archive import ArchiveFrame, write_dispatch_archive
-
-            # usage arrives as the provider's object (or None) — extract the
-            # two durable ints; anything else degrades to None (never a
-            # TypeError from json.dumps on an opaque object).
-            usage_out: dict[str, Any] | None = None
-            if usage is not None and not isinstance(usage, dict):
-                try:
-                    usage_out = {
-                        "prompt_tokens": int(getattr(usage, "prompt_tokens", 0)),
-                        "completion_tokens": int(getattr(usage, "completion_tokens", 0)),
-                    }
-                except (TypeError, ValueError):
-                    usage_out = None
-            elif isinstance(usage, dict):
-                usage_out = usage
-            path = write_dispatch_archive(
-                project_dir,
-                ArchiveFrame(
-                    skill=skill,
-                    chapter=chapter,
-                    attempt=int(usage_acc.get("attempts", 1)),
-                    model=model,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                    reads_manifest=list(reads_manifest),
-                    raw_reads=dict(_raw_reads),
-                    skill_contract_sha256=skill_contract_sha(skill),
-                    loop_id=_loop_id,
-                    feedback_ref=_feedback_ref,
-                ),
-                finish_reason=finish_reason,
-                response_text=response_text,
-                usage=usage_out,
-            )
-            return str(path.relative_to(project_dir)) if path is not None else None
-        except Exception:
-            log.warning("archive_write_wiring_failed", skill=skill, exc_info=True)
-            return None
 
     client = OpenAI(
         api_key=os.environ[_ENV_LLM_API_KEY],
@@ -3870,7 +3958,18 @@ def dispatch_via_api(
 
     warn_if_over_budget(f"{system_prompt}\n\n{user_prompt}", model, logger=log)
 
-    usage_acc: dict[str, Any] = {}
+    outcome = _DispatchOutcome(
+        project_dir=project_dir,
+        skill=skill,
+        chapter=chapter,
+        model=model,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        reads_manifest=list(reads_manifest),
+        raw_reads=dict(_raw_reads),
+        loop_id=_loop_id,
+        feedback_ref=_feedback_ref,
+    )
     try:
         output_text, stop_reason, usage, finish_reason = _call_llm_streaming_with_retry(
             client,
@@ -3882,49 +3981,39 @@ def dispatch_via_api(
             temperature=_get_skill_temperature(skill),
             max_tokens=_get_skill_max_tokens(skill),
             timeout=api_timeout,
-            usage_acc=usage_acc,
+            usage_acc=outcome.usage_acc,
             **_thinking_kwargs(_get_skill_thinking(skill)),
         )
     except httpx.TimeoutException as exc:
         # Exception-TYPED timeout routing — message sniffing breaks silently
         # when the provider library rewords its errors (F395, stage-8 review).
-        _account_failed_attempt(skill, chapter, usage_acc, system_prompt, user_prompt, project_dir)
-        _arch = _archive(None, None, usage_acc.get("usage"))
-        _emit_dispatch_trace(
-            project_dir,
-            skill,
-            chapter,
-            model,
-            None,
-            usage_acc.get("usage") is None,
-            usage_acc.get("attempts", 1),
+        _account_failed_attempt(
+            skill, chapter, outcome.usage_acc, system_prompt, user_prompt, project_dir
+        )
+        usage = outcome.usage_acc.get("usage")
+        outcome.record(
             success=False,
+            finish_reason=None,
+            response_text=None,
+            usage=usage,
+            estimated=usage is None,
             failure_class=classify_dispatch_failure(exc=exc),
-            reads_manifest=reads_manifest,
-            loop_id=_loop_id,
-            feedback_ref=_feedback_ref,
-            archive_path=_arch,
         )
         _handle_timeout_gracefully(skill, chapter)
         log.error("api_call_timeout", skill=skill)
         return DispatchResult(False, -1, "", "API call timed out")
     except Exception as exc:
-        _account_failed_attempt(skill, chapter, usage_acc, system_prompt, user_prompt, project_dir)
-        _arch = _archive(None, None, usage_acc.get("usage"))
-        _emit_dispatch_trace(
-            project_dir,
-            skill,
-            chapter,
-            model,
-            None,
-            usage_acc.get("usage") is None,
-            usage_acc.get("attempts", 1),
+        _account_failed_attempt(
+            skill, chapter, outcome.usage_acc, system_prompt, user_prompt, project_dir
+        )
+        usage = outcome.usage_acc.get("usage")
+        outcome.record(
             success=False,
+            finish_reason=None,
+            response_text=None,
+            usage=usage,
+            estimated=usage is None,
             failure_class=classify_dispatch_failure(exc=exc),
-            reads_manifest=reads_manifest,
-            loop_id=_loop_id,
-            feedback_ref=_feedback_ref,
-            archive_path=_arch,
         )
         log.error("api_call_failed", skill=skill, error=str(exc))
         return DispatchResult(False, -1, "", f"API call failed: {exc}")
@@ -3938,28 +4027,23 @@ def dispatch_via_api(
     # (via stream_options={"include_usage": True}). Falls back to pre-flight
     # heuristic (warn_if_over_budget) when usage is unavailable.
     # T410: attempts that delivered usage but then failed retryably have
-    # their real usage stashed in usage_acc["prior"] — ledger them before the
-    # final attempt's row so nothing metered is lost.
-    prior_rows = list(usage_acc.get("prior", []))
-    for i, prior_usage in enumerate(prior_rows, start=1):
-        _record_usage_to_ledger(skill, chapter, prior_usage, project_dir, attempt=i)
-    # usage-less failed intermediate attempts also consumed prompt tokens
-    attempts_total = int(usage_acc.get("attempts", 1))
-    for k in range(max(attempts_total - len(prior_rows) - 1, 0)):
-        _record_estimate_row(
-            skill,
-            chapter,
-            f"{system_prompt}\n\n{user_prompt}",
-            project_dir,
-            attempt=max(attempts_total - 1 - k, 1),
-        )
+    # their real usage stashed in usage_acc["prior"] — the shared helper
+    # records those and the usage-less intermediate attempts.
+    attempts_total = outcome.attempt
+    _record_prior_and_intermediate_attempts(
+        skill,
+        chapter,
+        outcome.usage_acc,
+        f"{system_prompt}\n\n{user_prompt}",
+        project_dir,
+    )
     if usage is not None:
         _log_token_usage(
             usage,
             skill,
             chapter=chapter,
             project_dir=project_dir,
-            attempt=int(usage_acc.get("attempts", 1)),
+            attempt=attempts_total,
         )
 
     # Phase3 esc#4 (ch28 settle): empty content channel with BILLED completion
@@ -3991,12 +4075,12 @@ def dispatch_via_api(
                 temperature=_get_skill_temperature(skill),
                 max_tokens=_get_skill_max_tokens(skill),
                 timeout=api_timeout,
-                usage_acc=usage_acc,
+                usage_acc=outcome.usage_acc,
                 **_thinking_kwargs(_get_skill_thinking(skill)),
             )
         except Exception as exc:
             log.error("api_call_failed", skill=skill, error=str(exc))
-            _archive(None, None, usage_acc.get("usage"))
+            outcome.archive(None, None, outcome.usage_acc.get("usage"))
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
         if usage is not None:
             _log_token_usage(
@@ -4004,26 +4088,18 @@ def dispatch_via_api(
                 skill,
                 chapter=chapter,
                 project_dir=project_dir,
-                attempt=int(usage_acc.get("attempts", 1)),
+                attempt=outcome.attempt,
             )
 
     # Spec §5.1: finish_reason-driven cap-raise (outside tenacity @retry).
     if finish_reason == "content_filter":
-        _arch = _archive(finish_reason, output_text, usage)
-        _emit_dispatch_trace(
-            project_dir,
-            skill,
-            chapter,
-            model,
-            finish_reason,
-            usage is None,
-            usage_acc.get("attempts", 1),
+        outcome.record(
             success=False,
+            finish_reason=finish_reason,
+            response_text=output_text,
+            usage=usage,
+            estimated=usage is None,
             failure_class=FailureClass.DETERMINISTIC_CONTENT,
-            reads_manifest=reads_manifest,
-            loop_id=_loop_id,
-            feedback_ref=_feedback_ref,
-            archive_path=_arch,
         )
         log.error("content_filter_blocked", skill=skill)
         return DispatchResult(
@@ -4041,7 +4117,7 @@ def dispatch_via_api(
                 cap=original_cap,
                 ceiling=_MODEL_OUTPUT_CEILING,
             )
-            _archive(finish_reason, output_text, usage)
+            outcome.archive(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4074,7 +4150,7 @@ def dispatch_via_api(
             if "timeout" in str(exc).lower() or "timed out" in str(exc).lower():
                 _handle_timeout_gracefully(skill, chapter)
             log.error("api_call_failed", skill=skill, error=str(exc))
-            _archive(None, None, usage_acc.get("usage"))
+            outcome.archive(None, None, outcome.usage_acc.get("usage"))
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
 
         # Log cap-raised usage.
@@ -4088,7 +4164,7 @@ def dispatch_via_api(
                 skill=skill,
                 raised_cap=raised_cap,
             )
-            _archive(finish_reason, output_text, usage)
+            outcome.archive(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4098,7 +4174,7 @@ def dispatch_via_api(
             )
         if finish_reason == "content_filter":
             log.error("content_filter_blocked_after_cap_raise", skill=skill)
-            _archive(finish_reason, output_text, usage)
+            outcome.archive(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4119,7 +4195,7 @@ def dispatch_via_api(
             create_truth_templates=True,
             skill=skill,
             parsed=parsed_dict,
-            required_paths=outputs_override,
+            required_paths=ctx.outputs_override,
         )
     except DispatchWriteFailureError as exc:
         log.error(
@@ -4130,7 +4206,7 @@ def dispatch_via_api(
         _persist_failed_write_output(
             project_dir, skill, output_text, f"write_failure:{exc.signature}"
         )
-        _archive(finish_reason, output_text, usage)
+        outcome.archive(finish_reason, output_text, usage)
         return DispatchResult(False, -1, "", build_retry_feedback(exc))
     except IncrementShapeError as exc:
         # Whole-file scaffold in an append_dedup increment — rejected BEFORE
@@ -4141,7 +4217,7 @@ def dispatch_via_api(
         # report to reconstruct facts from rejection records alone.
         log.error("increment_shape_rejected", skill=skill, detail=str(exc)[:300])
         _persist_failed_write_output(project_dir, skill, output_text, "increment_shape")
-        _archive(finish_reason, output_text, usage)
+        outcome.archive(finish_reason, output_text, usage)
         return DispatchResult(False, -1, "", str(exc))
     except TruthFileParseError as exc:
         # Corrupt existing truth file met an append_dedup upsert: fail loud at
@@ -4150,15 +4226,15 @@ def dispatch_via_api(
         # loop's failure handling (retry budget -> checkpoint for human repair).
         log.error("truth_upsert_parse_failed", skill=skill, error=str(exc))
         _persist_failed_write_output(project_dir, skill, output_text, f"truth_parse:{exc}")
-        _archive(finish_reason, output_text, usage)
+        outcome.archive(finish_reason, output_text, usage)
         return DispatchResult(
             False, -1, "", f"truth file upsert aborted (existing file corrupt): {exc}"
         )
     if not written:
         _persist_failed_write_output(project_dir, skill, output_text, "no_files_parsed")
-        _archive(finish_reason, output_text, usage)
+        outcome.archive(finish_reason, output_text, usage)
         return DispatchResult(
-            False, -1, "", _no_files_stderr(output_paths, parsed_dict, outputs_override)
+            False, -1, "", _no_files_stderr(output_paths, parsed_dict, ctx.outputs_override)
         )
 
     missing = [p for p in output_paths if "*" not in p and not (project_dir / p).exists()]
@@ -4169,20 +4245,12 @@ def dispatch_via_api(
     # outcome is known (post content_filter/length/parse/write), so success
     # never overstates a dispatch that later failed. spec #81: archive written
     # BEFORE the trace so the trace can carry the archive pointer.
-    _arch = _archive(finish_reason, output_text, usage)
-    _emit_dispatch_trace(
-        project_dir,
-        skill,
-        chapter,
-        model,
-        finish_reason,
-        usage is None,
-        usage_acc.get("attempts", 1),
+    outcome.record(
         success=True,
-        reads_manifest=reads_manifest,
-        loop_id=_loop_id,
-        feedback_ref=_feedback_ref,
-        archive_path=_arch,
+        finish_reason=finish_reason,
+        response_text=output_text,
+        usage=usage,
+        estimated=usage is None,
     )
     return DispatchResult(True, 0, output_text, "")
 
@@ -4212,17 +4280,21 @@ def _dispatch_via_ide(
     skill: str,
     project_dir: Path,
     prompt: str,
-    uses_staging: bool = False,
-    shared_context: Any = None,
-    state: Any = None,
-    outputs_override: list[str] | None = None,
+    ctx: DispatchContext | None = None,
 ) -> DispatchResult:
     """Execute a skill via an IDE agent CLI (codex / zcode).
 
     Builds a complete prompt, spawns the IDE agent, parses the multi-file
-    response, and writes per-file output to the project directory.
+    response, and writes per-file output to the project directory. Per-dispatch
+    values (``uses_staging``, ``shared_context``, ``state``, ``path_context``,
+    ``outputs_override``) come from *ctx*.
     """
+    ctx = ctx or DispatchContext()
     path_ctx = parse_path_context(prompt)
+    if path_ctx is None and ctx.path_context is not None:
+        carrier = format_path_context(ctx.path_context)
+        if carrier:
+            path_ctx = parse_path_context(f"{prompt}\n{carrier}")
     # only an int chapter is authoritative — a tolerant-parse str sentinel
     # would crash %03d placeholder formatting downstream
     chapter = (
@@ -4244,10 +4316,10 @@ def _dispatch_via_ide(
             project_dir,
             prompt,
             chapter,
-            uses_staging=uses_staging,
-            shared_context=shared_context,
+            uses_staging=ctx.uses_staging,
+            shared_context=ctx.shared_context,
             path_context=path_ctx,
-            outputs_override=outputs_override,
+            outputs_override=ctx.outputs_override,
         )
     except Exception as exc:
         return DispatchResult(False, -1, "", f"Prompt build failed: {exc}")
@@ -4295,7 +4367,7 @@ def _dispatch_via_ide(
             project_dir,
             create_truth_templates=True,
             skill=skill,
-            required_paths=outputs_override,
+            required_paths=ctx.outputs_override,
         )
     except DispatchWriteFailureError as exc:
         log.error(
@@ -4338,7 +4410,7 @@ def _dispatch_via_ide(
     # Spec §3.1 / I6: the IDE-CLI path does not report structured token usage
     # (codex exec stdout is prose, not a usage object). state is threaded so a
     # future codex --json or zcode usage-report feature can record here.
-    if state is not None:
+    if ctx.state is not None:
         log.info(
             "ide_dispatch_uninstrumented_tokens",
             skill=skill,
@@ -4493,11 +4565,7 @@ def dispatch_skill(
     project_dir: Path | str,
     prompt: str,
     round_dir: Path | str | None = None,
-    uses_staging: bool = False,
-    shared_context: Any = None,
-    state: Any = None,
-    path_context: PathContext | None = None,
-    outputs_override: list[str] | None = None,
+    ctx: DispatchContext | None = None,
 ) -> DispatchResult:
     """Dispatch a skill for execution.
 
@@ -4515,69 +4583,61 @@ def dispatch_skill(
         skill: The skill name to dispatch (e.g. 'shenbi-chapter-drafting').
         project_dir: Pipeline project root directory.
         prompt: The task prompt describing what to generate/audit.
-        round_dir: Optional directory that receives the write-audit ledger;
+        round_dir: Directory that receives the write-audit ledger, shared by
+            both in-process routes (read only by ``_with_write_audit``);
             defaults to ``project_dir``.
-        timeout is computed adaptively via _compute_dispatch_timeout (C37 F345:
-        the fixed ``timeout=900`` signature param was never used by the body).
-        uses_staging: If True, dispatch writes to staging/ first.
-        shared_context: Optional SharedAuditContext with pre-extracted fields.
-            Passed through to build_skill_prompt so auditors skip re-reading
-            common files from disk.
-        state: Optional PipelineState. No longer used for token accounting —
-            the durable ledger is written inside the API path regardless of
-            state (C10 spec T1). Spec #81 §2: the API route now consumes it
-            for loop_id/feedback_ref (loop-level retry ordinals + feedback
-            provenance in the DISPATCH trace and dispatch archive); the
-            IDE route still only toggles instrumentation diagnostics.
-        path_context: Optional per-family placeholder context (spec #6 R5).
-            When provided, the ``[path-context]`` carrier line is appended to
-            the prompt (visible to the executing LLM as a machine-generated
-            echo of the Files-to-create list) and reaches both routes.
-        outputs_override: Explicit output set forwarded to the API/IDE routes
-            (genesis dispatch: the GenesisStep's declared output_path).
+        ctx: Optional ``DispatchContext`` carrying the per-dispatch context
+            shared by both in-process routes (defaults to ``DispatchContext()``).
+            Its fields:
+            - ``uses_staging``: dispatch writes to ``staging/`` first when
+              True; both routes and the write-audit wrapper read it.
+            - ``shared_context``: optional SharedAuditContext with pre-extracted
+              fields; both routes pass it to ``build_skill_prompt`` so
+              auditors skip re-reading common files from disk.
+            - ``state``: optional PipelineState. The API route reads
+              loop_id/feedback_ref from it (spec #81 §2: loop-level retry
+              ordinals + feedback provenance in the DISPATCH trace and
+              dispatch archive); the IDE route only toggles instrumentation
+              diagnostics. Token accounting does not depend on state — the
+              durable ledger is written inside the API path regardless
+              (C10 spec T1).
+            - ``path_context``: optional per-family placeholder context
+              (spec #6 R5). When provided, the ``[path-context]`` carrier line
+              is appended to the prompt before route selection (visible to
+              the executing LLM as a machine-generated echo of the
+              Files-to-create list); both in-process routes resolve family
+              placeholders from it.
+            - ``outputs_override``: explicit output set forwarded to both
+              in-process routes (genesis dispatch: the GenesisStep's declared
+              output_path).
     """
+    ctx = ctx or DispatchContext()
     pd = Path(project_dir)
-    if path_context is not None:
-        line = format_path_context(path_context)
+    if ctx.path_context is not None:
+        line = format_path_context(ctx.path_context)
         if line:
             prompt = f"{prompt}\n{line}"
 
     # API path (audited — C32 R3 / F518)
     if os.environ.get(_ENV_LLM_API_KEY):
         return _with_write_audit(
-            lambda: dispatch_via_api(
-                skill,
-                pd,
-                prompt,
-                uses_staging=uses_staging,
-                shared_context=shared_context,
-                outputs_override=outputs_override,
-                state=state,
-            ),
+            lambda: dispatch_via_api(skill, pd, prompt, ctx=ctx),
             skill,
             pd,
             prompt,
             round_dir,
-            uses_staging=uses_staging,
+            uses_staging=ctx.uses_staging,
         )
 
     # IDE CLI path (audited — C32 R3 / F518)
     if _find_ide_cli():
         return _with_write_audit(
-            lambda: _dispatch_via_ide(
-                skill,
-                pd,
-                prompt,
-                uses_staging=uses_staging,
-                shared_context=shared_context,
-                state=state,
-                outputs_override=outputs_override,
-            ),
+            lambda: _dispatch_via_ide(skill, pd, prompt, ctx=ctx),
             skill,
             pd,
             prompt,
             round_dir,
-            uses_staging=uses_staging,
+            uses_staging=ctx.uses_staging,
         )
 
     # No backend: no API key and no codex/zcode on PATH. Fail here. A

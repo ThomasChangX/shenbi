@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
 
 from shenbi.logging import get_logger
-from shenbi.pipeline.dispatch_helper import DispatchResult, dispatch_skill
+from shenbi.pipeline.dispatch_helper import DispatchContext, DispatchResult, dispatch_skill
 
 if TYPE_CHECKING:
     from shenbi.contracts.paths import PathContext
@@ -130,9 +130,11 @@ def dispatch_with_retry(
                     skill=task.skill,
                     project_dir=task.project_dir,
                     prompt=task.prompt,
-                    shared_context=task.shared_context,
-                    path_context=task_path_context(task),
-                    state=state,
+                    ctx=DispatchContext(
+                        shared_context=task.shared_context,
+                        path_context=task_path_context(task),
+                        state=state,
+                    ),
                 )
                 if result.success:
                     log.info(
