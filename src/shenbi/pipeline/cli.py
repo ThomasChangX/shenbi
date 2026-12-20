@@ -347,7 +347,7 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
     if reordered:
         log.info("re_dispatch_causal_reordered", groups=reordered)
 
-    from shenbi.pipeline.dispatch_helper import dispatch_skill
+    from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill
 
     remaining: list[dict[str, Any]] = []
     dropped: list[dict[str, Any]] = []
@@ -448,7 +448,9 @@ def _execute_pending_re_dispatches(state: PipelineState, project_dir: Path) -> b
                 failed = True
                 continue
 
-        result = dispatch_skill(skill, project_dir, prompt, uses_staging=uses_staging)
+        result = dispatch_skill(
+            skill, project_dir, prompt, ctx=DispatchContext(uses_staging=uses_staging)
+        )
         if result.success:
             g4_must_fix = _re_dispatch_g4_must_fix(project_dir, skill, ch)
             if g4_must_fix is not None:

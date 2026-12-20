@@ -304,7 +304,8 @@ def test_per_chapter_reject_queues_settle_redispatch_with_staging(tmp_path, monk
         stderr = ""
 
     def _fake_dispatch(skill, project_dir, prompt, **kwargs):
-        calls.append((skill, bool(kwargs.get("uses_staging"))))
+        ctx = kwargs.get("ctx")
+        calls.append((skill, bool(ctx is not None and ctx.uses_staging)))
         return _OK()
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)

@@ -20,6 +20,7 @@ from pathlib import Path
 from shenbi.contracts.paths import PathContext, resolve_contract_path, resolve_volume_path
 from shenbi.logging import get_logger
 from shenbi.pipeline.dispatch_helper import (
+    DispatchContext,
     dispatch_skill,
     requires_independent,
     run_gate_g3,
@@ -322,7 +323,9 @@ def run_closure_step(state: PipelineState, project_dir: Path | str) -> bool:
     # Dispatch + gate with retry loop (I2): retries on dispatch/gate failure
     # up to max_revision_retries, then returns False for escalation.
     while True:
-        disp = dispatch_skill(step.skill, project_dir, prompt, path_context=step_ctx)
+        disp = dispatch_skill(
+            step.skill, project_dir, prompt, ctx=DispatchContext(path_context=step_ctx)
+        )
         if not disp.success:
             if _handle_closure_failure(state, step, "dispatch"):
                 continue

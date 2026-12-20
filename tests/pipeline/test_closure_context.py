@@ -14,6 +14,7 @@ from shenbi.pipeline.closure import (
     _closure_step_context,
     _resolve_closure_g4_path,
 )
+from shenbi.pipeline.dispatch_helper import DispatchContext
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "volume-map-xinghuo.md"
 
@@ -62,7 +63,7 @@ def test_closure_prompt_build_all_steps(tmp_path):
 
 
 def test_dispatch_skill_injects_context_line(tmp_path, monkeypatch):
-    """dispatch_skill(path_context=...) appends the carrier line to the prompt."""
+    """dispatch_skill(ctx=DispatchContext(path_context=...)) appends the carrier line to the prompt."""
     from shenbi.pipeline import dispatch_helper as dh
 
     captured: dict[str, object] = {}
@@ -78,7 +79,7 @@ def test_dispatch_skill_injects_context_line(tmp_path, monkeypatch):
         "shenbi-score-volume",
         tmp_path,
         "Execute for book closure.",
-        path_context=PathContext(chapter=100, volume=5),
+        ctx=DispatchContext(path_context=PathContext(chapter=100, volume=5)),
     )
     assert "[path-context] chapter=100 volume=5" in str(captured["prompt"])
 
@@ -113,7 +114,8 @@ def test_escalation_genesis_wiring(tmp_path, monkeypatch):
     captured: dict[str, object] = {}
 
     def fake(skill, pd, prompt, **kw):
-        captured.update(kw)
+        ctx = kw.get("ctx")
+        captured["path_context"] = ctx.path_context if ctx is not None else None
         return type("R", (), {"success": True})()
 
     monkeypatch.setattr(rr, "dispatch_skill", fake)
@@ -129,7 +131,8 @@ def test_anchor_curate_wiring(tmp_path, monkeypatch):
     captured: list[tuple[str, dict[str, object]]] = []
 
     def fake(skill, pd, prompt, **kw):
-        captured.append((skill, kw))
+        ctx = kw.get("ctx")
+        captured.append((skill, {"path_context": ctx.path_context if ctx is not None else None}))
         return type("R", (), {"success": True})()
 
     monkeypatch.setattr(gs, "dispatch_skill", fake)

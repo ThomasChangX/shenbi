@@ -141,7 +141,8 @@ def test_mismatch_settle_redo_entry_carries_prompt_and_re_raises(tmp_path, monke
     calls: list[tuple[str, bool, str]] = []
 
     def _fake_dispatch(skill, project_dir, prompt, **kwargs):
-        calls.append((skill, bool(kwargs.get("uses_staging")), prompt))
+        ctx = kwargs.get("ctx")
+        calls.append((skill, bool(ctx is not None and ctx.uses_staging), prompt))
         return _OK()
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)
@@ -175,7 +176,8 @@ def test_mismatch_memo_redo_re_raises_chapter_memo(tmp_path, monkeypatch):
     calls: list[tuple[str, bool]] = []
 
     def _fake_dispatch(skill, project_dir, prompt, **kwargs):
-        calls.append((skill, bool(kwargs.get("uses_staging"))))
+        ctx = kwargs.get("ctx")
+        calls.append((skill, bool(ctx is not None and ctx.uses_staging)))
         return _OK()
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)

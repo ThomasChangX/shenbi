@@ -120,7 +120,7 @@ def test_staging_write_visible_to_audit(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(wa, "audit_writes", capture)
 
-    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, uses_staging=True)
+    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, ctx=dh.DispatchContext(uses_staging=True))
 
     assert result.success is True
     rec = _last_ledger_record(tmp_path)
@@ -144,7 +144,7 @@ def test_staging_rogue_key_write_blocked(tmp_path: Path, monkeypatch: pytest.Mon
         _fake_api_staged_writing(json.dumps(staged_cfg, ensure_ascii=False)),
     )
 
-    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, uses_staging=True)
+    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, ctx=dh.DispatchContext(uses_staging=True))
 
     assert result.success is False
     assert result.returncode == 2
@@ -169,7 +169,7 @@ def test_staging_wins_over_live_on_same_key(
         "dispatch_via_api",
         _fake_api_staged_writing(json.dumps(staged_cfg, ensure_ascii=False)),
     )
-    dh.dispatch_skill(SKILL, tmp_path, PROMPT, uses_staging=True)
+    dh.dispatch_skill(SKILL, tmp_path, PROMPT, ctx=dh.DispatchContext(uses_staging=True))
     rec = _last_ledger_record(tmp_path)
     assert any("rogueKey" in v for v in rec["violations"])
 

@@ -179,8 +179,9 @@ def test_serial_dispatch_regime(tmp_path: Path) -> None:
     captured: dict[str, object] = {}
 
     def _fake_dispatch(skill, project_dir, prompt, **kw):
+        ctx = kw.get("ctx")
         captured["skill"] = skill
-        captured["path_context"] = kw.get("path_context")
+        captured["path_context"] = ctx.path_context if ctx is not None else None
         out = Path(project_dir) / "staging" / "plans" / "chapter-1-plan.md"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("# plan", encoding="utf-8")

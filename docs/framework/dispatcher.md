@@ -40,7 +40,7 @@ graph TD
 - **派发体抛出自己没接住的异常时，`dispatch_skill` 也抛。** `_with_write_audit` 记一条 `dispatch_exception`，照常审计，再把原异常抛出去。它不把异常改写成结果。
 - **用量账本**在 `<项目目录>/cost/token-ledger.jsonl`。路由 1 每次尝试记一行，拿到用量的那一行记实测值，没拿到的记估算下界。路由 2 成功时记一行估算下界，带 `estimated: true`，因为 CLI 不报用量。
 - **`round_dir` 只决定写审计的账本落在哪个目录**，也就是 `write-audit.jsonl` 和 `trace.jsonl` 所在的目录。不给就是项目目录。
-- 给了 `path_context` 时，判定之前先把 `[path-context]` 行接在提示词末尾。两条路由都看得到这一行。
+- `DispatchContext.path_context` 给了值时，判定之前先把 `[path-context]` 行接在提示词末尾。两条路由都看得到这一行。
 - 两条路由的超时都由 `_compute_dispatch_timeout` 算：基础 900 秒，按章节文件大小每 KB 加 30 秒，上限 1800 秒。`shenbi-state-settling` 再翻倍，仍受这个上限。
 
 ## 无后端时两个入口各给什么

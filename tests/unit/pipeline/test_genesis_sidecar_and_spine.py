@@ -87,7 +87,7 @@ def test_genre_config_sidecar_in_instruction_and_g4_list(
 
     run_genesis_step(state, tmp_path)
 
-    outputs_override = mock_disp.call_args.kwargs.get("outputs_override")
+    outputs_override = mock_disp.call_args.kwargs["ctx"].outputs_override
     assert outputs_override is not None
     assert "genre-config.json" in outputs_override
     assert "genre-config-decisions.json" in outputs_override
