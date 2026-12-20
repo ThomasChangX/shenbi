@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from shenbi.pipeline.cli import DERIVED_TRUTH_MAP, _execute_pending_re_dispatches
+from shenbi.orchestration.checkpoint_flow import DERIVED_TRUTH_MAP, execute_pending_re_dispatches
 from shenbi.pipeline.dispatch_helper import DispatchResult
 from shenbi.pipeline.state import CheckpointType, PipelineState
 
@@ -51,7 +51,7 @@ def test_queued_settle_redispatch_executes_not_dropped(tmp_path: Path) -> None:
         "shenbi.pipeline.dispatch_helper.dispatch_skill",
         return_value=DispatchResult(True, 0, "", ""),
     ) as mock_disp:
-        executed = _execute_pending_re_dispatches(state, tmp_path)
+        executed = execute_pending_re_dispatches(state, tmp_path)
 
     assert executed, "entry must execute, not fall through as unknown_type"
     assert mock_disp.called

@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+from shenbi.orchestration.checkpoint_flow import execute_pending_re_dispatches
 from shenbi.pipeline import chapter_loop
 from shenbi.pipeline.chapter_loop import (
     CHAPTER_STEPS,
@@ -20,7 +21,6 @@ from shenbi.pipeline.chapter_loop import (
     run_chapter_step,
     run_post_draft_pair,
 )
-from shenbi.pipeline.cli import _execute_pending_re_dispatches
 from shenbi.pipeline.dispatch_helper import DispatchResult
 from shenbi.pipeline.state import ChapterState, PipelineState
 
@@ -99,7 +99,7 @@ def test_cli_queue_site_rejects_stale(tmp_path: Path) -> None:
         mock_dispatch.return_value = DispatchResult(
             success=True, returncode=0, stdout="", stderr=""
         )
-        executed = _execute_pending_re_dispatches(st, d)
+        executed = execute_pending_re_dispatches(st, d)
     assert executed  # 有 entry 被处理
     assert mock_dispatch.call_count == 0  # settle entry 被 guard 拒收——未派发
     requeued = [e for e in st.pending_re_dispatches if e.get("skill") == "shenbi-state-settling"]

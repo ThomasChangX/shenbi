@@ -6,7 +6,7 @@ Public seams only (zero private imports):
   stays a genuine CHAPTER_LOOP state (``_chapter_mismatch`` keeps its meaning).
 - ``cli.cmd_review`` decides the raised checkpoint — the public entry for reject / modify / approve.
 - LLM dispatch and the structural gate are stubbed on their PUBLIC module attributes
-  (``dispatch_helper.dispatch_skill``, ``cli.run_gate_g4``), as tests/support/redispatch_exit_driver.py does.
+  (``dispatch_helper.dispatch_skill``, ``checkpoint_flow.run_gate_g4``), as tests/support/redispatch_exit_driver.py does.
 Scripted facts: a settle records the chapter text it computed from; a revision rewrites the
 chapter text; derived-truth re-syncs record the live truth they read — "computed on the committed
 text" is assertable.
@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from shenbi.orchestration import checkpoint_flow
 from shenbi.pipeline import chapter_loop, cli, dispatch_helper
 from shenbi.pipeline.machine import load_state, save_state, set_checkpoint
 from shenbi.pipeline.state import (
@@ -36,7 +37,9 @@ from shenbi.pipeline.state import (
 def _spy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, object]]]:
     seen: list[tuple[str, dict[str, object]]] = []
     for level in ("info", "warning", "error"):
-        monkeypatch.setattr(cli.log, level, lambda event, _s=seen, **kw: _s.append((event, kw)))
+        monkeypatch.setattr(
+            checkpoint_flow.log, level, lambda event, _s=seen, **kw: _s.append((event, kw))
+        )
     return seen
 
 
@@ -112,7 +115,7 @@ class _World:
         self.g4: list[dict[str, Any]] = []
         self.seen: dict[str, str | None] = {}
         monkeypatch.setattr(dispatch_helper, "dispatch_skill", self._dispatch)
-        monkeypatch.setattr(cli, "run_gate_g4", self._g4)
+        monkeypatch.setattr(checkpoint_flow, "run_gate_g4", self._g4)
         monkeypatch.setattr(chapter_loop, "run_chapter_step", lambda state, pd: True)
 
     def _g4(self, *a: Any, **k: Any) -> dict[str, Any]:

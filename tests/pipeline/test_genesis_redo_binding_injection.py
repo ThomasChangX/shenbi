@@ -90,11 +90,11 @@ def test_extract_structure_bindings_covers_headings_headers_and_keys(tmp_path):
 
 
 def test_rollback_injects_binding_freeze_into_retry_feedback(tmp_path):
-    from shenbi.pipeline.cli import _rollback_genesis_to_steps
+    from shenbi.orchestration.checkpoint_flow import rollback_genesis_to_steps
 
     proj = _proj(tmp_path)
     state = _state_with_project(proj)
-    _rollback_genesis_to_steps(state, [1], feedback="术语表与正文混用，需修")
+    rollback_genesis_to_steps(state, [1], feedback="术语表与正文混用，需修")
 
     fb = state.genesis.retry_feedback["shenbi-worldbuilding"]
     assert "术语表与正文混用，需修" in fb
@@ -108,11 +108,11 @@ def test_rollback_without_feedback_still_freezes_structure(tmp_path):
     """A feedback-less reject still means redo — the binding injection alone
     must ride along (the shuffle vector is the prompt, not the feedback).
     """
-    from shenbi.pipeline.cli import _rollback_genesis_to_steps
+    from shenbi.orchestration.checkpoint_flow import rollback_genesis_to_steps
 
     proj = _proj(tmp_path)
     state = _state_with_project(proj)
-    _rollback_genesis_to_steps(state, [3])
+    rollback_genesis_to_steps(state, [3])
 
     fb = state.genesis.retry_feedback.get("shenbi-character-design", "")
     assert "林渡" in fb and "逐字保留" in fb
@@ -265,7 +265,7 @@ def test_rollback_retains_original_freeze_and_drops_uncontested(tmp_path):
     itself the new baseline); UNLISTED frozen skills are uncontested and
     their freezes are consumed.
     """
-    from shenbi.pipeline.cli import _rollback_genesis_to_steps
+    from shenbi.orchestration.checkpoint_flow import rollback_genesis_to_steps
 
     proj = _proj(tmp_path)
     state = _state_with_project(proj)
@@ -281,7 +281,7 @@ def test_rollback_retains_original_freeze_and_drops_uncontested(tmp_path):
         RULES_MD.replace("## 规则一：灵脉有竭", "## 规则一：灵潮有竭"), encoding="utf-8"
     )
 
-    _rollback_genesis_to_steps(state, [1], feedback="修正")
+    rollback_genesis_to_steps(state, [1], feedback="修正")
 
     frozen = state.genesis.frozen_bindings["shenbi-worldbuilding"]
     assert "灵潮有竭" not in frozen  # original freeze retained, drifted disk NOT crowned

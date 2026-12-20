@@ -12,6 +12,7 @@ import argparse
 
 import pytest
 
+from shenbi.orchestration import checkpoint_flow
 from shenbi.pipeline import cli as cli_mod
 from shenbi.pipeline.machine import clear_checkpoint, set_checkpoint
 from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
@@ -45,7 +46,7 @@ def test_mismatch_reject_defers_redo_to_re_dispatch_queue(cp_type, queued_skill)
     """
     state = _chapter_state(current=2, step=0)
     set_checkpoint(state, cp_type, chapter=1)
-    cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="塌缩须修复")
+    checkpoint_flow.apply_reject_redo(state, state.pending_checkpoint, feedback="塌缩须修复")
     assert state.chapter_loop.current_chapter == 2
     assert state.chapter_loop.step_index == 0
     entries = [e for e in state.pending_re_dispatches if e["skill"] == queued_skill]
@@ -63,7 +64,7 @@ def test_mismatch_reject_volume_boundary_freezes_cursor():
     """
     state = _chapter_state(current=2, step=5)
     set_checkpoint(state, CheckpointType.VOLUME_BOUNDARY, chapter=1)
-    cli_mod._apply_reject_redo(state, state.pending_checkpoint)
+    checkpoint_flow.apply_reject_redo(state, state.pending_checkpoint)
     assert state.chapter_loop.step_index == 5
     assert state.chapter_loop.current_chapter == 2
     assert state.pending_re_dispatches == []
@@ -73,13 +74,13 @@ def test_match_reject_still_rewinds_in_place():
     """Regression: same-chapter rejects keep the in-loop redo semantics."""
     state = _chapter_state(current=3, step=9)
     set_checkpoint(state, CheckpointType.STATE_SETTLE, chapter=3)
-    cli_mod._apply_reject_redo(state, state.pending_checkpoint)
+    checkpoint_flow.apply_reject_redo(state, state.pending_checkpoint)
     assert state.chapter_loop.step_index == 8  # spec #72: settling idx after scene-split insert
     assert state.pending_re_dispatches == []
 
     state = _chapter_state(current=3, step=4)
     set_checkpoint(state, CheckpointType.CHAPTER_MEMO, chapter=3)
-    cli_mod._apply_reject_redo(state, state.pending_checkpoint)
+    checkpoint_flow.apply_reject_redo(state, state.pending_checkpoint)
     assert state.chapter_loop.step_index == 1
     assert state.pending_re_dispatches == []
 
@@ -97,8 +98,8 @@ def test_mismatch_modify_freezes_cursor_and_queues_redo(tmp_path, monkeypatch):
     state.chapter_loop.step_index = 9
     set_checkpoint(state, CheckpointType.STATE_SETTLE, chapter=1)
 
-    monkeypatch.setattr(cli_mod, "load_state", lambda pd: state)
-    monkeypatch.setattr(cli_mod, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
     fb = tmp_path / "fb.md"
     fb.write_text("塌缩须修复", encoding="utf-8")
@@ -123,7 +124,7 @@ def test_mismatch_settle_redo_entry_carries_prompt_and_re_raises(tmp_path, monke
     """
     state = _chapter_state(current=2, step=0)
     set_checkpoint(state, CheckpointType.STATE_SETTLE, chapter=1)
-    cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="塌缩须修复")
+    checkpoint_flow.apply_reject_redo(state, state.pending_checkpoint, feedback="塌缩须修复")
     clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
 
     # #51 preconditions: the redo targets a DRAFTED chapter and stages truth
@@ -146,7 +147,7 @@ def test_mismatch_settle_redo_entry_carries_prompt_and_re_raises(tmp_path, monke
         return _OK()
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)
-    assert cli_mod._execute_pending_re_dispatches(state, tmp_path) is True
+    assert checkpoint_flow.execute_pending_re_dispatches(state, tmp_path) is True
 
     skill, staging, prompt = calls[0]
     assert skill == "shenbi-state-settling"
@@ -167,12 +168,14 @@ def test_mismatch_memo_redo_re_raises_chapter_memo(tmp_path, monkeypatch):
     """
     state = _chapter_state(current=2, step=4)
     set_checkpoint(state, CheckpointType.CHAPTER_MEMO, chapter=1)
-    cli_mod._apply_reject_redo(state, state.pending_checkpoint, feedback="重排第1章")
+    checkpoint_flow.apply_reject_redo(state, state.pending_checkpoint, feedback="重排第1章")
     clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
 
     # the SUT is the mismatch-queue mechanics — the staged plan's structural
     # gate is faked green (its real behavior is owned by the G4 suites)
-    monkeypatch.setattr(cli_mod, "run_gate_g4", lambda *a, **kw: {"status": "PASS", "must_fix": []})
+    monkeypatch.setattr(
+        checkpoint_flow, "run_gate_g4", lambda *a, **kw: {"status": "PASS", "must_fix": []}
+    )
     calls: list[tuple[str, bool]] = []
 
     def _fake_dispatch(skill, project_dir, prompt, **kwargs):
@@ -181,7 +184,7 @@ def test_mismatch_memo_redo_re_raises_chapter_memo(tmp_path, monkeypatch):
         return _OK()
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)
-    assert cli_mod._execute_pending_re_dispatches(state, tmp_path) is True
+    assert checkpoint_flow.execute_pending_re_dispatches(state, tmp_path) is True
 
     assert calls == [("shenbi-chapter-planning", True)], calls
     cp = state.pending_checkpoint

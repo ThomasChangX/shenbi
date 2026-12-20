@@ -11,12 +11,12 @@ def _state() -> PipelineState:
 
 def test_reject_genesis_complete_rolls_back_cursor():
     """Acceptance: genesis-complete reject -> current_step rolls back (step 17 redo)."""
-    from shenbi.pipeline.cli import _apply_reject_redo
+    from shenbi.orchestration.checkpoint_flow import apply_reject_redo
 
     state = _state()
     state.genesis.current_step = 17
     set_checkpoint(state, CheckpointType.GENESIS_COMPLETE)
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     assert state.genesis.current_step == 16
 
 
@@ -26,7 +26,7 @@ def test_genesis_complete_rollback_unmarks_redo_skill():
     re-dispatch recorded the scorer route as also a generator route and G3.4
     (scorer == generator) failed deterministically 3/3.
     """
-    from shenbi.pipeline.cli import _apply_reject_redo
+    from shenbi.orchestration.checkpoint_flow import apply_reject_redo
 
     state = _state()
     state.genesis.current_step = 17
@@ -35,7 +35,7 @@ def test_genesis_complete_rollback_unmarks_redo_skill():
         "shenbi-foundation-review",
     ]
     set_checkpoint(state, CheckpointType.GENESIS_COMPLETE)
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     assert state.genesis.current_step == 16
     assert "shenbi-foundation-review" not in state.genesis.skills_done
     assert "shenbi-worldbuilding" in state.genesis.skills_done  # others intact
@@ -43,11 +43,11 @@ def test_genesis_complete_rollback_unmarks_redo_skill():
 
 def test_modify_per_chapter_also_queues_revision():
     """PER_CHAPTER MODIFY also queues chapter-revision (desirable semantics)."""
-    from shenbi.pipeline.cli import _queue_re_dispatches
+    from shenbi.orchestration.checkpoint_flow import queue_re_dispatches
 
     state = _state()
     set_checkpoint(state, CheckpointType.PER_CHAPTER, chapter=5)
-    _queue_re_dispatches(state, state.pending_checkpoint, feedback="改紧节奏")
+    queue_re_dispatches(state, state.pending_checkpoint, feedback="改紧节奏")
     assert any(
         d["skill"] == "shenbi-chapter-revision" and d.get("feedback") == "改紧节奏"
         for d in state.pending_re_dispatches
@@ -56,14 +56,14 @@ def test_modify_per_chapter_also_queues_revision():
 
 def test_reject_escalation_resets_retry_budget():
     """Acceptance: escalation reject-redo gets a full retry budget."""
-    from shenbi.pipeline.cli import _apply_reject_redo
+    from shenbi.orchestration.checkpoint_flow import apply_reject_redo
 
     state = _state()
     state.chapter_loop.retry_counts["ch55-shenbi-chapter-drafting"] = 4
     state.chapter_loop.retry_budget_consumed["ch55-shenbi-chapter-drafting"] = 9
     state.chapter_loop.retry_budget_consumed["ch12-shenbi-other"] = 1
     set_checkpoint(state, CheckpointType.ESCALATION, chapter=55)
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     assert "ch55-shenbi-chapter-drafting" not in state.chapter_loop.retry_counts
     assert "ch55-shenbi-chapter-drafting" not in state.chapter_loop.retry_budget_consumed
     assert (
@@ -121,7 +121,7 @@ def test_orchestrate_captures_retry_exhausted(tmp_path, monkeypatch):
     """Acceptance: budget exhaustion produces an ESCALATION checkpoint (no
     traceback) and the budget trail survives on state for save_state.
     """
-    from shenbi.pipeline import cli as cli_mod
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline.state import PipelinePhase
 
     state = _state()
@@ -136,7 +136,7 @@ def test_orchestrate_captures_retry_exhausted(tmp_path, monkeypatch):
     monkeypatch.setattr("shenbi.pipeline.closure.run_closure_step", boom)
     state.phase = PipelinePhase.CHAPTER_LOOP
 
-    cli_mod._orchestrate_to_checkpoint(state, tmp_path)  # must NOT raise
+    checkpoint_flow.orchestrate_to_checkpoint(state, tmp_path)  # must NOT raise
 
     assert state.pending_checkpoint is not None
     assert state.pending_checkpoint.type == CheckpointType.ESCALATION
@@ -147,6 +147,7 @@ def test_cmd_review_reject_wired(tmp_path, monkeypatch):
     """F340 wiring: cmd_review's REJECT path actually calls _apply_reject_redo."""
     import argparse
 
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline import cli as cli_mod
 
     proj = tmp_path / "proj"
@@ -155,8 +156,8 @@ def test_cmd_review_reject_wired(tmp_path, monkeypatch):
     state.genesis.current_step = 17
     set_checkpoint(state, CheckpointType.GENESIS_COMPLETE)
 
-    monkeypatch.setattr(cli_mod, "load_state", lambda pd: state)
-    monkeypatch.setattr(cli_mod, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
     args = argparse.Namespace(decision="reject", feedback=None, project_dir=str(proj))
 
@@ -170,7 +171,6 @@ def test_f304_checkpoint_carries_chapter_and_reject_resets(tmp_path, monkeypatch
     so a REJECT resets that step's durable budget; a chapter-less fallback
     clears all chapter-scoped budgets.
     """
-    from shenbi.pipeline import cli as cli_mod
     from shenbi.pipeline.state import PipelinePhase
 
     state = _state()
@@ -185,12 +185,14 @@ def test_f304_checkpoint_carries_chapter_and_reject_resets(tmp_path, monkeypatch
     monkeypatch.setattr("shenbi.pipeline.chapter_loop.run_chapter_step", boom)
     monkeypatch.setattr("shenbi.pipeline.genesis.run_genesis_step", boom)
     monkeypatch.setattr("shenbi.pipeline.closure.run_closure_step", boom)
-    cli_mod._orchestrate_to_checkpoint(state, tmp_path)
+    from shenbi.orchestration import checkpoint_flow
+
+    checkpoint_flow.orchestrate_to_checkpoint(state, tmp_path)
     assert state.pending_checkpoint.chapter == 57
 
-    from shenbi.pipeline.cli import _apply_reject_redo
+    from shenbi.orchestration.checkpoint_flow import apply_reject_redo
 
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     assert "ch57-x" not in state.chapter_loop.retry_budget_consumed
 
     # chapter-less fallback clears everything chapter-scoped
@@ -198,33 +200,33 @@ def test_f304_checkpoint_carries_chapter_and_reject_resets(tmp_path, monkeypatch
     state2.chapter_loop.retry_budget_consumed["ch3-a"] = 5
     state2.chapter_loop.retry_budget_consumed["ch9-b"] = 6
     set_checkpoint(state2, CheckpointType.ESCALATION)  # no chapter
-    _apply_reject_redo(state2, state2.pending_checkpoint)
+    apply_reject_redo(state2, state2.pending_checkpoint)
     assert state2.chapter_loop.retry_budget_consumed == {}
 
 
 def test_reject_cursor_rollback_chapter_memo_and_state_settle():
-    from shenbi.pipeline.cli import _apply_reject_redo
+    from shenbi.orchestration.checkpoint_flow import apply_reject_redo
 
     state = _state()
     state.chapter_loop.step_index = 4
     set_checkpoint(state, CheckpointType.CHAPTER_MEMO, chapter=3)
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     assert state.chapter_loop.step_index == 1
 
     set_checkpoint(state, CheckpointType.STATE_SETTLE, chapter=3)
     state.chapter_loop.step_index = 10
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     # spec #72: settling at index 8 after pipeline-scene-split insertion
     assert state.chapter_loop.step_index == 8
 
 
 def test_reject_volume_boundary_rearms_trigger_fanout():
-    from shenbi.pipeline.cli import _apply_reject_redo
+    from shenbi.orchestration.checkpoint_flow import apply_reject_redo
 
     state = _state()
     state.chapter_loop.step_index = 5
     set_checkpoint(state, CheckpointType.VOLUME_BOUNDARY, chapter=55)
-    _apply_reject_redo(state, state.pending_checkpoint)
+    apply_reject_redo(state, state.pending_checkpoint)
     assert state.chapter_loop.step_index == 0
 
 
@@ -239,6 +241,7 @@ def test_cmd_review_chapter_escalation_reject_feedback_is_wired(tmp_path, monkey
     """
     import argparse
 
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline import cli as cli_mod
     from shenbi.pipeline.state import PipelinePhase
 
@@ -250,8 +253,8 @@ def test_cmd_review_chapter_escalation_reject_feedback_is_wired(tmp_path, monkey
     state.chapter_loop.step_index = 8  # spec #72: CHAPTER_STEPS[8] = state-settling
     set_checkpoint(state, CheckpointType.ESCALATION, chapter=3)
 
-    monkeypatch.setattr(cli_mod, "load_state", lambda pd: state)
-    monkeypatch.setattr(cli_mod, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
 
     fb = tmp_path / "fb.md"
@@ -275,7 +278,7 @@ def test_per_chapter_reject_queues_settle_redispatch_with_staging(tmp_path, monk
     successful settle re-dispatch re-raises STATE_SETTLE so the human
     reviews the re-settled increments (approve commits staging).
     """
-    from shenbi.pipeline import cli as cli_mod
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline.state import PipelinePhase
 
     proj = tmp_path / "proj"
@@ -291,7 +294,7 @@ def test_per_chapter_reject_queues_settle_redispatch_with_staging(tmp_path, monk
     set_checkpoint(state, CheckpointType.PER_CHAPTER, chapter=2)
 
     # reject queues the re-dispatch set (revision THEN settle)
-    cli_mod._queue_re_dispatches(state, state.pending_checkpoint, feedback="重写指令")
+    checkpoint_flow.queue_re_dispatches(state, state.pending_checkpoint, feedback="重写指令")
     skills = [e["skill"] for e in state.pending_re_dispatches]
     assert skills == ["shenbi-chapter-revision", "shenbi-state-settling"], skills
 
@@ -311,7 +314,7 @@ def test_per_chapter_reject_queues_settle_redispatch_with_staging(tmp_path, monk
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _fake_dispatch)
 
     clear_checkpoint(state, ReviewDecision.REJECT)  # spec #125 rule 4: slot empty before a resume
-    ran = cli_mod._execute_pending_re_dispatches(state, tmp_path)
+    ran = checkpoint_flow.execute_pending_re_dispatches(state, tmp_path)
     assert ran is True
     assert calls == [
         ("shenbi-chapter-revision", False),
@@ -333,6 +336,7 @@ def test_cmd_review_triggered_escalation_feedback_routes_to_failing_skill(tmp_pa
     """
     import argparse
 
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline import cli as cli_mod
     from shenbi.pipeline.state import PipelinePhase
 
@@ -351,8 +355,8 @@ def test_cmd_review_triggered_escalation_feedback_routes_to_failing_skill(tmp_pa
         "timestamp": "2026-10-08T00:00:00Z",
     }
 
-    monkeypatch.setattr(cli_mod, "load_state", lambda pd: state)
-    monkeypatch.setattr(cli_mod, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
 
     fb = tmp_path / "fb.md"
