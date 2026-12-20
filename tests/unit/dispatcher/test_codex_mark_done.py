@@ -84,3 +84,34 @@ class TestCodexMarkDone:
             assert not any("shenbi-progress" in str(part) for part in cmd), (
                 f"shenbi-progress subprocess still called: {cmd}"
             )
+
+    def test_score_subprocess_uses_score_subcommand(self, tmp_path):
+        """The dispatcher calls shenbi-score through its score subcommand and
+        keeps recording the emitted final_score.
+        """
+        round_dir = tmp_path / "round-003"
+        round_dir.mkdir()
+        (round_dir / "t1-reports").mkdir()
+        raw_file = round_dir / "t1-reports" / "shenbi-worldbuilding-generative-scores-subagent.raw"
+        raw_file.write_text('{"1": 90}', encoding="utf-8")
+
+        captured_cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            captured_cmds.append(list(cmd))
+
+            class FakeResult:
+                returncode = 0
+                stdout = json.dumps({"final_score": 90})
+                stderr = ""
+
+            return FakeResult()
+
+        with patch("shenbi.dispatcher.modes.codex.subprocess.run", side_effect=fake_run):
+            rc = dispatch_codex("shenbi-worldbuilding", "generative", round_dir, "p", "a")
+
+        assert rc == 0
+        score_cmd = next(cmd for cmd in captured_cmds if "shenbi-score" in cmd)
+        assert score_cmd[score_cmd.index("shenbi-score") + 1] == "score"
+        progress = json.loads((round_dir / "progress.json").read_text(encoding="utf-8"))
+        assert progress["skills"]["shenbi-worldbuilding"]["generative"]["score"] == 90

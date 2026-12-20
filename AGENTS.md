@@ -46,7 +46,7 @@ Use entry points (not `python3 tests/X.py`):
 - `shenbi-validate G0 <seed>` — Gate 0: environment check
 - `shenbi-validate G2 <files> <type>` — Gate 2: output validation
 - `shenbi-validate G4 <skill> <files>` — Gate 4: skill-specific structural check
-- `shenbi-score <rubric> <scores.json> --test-type generative` — Score output
+- `shenbi-score score <rubric> <scores.json> --test-type generative` — Score output
 - `shenbi-phase start <phase> --round-dir <dir>` — Phase state machine
 - `shenbi-dispatch <skill> <test_type> <round_dir> <prompt>` — Sub-agent dispatch
 - `pipeline override-resonance <dir> <chapter> --overall N [--dims 情感落地=a,…] [--note …]` — Mark a resonance trend row human_overridden (spec #106 T3)
@@ -106,7 +106,7 @@ missing from the file, the escape hatch returns the full file + logs WARN.
 
 ### Testing
 
-Three-tier framework: **T1** per-skill (generative/bug-hunt/clean), **T2** phase chains, **T3** end-to-end pipelines. All scored 0–100 via `shenbi-score` with `--test-type` dimension filtering.
+Three-tier framework: **T1** per-skill (generative/bug-hunt/clean), **T2** phase chains, **T3** end-to-end pipelines. All scored 0–100 via `shenbi-score score` with `--test-type` dimension filtering.
 
 Thresholds: **≥94** for tier advancement, **≥90** for individual test pass, **100** as convergence target. Gates G0–G7 enforce quality at every stage—no gate can be skipped. Scoring MUST use an independent subagent (G3.4); dispatcher-scored results are invalid.
 

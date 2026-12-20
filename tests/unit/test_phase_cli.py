@@ -112,7 +112,7 @@ class TestScoringTypeGuard:
         import sys as _sys
 
         r = subprocess.run(
-            [_sys.executable, "-m", "shenbi.scoring", "--gate-only", "G2", "--type"],
+            [_sys.executable, "-m", "shenbi.scoring", "gate-only", "G2", "--type"],
             capture_output=True,
             text=True,
             timeout=120,
