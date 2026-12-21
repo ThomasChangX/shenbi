@@ -4396,7 +4396,9 @@ def _dispatch_via_ide(
             False,
             -1,
             "",
-            _no_files_stderr(output_paths, {f.path: f.content for f in ide_parsed}, None),
+            _no_files_stderr(
+                output_paths, {f.path: f.content for f in ide_parsed}, ctx.outputs_override
+            ),
         )
 
     missing = [p for p in output_paths if "*" not in p and not (project_dir / p).exists()]
