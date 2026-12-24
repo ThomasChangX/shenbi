@@ -4420,8 +4420,10 @@ def _run_audit_wave_step(
     # G4: every core and genre report, over the files the skill owes for this
     # chapter (the wave ran no gate — only the serial step loop did). A
     # bundle skill writes its follower reports only when the bundle has one.
-    # chapter/phase record each verdict in the gate manifest.
-    _g4_failed_skills: set[str] = set()
+    # chapter/phase record each verdict in the gate manifest. A verdict other
+    # than PASS is disclosed here and in the manifest only — it does not hold
+    # the cursor: a G4-failed product is not re-dispatched on retry, so
+    # holding would only spend the retry budget before escalating.
     for task in core_tasks + genre_tasks:
         _files = (
             list(task.all_output_paths())
@@ -4431,15 +4433,14 @@ def _run_audit_wave_step(
         _g4 = run_gate_g4(task.skill, _files, project_dir, chapter=chapter, phase="chapter_loop")
         if gate_passed(_g4):
             continue
-        log.warning(
+        _emit = log.error if _g4.get("status") == GateStatus.FAIL else log.warning
+        _emit(
             "parallel_wave_g4_failed",
             chapter=chapter,
             skill=task.skill,
             status=_g4.get("status"),
             must_fix=_g4.get("must_fix", []),
         )
-        if _g4.get("status") == GateStatus.FAIL and task.skill in core_skills:
-            _g4_failed_skills.add(task.skill)
 
     # Record review steps as done — EXCEPT those
     # whose dispatch failed (fixcheck ch2: the character group failed on
@@ -4470,7 +4471,7 @@ def _run_audit_wave_step(
         if step.is_audit
         and _fail_findings_for_reports(audit_report_paths(chapter, step.skill), project_dir)
     }
-    _not_done = _failed_audit_skills | _invalid_audit_skills | _g4_failed_skills
+    _not_done = _failed_audit_skills | _invalid_audit_skills
     for i in range(_FIRST_AUDIT_IDX, _LAST_AUDIT_IDX + 1):
         if i < len(CHAPTER_STEPS) and CHAPTER_STEPS[i].skill not in _not_done:
             state.add_step_done(chapter, CHAPTER_STEPS[i].skill)
@@ -4512,9 +4513,9 @@ def _run_audit_wave_step(
             bool(result.success), hard, list(task.all_output_paths()), project_dir
         )
 
-    # A core audit that failed to dispatch, left an invalid product or failed
-    # its gate holds the cursor on the wave: no per-n close, no revision step.
-    # The retry/escalation path is the serial step's. Genre-circle audits are
+    # A core audit that failed to dispatch or left an invalid product holds
+    # the cursor on the wave: no per-n close, no revision step. The
+    # retry/escalation path is the serial step's. Genre-circle audits are
     # not fixed steps — a failure there stays disclosed in the consolidation.
     _blocked = next((s for s in CHAPTER_STEPS if s.is_audit and s.skill in _not_done), None)
     if _blocked is not None:
