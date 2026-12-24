@@ -93,6 +93,9 @@ def test_audit_wave_regime(tmp_path: Path) -> None:
             "dispatch_serial_reviews",
             side_effect=lambda tasks, pd, state=None: _results_for(tasks),
         ),
+        # the wave gates every core/genre report (G4); dispatch is stubbed,
+        # so no report exists for the real gate to read.
+        patch.object(cl, "run_gate_g4", lambda *a, **kw: dict(_G4_PASS)),
         patch.object(cl, "_parse_and_persist_resonance"),
         patch.object(cl, "route_revision_after_resonance"),
         patch.object(cl, "write_audit_aggregate"),

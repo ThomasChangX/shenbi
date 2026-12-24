@@ -210,9 +210,9 @@ class TestRunAuditLayer:
     def test_critical_in_content_sets_flag(self, mock_disp, mock_g4, tmp_project: Path):
         mock_disp.return_value = DispatchResult(True, 0, "ok", "")
         mock_g4.return_value = {"status": "PASS"}
-        audit_dir = tmp_project / AUDIT_DIR
-        audit_dir.mkdir()
-        (audit_dir / "chapter-6-chapter-pattern.md").write_text(
+        # chapter-pattern's contract writes its report to outline/, not audits/
+        (tmp_project / "outline").mkdir()
+        (tmp_project / "outline" / "chapter_patterns.md").write_text(
             "# Pattern Review\n\n**CRITICAL**: repetitive chapter type.\n"
         )
         result = run_audit_layer(tmp_project, 6, {})
@@ -220,6 +220,7 @@ class TestRunAuditLayer:
         assert result.blocking_found is False
         assert len(result.issues) == 1
         assert result.issues[0]["severity"] == "CRITICAL"
+        assert result.issues[0]["file"] == "outline/chapter_patterns.md"
 
     @patch(PATCH_G4)
     @patch(PATCH_DISPATCH)
@@ -281,7 +282,7 @@ class TestRunAuditLayer:
         mock_g4.return_value = {"status": "PASS"}
         result = run_audit_layer(tmp_project, 12, {"audit_dimensions": {"texture": False}})
         assert mock_disp.call_count == 1  # chapter-pattern only
-        assert "chapter-12-chapter-pattern" in result.audit_reports[0]
+        assert result.audit_reports == ["outline/chapter_patterns.md"]
 
     @patch(PATCH_G4)
     @patch(PATCH_DISPATCH)
@@ -304,6 +305,48 @@ class TestRunAuditLayer:
         result = run_audit_layer(tmp_project, 1, gc)
         assert result.blocking_found is False
         assert result.critical_found is False
+
+
+class TestAuditLayerReportPaths:
+    """The audit layer gates and scans what each skill's contract says it
+    writes. chapter-pattern declares outline/chapter_patterns.md and a
+    context JSON — the convention audits/chapter-N-chapter-pattern.md is a
+    path no skill writes, so gating it failed every milestone chapter and
+    left the real report unchecked. The follower (``{N+1}``) form is left
+    out: a boundary dispatch covers one chapter.
+    """
+
+    @pytest.mark.parametrize(
+        ("chapter", "skill", "genre_config", "expected"),
+        [
+            (
+                6,
+                "shenbi-chapter-pattern",
+                {},
+                ["outline/chapter_patterns.md", "context/chapter-pattern-input-6.json"],
+            ),
+            (24, "shenbi-review-long-span", {}, ["audits/chapter-24-long-span.md"]),
+            (
+                7,
+                "shenbi-review-era",
+                {"audit_dimensions": {"era": True}},
+                ["audits/chapter-7-era.md"],
+            ),
+        ],
+    )
+    def test_g4_runs_on_the_contract_products(
+        self, tmp_project: Path, chapter, skill, genre_config, expected
+    ):
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")),
+            patch(PATCH_G4, return_value={"status": "PASS"}) as g4,
+        ):
+            run_audit_layer(tmp_project, chapter, genre_config)
+        gated = [c for c in g4.call_args_list if c.args[0] == skill]
+        assert len(gated) == 1, skill
+        assert gated[0].args[1] == expected
+        # chapter + phase are what record the verdict in the gate manifest
+        assert gated[0].kwargs == {"chapter": chapter, "phase": "chapter_loop"}
 
 
 class TestAuditResultDefaults:
