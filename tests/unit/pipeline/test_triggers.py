@@ -592,7 +592,7 @@ class TestGenreConfigGovernanceWiring:
 
     def _seed_old(self, tmp_path):
         cfg = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
-        cfg["auditDimensions"]["texture"] = True
+        cfg["audit_dimensions"]["texture"] = True
         (tmp_path / "genre-config.json").write_text(json.dumps(cfg), encoding="utf-8")
         return cfg
 
@@ -601,14 +601,14 @@ class TestGenreConfigGovernanceWiring:
     def test_rejected_update_rolls_back(self, mock_disp, mock_g4, tmp_path):
         cfg = self._seed_old(tmp_path)
         bad = copy.deepcopy(cfg)
-        bad["auditDimensions"]["texture"] = False
+        bad["audit_dimensions"]["texture"] = False
         # sidecar 存在但 rationale < 50 字（真实 skill 输出形态）
         sidecar = {
             "$schema": "shenbi-decisions-v1",
             "skill": "shenbi-genre-config",
             "selections": [
                 {
-                    "target": "auditDimensions.texture",
+                    "target": "audit_dimensions.texture",
                     "selected": ["disabled"],
                     "basis": "manual_override",
                     "rationale": "太短了",
@@ -633,7 +633,7 @@ class TestGenreConfigGovernanceWiring:
         assert state.last_trigger_failure is not None
         assert state.last_trigger_failure["stage"] == "governance"
         now = json.loads((tmp_path / "genre-config.json").read_text(encoding="utf-8"))
-        assert now["auditDimensions"]["texture"] is True
+        assert now["audit_dimensions"]["texture"] is True
         assert not (tmp_path / "config-change-log.jsonl").exists()
         assert not (tmp_path / "genre-config-decisions.json").exists()
 
@@ -642,7 +642,7 @@ class TestGenreConfigGovernanceWiring:
     def test_sidecar_missing_rolls_back(self, mock_disp, mock_g4, tmp_path):
         cfg = self._seed_old(tmp_path)
         bad = copy.deepcopy(cfg)
-        bad["auditDimensions"]["texture"] = False
+        bad["audit_dimensions"]["texture"] = False
 
         def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(json.dumps(bad), encoding="utf-8")
@@ -655,7 +655,7 @@ class TestGenreConfigGovernanceWiring:
         ok = run_triggered_skills(state, tmp_path, chapter=6, result=result)
         assert ok is False
         now = json.loads((tmp_path / "genre-config.json").read_text(encoding="utf-8"))
-        assert now["auditDimensions"]["texture"] is True
+        assert now["audit_dimensions"]["texture"] is True
         assert not (tmp_path / "config-change-log.jsonl").exists()
 
     @patch("shenbi.pipeline.triggers.run_gate_g4")
@@ -663,13 +663,13 @@ class TestGenreConfigGovernanceWiring:
     def test_valid_update_appends_trail(self, mock_disp, mock_g4, tmp_path):
         cfg = self._seed_old(tmp_path)
         good = copy.deepcopy(cfg)
-        good["auditDimensions"]["texture"] = False
+        good["audit_dimensions"]["texture"] = False
         sidecar = {
             "$schema": "shenbi-decisions-v1",
             "skill": "shenbi-genre-config",
             "selections": [
                 {
-                    "target": "auditDimensions.texture",
+                    "target": "audit_dimensions.texture",
                     "selected": ["disabled"],
                     "basis": "manual_override",
                     "rationale": "替代检测机制说明：停用 texture 自动审计后改为每卷手动感官密度复查，复查按既定 checklist 逐项执行并在 audits 目录留痕，复查结果进入卷级复盘",
@@ -692,7 +692,7 @@ class TestGenreConfigGovernanceWiring:
         ok = run_triggered_skills(state, tmp_path, chapter=6, result=result)
         assert ok is True
         trail = (tmp_path / "config-change-log.jsonl").read_text(encoding="utf-8")
-        assert "auditDimensions.texture" in trail
+        assert "audit_dimensions.texture" in trail
 
 
 class TestMalformedSnapshotRollback:
@@ -704,7 +704,7 @@ class TestMalformedSnapshotRollback:
 
         def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(
-                json.dumps({"auditDimensions": {}}), encoding="utf-8"
+                json.dumps({"audit_dimensions": {}}), encoding="utf-8"
             )
             return DispatchResult(True, 0, "ok", "")
 
@@ -724,7 +724,7 @@ class TestMalformedSnapshotRollback:
     @patch("shenbi.pipeline.triggers.dispatch_skill")
     def test_no_preexisting_config_unlinks_written_config(self, mock_disp, mock_g4, tmp_path):
         """Snapshot is None branch: rejected update leaves nothing on disk."""
-        bad = {"auditDimensions": {"texture": False}}
+        bad = {"audit_dimensions": {"texture": False}}
 
         def fake_dispatch(skill, project_dir, prompt, **kwargs):
             (Path(project_dir) / "genre-config.json").write_text(json.dumps(bad), encoding="utf-8")

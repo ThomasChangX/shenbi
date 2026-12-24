@@ -330,7 +330,7 @@ def test_g6_g61_passes_with_sufficient_chapters(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
 
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -351,7 +351,7 @@ def test_g6_g66_passes_when_no_ghosts(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
 
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -379,7 +379,7 @@ def test_g6_volume_boundary_passes_with_chapters(tmp_path: Path) -> None:
     round_dir.mkdir()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -784,7 +784,7 @@ def test_g611_missing_ending_hook_on_non_final_volume(tmp_path: Path) -> None:
     round_dir.mkdir()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )

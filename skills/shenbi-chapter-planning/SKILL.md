@@ -238,7 +238,7 @@ chapter_role: 高潮
 
 chapter_type: battle
 
-> 选填。内容型取 `genre-config.json → chapterTypes` 词表（battle/dialogue/political_intrigue/training/memorial 等——memorial 为铭记章专用档，调制规则见 drafting 创作原则 7）；drafting 的章型调制以此行 + chapter_role 为键（见 drafting 创作原则 7）。缺省 = 仅按 chapter_role 调制。
+> 选填。内容型取 `genre-config.json → chapter_types` 词表（battle/dialogue/political_intrigue/training/memorial 等——memorial 为铭记章专用档，调制规则见 drafting 创作原则 7）；drafting 的章型调制以此行 + chapter_role 为键（见 drafting 创作原则 7）。缺省 = 仅按 chapter_role 调制。
 
 emotion_tone: 悲
 

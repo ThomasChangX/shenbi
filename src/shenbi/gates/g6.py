@@ -58,7 +58,7 @@ def gate_G6(
     nj = pd / "novel.json"
     if nj.exists():
         _nj = jload(str(nj))
-        target_words = _nj.get("target_word_count") or _nj.get("target_words", 100000)
+        target_words = _nj.get("target_word_count", 100000)
     else:
         target_words = 100000
     gc = pd / "genre-config.json"

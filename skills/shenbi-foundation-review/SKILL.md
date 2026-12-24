@@ -219,7 +219,7 @@ digraph foundation_review {
 | 反转/新颖度（核心设定存在 ≥1 处对题材套路的颠覆或新颖组合） | 5 | X | [文件:段落] | [≤1句] |
 | **小计** | **10** | **XX** | | |
 
-**评分程序：** 读取 `genre-config.json` 的 `tropeInventory`，将 `outline/story_frame.md` 的弧节拍对照每个套路的 `signatures`；**违规的唯一口径是「单条 trope」的 signatures 命中次数 > `overuse_threshold`（per-trope 计数）**——「出现了多少条 trope 类型」不是违规口径（类型可以全部出现而每条命中都很低，probe15 曾在同一报告里两处口径互斥）。命中超阈 → 套路依赖度扣分，缺陷表逐条列出：trope 名 + 命中次数 + 命中的节拍/文件段落 + `rewrite_hint` 指名改哪个文件哪个小节（无定位的「至少改写一处」建议只会让修订循环空转）。维度明细与缺陷表必须用同一份计数。
+**评分程序：** 读取 `genre-config.json` 的 `trope_inventory`，将 `outline/story_frame.md` 的弧节拍对照每个套路的 `signatures`；**违规的唯一口径是「单条 trope」的 signatures 命中次数 > `overuse_threshold`（per-trope 计数）**——「出现了多少条 trope 类型」不是违规口径（类型可以全部出现而每条命中都很低，probe15 曾在同一报告里两处口径互斥）。命中超阈 → 套路依赖度扣分，缺陷表逐条列出：trope 名 + 命中次数 + 命中的节拍/文件段落 + `rewrite_hint` 指名改哪个文件哪个小节（无定位的「至少改写一处」建议只会让修订循环空转）。维度明细与缺陷表必须用同一份计数。
 
 ### 总评
 

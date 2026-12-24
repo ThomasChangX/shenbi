@@ -56,7 +56,7 @@ _CONSTRUCTED: tuple[str, ...] = (
     "G4.XC.pov_break:chapter-2.md:POV 人称断裂",
     "G4.XC.narration_name:chapter-20.md:别名",
     "G4.cd.prop_handoff:「灯」交接语境",
-    "G4.gc.genre-config.json:fatigueWords: 3 禁用词",
+    "G4.gc.genre-config.json:fatigue_words: 3 禁用词",
 )
 
 

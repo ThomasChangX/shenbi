@@ -17,10 +17,10 @@ from shenbi.gates.g4.shadow import apply_shadow, check_id, demote_must_fix
 GENRE_CFG = {
     "version": "1",
     "approval": {"decision": "approved"},
-    "auditDimensions": {f"d{i}": True for i in range(5)},
-    "chapterTypes": {f"t{i}": True for i in range(6)},
-    "customRules": [],
-    "fatigueWords": {"禁用": []},
+    "audit_dimensions": {f"d{i}": True for i in range(5)},
+    "chapter_types": {f"t{i}": True for i in range(6)},
+    "custom_rules": [],
+    "fatigue_words": {"forbidden": []},
     "pacing": {"core_motif_touch": {"max_gap": 6, "shadow": True}},
     "updated": "",
     "market_params": {

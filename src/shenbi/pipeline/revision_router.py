@@ -16,6 +16,7 @@ Decision tree (spec §6.3, spec #106 r3 wiring)::
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import glob as glob_module
 import re
@@ -349,7 +350,7 @@ def dispatch_escalation(
                 (
                     f"# 升级审查报告（机器兜底生成）\n\n"
                     f"**触发上下文**: {context or 'n/a'}\n"
-                    f"**生成时间**: {datetime.now(UTC).isoformat()}\n\n"
+                    f"**生成时间**: {now_iso()}\n\n"
                     f"## 失败明细（来自重试状态的逐次 gate 记录）\n\n"
                     f"{details or '（无明细传入——见 pipeline 日志）'}\n\n"
                     f"> 注：escalation-review 技能派发"

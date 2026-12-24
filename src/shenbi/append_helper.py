@@ -8,6 +8,7 @@ appenders and replacers on one directory mutually exclude.
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import json
 import os
@@ -29,7 +30,7 @@ def append_jsonl(
 ) -> None:
     """Append one JSON record with a timestamp, fsync, under the directory lock."""
     stamped = dict(record)
-    stamped.setdefault(timestamp_field, datetime.now(UTC).isoformat(timespec="seconds"))
+    stamped.setdefault(timestamp_field, now_iso())
     line = json.dumps(stamped, ensure_ascii=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)  # write-path only (T407)
     lock_fd, lockfile = acquire_write_lock(path)

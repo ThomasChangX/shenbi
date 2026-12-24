@@ -1,3 +1,4 @@
+from shenbi.safe_write import now_iso as _now_iso
 import json
 import os
 import sys
@@ -130,10 +131,8 @@ def record_gate_result(
         skill_data = chapter_data.setdefault(skill, {})
 
         # Record timestamped entry
-        import datetime
-
         entry = {
-            "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
+            "timestamp": _now_iso(),
             "gate": gate,
             "result": result,
         }

@@ -21,7 +21,7 @@ from typing import Any
 
 from shenbi.contracts.severity import SECTION_HEADER_RE
 from shenbi.cost.ledger import TokenLedger
-from shenbi.gates.shared import word_count_md
+from shenbi.gates.shared import total_chars_md_text
 from shenbi.pipeline.audit_aggregate import FindingUnit, extract_finding_units
 from shenbi.pipeline.chapter_loop import bundle_chapters, committed_chapter_anchor
 from shenbi.skill_utils.drift_detection.compute_drift import (
@@ -233,7 +233,7 @@ def chapter_verdicts(
         reasons: list[str] = []
         path = project_dir / "chapters" / f"chapter-{ch}.md"
         present = path.exists()
-        cjk = word_count_md(path) if present else 0
+        cjk = total_chars_md_text(path.read_text(encoding="utf-8")) if present else 0
         if not present:
             reasons.append(f"chapter-{ch}.md main file missing (0-word false-pass guard)")
         cs = raw_states.get(str(ch))
@@ -854,7 +854,7 @@ def emit_ledger_rows(project_dir: Path, n: int, m: int) -> list[str]:
     ]
     for ch in range(n, m + 1):
         path = project_dir / "chapters" / f"chapter-{ch}.md"
-        cjk = word_count_md(path) if path.exists() else 0
+        cjk = total_chars_md_text(path.read_text(encoding="utf-8")) if path.exists() else 0
         row = rows.get(ch)
         res = row.overall if row else "待测"
         n_retry = retries.get(ch, 0)

@@ -42,7 +42,7 @@ contract:
 
 **已退役正文**（历史描述，现行职责由 shenbi-review-group-plan 承接）：历史上面向检查伏笔账本兑现、培育间隔合规、距离上限约束、密度预算、支线活跃度。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 6 或 24 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 6 或 24 时激活。
 
 > If `truth/pending_hooks.md` is empty or missing, report explicitly that no hook ledger data was found — do NOT auto-PASS. Direct the human partner to populate it via `shenbi-foreshadowing-plant` (Phase 3).
 

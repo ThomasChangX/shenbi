@@ -39,7 +39,7 @@ _CHAPTER_FILE_RE = re.compile(r"chapter-(\d+)\.md")
 
 
 def _thresholds(project_dir: Path) -> dict[str, float]:
-    """genre-config market_params.styleFingerprint overrides onto DEFAULTS."""
+    """genre-config market_params.style_fingerprint overrides onto DEFAULTS."""
     out = dict(DEFAULTS)
     gc = project_dir / "genre-config.json"
     if not gc.is_file():
@@ -50,7 +50,7 @@ def _thresholds(project_dir: Path) -> dict[str, float]:
         block = (
             json.loads(gc.read_text(encoding="utf-8"))
             .get("market_params", {})
-            .get("styleFingerprint", {})
+            .get("style_fingerprint", {})
         )
     except ValueError:
         return out

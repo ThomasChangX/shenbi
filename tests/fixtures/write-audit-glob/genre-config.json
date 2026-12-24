@@ -1,8 +1,8 @@
 {
   "version": "1.0",
   "updated": "2026-07-19",
-  "fatigueWords": {
-    "禁用": [
+  "fatigue_words": {
+    "forbidden": [
       "心中暗道",
       "不由得想到",
       "眸光一闪",
@@ -12,7 +12,7 @@
       "脑海中浮现",
       "瞳孔骤然收缩"
     ],
-    "慎用": [
+    "caution": [
       "眼中闪过一丝",
       "不禁感慨",
       "微微一笑",
@@ -24,7 +24,7 @@
       "眉头微皱",
       "心如止水"
     ],
-    "替换建议": {
+    "replacements": {
       "心中暗道": ["暗自盘算", "心里打定主意"],
       "不由得想到": ["念头一转", "忽然想起"],
       "眸光一闪": ["视线一凝", "目光顿住"],
@@ -46,12 +46,12 @@
     }
   },
   "pacing": {
-    "softRange": 0.15,
-    "hardRange": 0.30,
-    "minChaptersPerCycle": 8,
-    "maxChaptersPerCycle": 15
+    "soft_range": 0.15,
+    "hard_range": 0.30,
+    "min_chapters_per_cycle": 8,
+    "max_chapters_per_cycle": 15
   },
-  "chapterTypes": {
+  "chapter_types": {
     "battle": { "maxConsecutive": 2, "warningThreshold": 3 },
     "dialogue": { "maxConsecutive": 3, "warningThreshold": 4 },
     "exploration": { "maxConsecutive": 2, "warningThreshold": 3 },
@@ -61,7 +61,7 @@
     "twist": { "maxConsecutive": 1, "warningThreshold": 2 },
     "emotional": { "maxConsecutive": 2, "warningThreshold": 3 }
   },
-  "auditDimensions": {
+  "audit_dimensions": {
     "antiAi": true,
     "character": true,
     "motivation": true,
@@ -73,7 +73,7 @@
     "dialogue": true,
     "texture": true
   },
-  "customRules": [
+  "custom_rules": [
     {
       "id": "rule-001",
       "description": "知识金手指必须有明确代价或限制（冷却、消耗、副作用、知识盲区等），禁止无限制的 Deus ex machina。",
@@ -109,6 +109,6 @@
     "reviewer": "pipeline-autonomous",
     "decision": "approved",
     "date": "2026-07-19",
-    "note": "Pipeline 自主执行生成（PIPELINE MODE）。将 worldbuilding 创建的 stub 细化为完整 genre-config.json。建议人类合作者在下一检查点复核 fatigueWords 与 customRules 后再大规模投入写作。"
+    "note": "Pipeline 自主执行生成（PIPELINE MODE）。将 worldbuilding 创建的 stub 细化为完整 genre-config.json。建议人类合作者在下一检查点复核 fatigue_words 与 custom_rules 后再大规模投入写作。"
   }
 }

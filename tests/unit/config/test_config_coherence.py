@@ -18,7 +18,7 @@ from shenbi.config.config_coherence import (
 
 def _seed_genre_config(tmp_path: Path) -> Path:
     cfg = {
-        "auditDimensions": {"texture": True, "dialogue": True, "antiAi": True},
+        "audit_dimensions": {"texture": True, "dialogue": True, "antiAi": True},
         "resonance_global_floor": 65,
     }
     p = tmp_path / "genre-config.json"
@@ -29,14 +29,14 @@ def _seed_genre_config(tmp_path: Path) -> Path:
 class TestUpdateGenreConfig:
     def test_non_critical_dim_can_be_disabled_without_rationale(self, tmp_path):
         _seed_genre_config(tmp_path)
-        update_genre_config(tmp_path, {"auditDimensions.dialogue": False}, rationale="none needed")
+        update_genre_config(tmp_path, {"audit_dimensions.dialogue": False}, rationale="none needed")
         cfg = json.loads((tmp_path / "genre-config.json").read_text(encoding="utf-8"))
-        assert cfg["auditDimensions"]["dialogue"] is False
+        assert cfg["audit_dimensions"]["dialogue"] is False
 
     def test_critical_dim_requires_long_rationale(self, tmp_path):
         _seed_genre_config(tmp_path)
         with pytest.raises(ConfigError) as exc:
-            update_genre_config(tmp_path, {"auditDimensions.texture": False}, rationale="too short")
+            update_genre_config(tmp_path, {"audit_dimensions.texture": False}, rationale="too short")
         assert "texture" in str(exc.value)
         assert ">= 50 char" in str(exc.value)
 
@@ -46,9 +46,9 @@ class TestUpdateGenreConfig:
             "Disabled because we switched to the shenbi-review-sensory skill which "
             "covers the same sensory-detail detection surface (E34 mitigation)."
         )
-        update_genre_config(tmp_path, {"auditDimensions.texture": False}, rationale=long_rationale)
+        update_genre_config(tmp_path, {"audit_dimensions.texture": False}, rationale=long_rationale)
         cfg = json.loads((tmp_path / "genre-config.json").read_text(encoding="utf-8"))
-        assert cfg["auditDimensions"]["texture"] is False
+        assert cfg["audit_dimensions"]["texture"] is False
 
     def test_audit_trail_entry_appended(self, tmp_path):
         _seed_genre_config(tmp_path)
@@ -86,19 +86,19 @@ class TestRule1BypassVectors:
         _real_config(tmp_path)
         victim = dict.fromkeys(("texture", "antiAi", "continuity"), False)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions": victim}, rationale="none")
+            update_genre_config(tmp_path, {"audit_dimensions": victim}, rationale="none")
 
     def test_falsy_zero_blocked(self, tmp_path):
         # antiAi is True in the real fixture (texture is already false there)
         _real_config(tmp_path)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions.antiAi": 0}, rationale="none")
+            update_genre_config(tmp_path, {"audit_dimensions.antiAi": 0}, rationale="none")
 
     def test_snake_case_key_blocked(self, tmp_path):
         # Strip camelCase first: with camel present, the snake write is a
         # camel-wins no-op (declared merge semantics), not a bypass.
         cfg = _real_config(tmp_path)
-        del cfg["auditDimensions"]
+        del cfg["audit_dimensions"]
         (tmp_path / "genre-config.json").write_text(json.dumps(cfg), encoding="utf-8")
         with pytest.raises(ConfigError):
             update_genre_config(tmp_path, {"audit_dimensions.antiAi": False}, rationale="none")
@@ -106,13 +106,13 @@ class TestRule1BypassVectors:
     def test_malformed_scalar_change_blocked(self, tmp_path):
         _real_config(tmp_path)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions": False}, rationale=_LONG)
+            update_genre_config(tmp_path, {"audit_dimensions": False}, rationale=_LONG)
 
     def test_valid_disable_with_rationale_passes(self, tmp_path):
         _real_config(tmp_path)
-        update_genre_config(tmp_path, {"auditDimensions.texture": False}, rationale=_LONG)
+        update_genre_config(tmp_path, {"audit_dimensions.texture": False}, rationale=_LONG)
         trail = (tmp_path / AUDIT_TRAIL_NAME).read_text(encoding="utf-8")
-        assert '"key": "auditDimensions.texture"' in trail
+        assert '"key": "audit_dimensions.texture"' in trail
 
 
 class TestRule2TypeGuard:
@@ -137,13 +137,13 @@ class TestTwoPhaseCommit:
         with pytest.raises(ConfigError):
             update_genre_config(
                 tmp_path,
-                {"auditDimensions.dialogue": False, "auditDimensions.antiAi": False},
+                {"audit_dimensions.dialogue": False, "audit_dimensions.antiAi": False},
                 rationale="short",
             )
         assert not (tmp_path / AUDIT_TRAIL_NAME).exists()
         cfg = json.loads((tmp_path / "genre-config.json").read_text(encoding="utf-8"))
-        assert cfg["auditDimensions"]["dialogue"] is True
-        assert cfg["auditDimensions"]["antiAi"] is True
+        assert cfg["audit_dimensions"]["dialogue"] is True
+        assert cfg["audit_dimensions"]["antiAi"] is True
 
 
 class TestDeltaSemantics:
@@ -151,17 +151,17 @@ class TestDeltaSemantics:
         """audit-T1 C1: omission-shape whole-key overwrite drops critical dims."""
         _real_config(tmp_path)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions": {"dialogue": True}}, rationale="none")
+            update_genre_config(tmp_path, {"audit_dimensions": {"dialogue": True}}, rationale="none")
 
     def test_benign_change_with_preexisting_disabled_critical_ok(self, tmp_path):
         """audit-T1 I1: pre-existing texture=false must not block dialogue change."""
         _real_config(tmp_path)  # fixture has texture: false
-        update_genre_config(tmp_path, {"auditDimensions.dialogue": False}, rationale="none needed")
+        update_genre_config(tmp_path, {"audit_dimensions.dialogue": False}, rationale="none needed")
 
     def test_none_rationale_is_configerror_not_typeerror(self, tmp_path):
         _real_config(tmp_path)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions.antiAi": False}, rationale=None)  # type: ignore[arg-type]
+            update_genre_config(tmp_path, {"audit_dimensions.antiAi": False}, rationale=None)  # type: ignore[arg-type]
 
 
 class TestAuditT1EdgeFixes:
@@ -178,56 +178,56 @@ class TestAuditT1EdgeFixes:
     def test_scalar_intermediate_dotted_write_is_configerror(self, tmp_path):
         _real_config(tmp_path)
         (tmp_path / "genre-config.json").write_text(
-            json.dumps({"auditDimensions": False}), encoding="utf-8"
+            json.dumps({"audit_dimensions": False}), encoding="utf-8"
         )
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions.texture": True}, rationale="none")
+            update_genre_config(tmp_path, {"audit_dimensions.texture": True}, rationale="none")
 
     def test_whitespace_only_rationale_blocked(self, tmp_path):
         _real_config(tmp_path)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"auditDimensions.antiAi": False}, rationale=" " * 60)
+            update_genre_config(tmp_path, {"audit_dimensions.antiAi": False}, rationale=" " * 60)
 
 
 class TestGovernGenreConfigChange:
     def _pair(self, tmp_path):
         cfg = _real_config(tmp_path)
         # 真实 fixture 的 texture 本为 false；治理测试需要 enabled→disabled 方向
-        cfg["auditDimensions"]["texture"] = True
+        cfg["audit_dimensions"]["texture"] = True
         (tmp_path / "genre-config.json").write_text(json.dumps(cfg), encoding="utf-8")
         return cfg, copy.deepcopy(cfg)
 
     def test_disable_critical_without_rationale_rejected(self, tmp_path):
         old, new = self._pair(tmp_path)
-        new["auditDimensions"]["texture"] = False
+        new["audit_dimensions"]["texture"] = False
         with pytest.raises(ConfigError):
             govern_genre_config_change(tmp_path, old, new, rationale="short")
 
     def test_delete_critical_key_rejected(self, tmp_path):
         old, new = self._pair(tmp_path)
-        del new["auditDimensions"]["texture"]
+        del new["audit_dimensions"]["texture"]
         with pytest.raises(ConfigError):
             govern_genre_config_change(tmp_path, old, new, rationale="short")
 
     def test_old_missing_new_false_rejected(self, tmp_path):
         old, new = self._pair(tmp_path)
-        del old["auditDimensions"]["antiAi"]
-        new["auditDimensions"]["antiAi"] = False
+        del old["audit_dimensions"]["antiAi"]
+        new["audit_dimensions"]["antiAi"] = False
         with pytest.raises(ConfigError):
             govern_genre_config_change(tmp_path, old, new, rationale="short")
 
     def test_rationale_over_500_rejected(self, tmp_path):
         old, new = self._pair(tmp_path)
-        new["auditDimensions"]["texture"] = False
+        new["audit_dimensions"]["texture"] = False
         with pytest.raises(ConfigError):
             govern_genre_config_change(tmp_path, old, new, rationale="y" * 501)
 
     def test_valid_change_appends_trail(self, tmp_path):
         old, new = self._pair(tmp_path)
-        new["auditDimensions"]["texture"] = False
+        new["audit_dimensions"]["texture"] = False
         govern_genre_config_change(tmp_path, old, new, rationale=_LONG)
         trail = (tmp_path / AUDIT_TRAIL_NAME).read_text(encoding="utf-8")
-        assert '"key": "auditDimensions.texture"' in trail
+        assert '"key": "audit_dimensions.texture"' in trail
 
     def test_no_dim_change_no_trail(self, tmp_path):
         old, new = self._pair(tmp_path)

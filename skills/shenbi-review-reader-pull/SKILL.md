@@ -43,7 +43,7 @@ contract:
 
 **已退役正文**（历史描述，现行职责由 shenbi-review-group-craft 承接）：历史上面向检查章节开头钩子强度、章尾悬念、读者期待管理。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 32 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 32 时激活。
 
 > 与 `shenbi-review-foreshadowing` 区别：伏笔审计检查"伏笔池中伏笔的兑现与培育"，本审计检查"读者追读冲动的即时刺激"。
 

@@ -4,7 +4,7 @@ The directives channel is opt-in but must not be a blank-page problem: a new
 project gets a WORKING universal default seeded at ``pipeline-init`` — a
 commercial web-novel band that raises the converged 7.6-char short-sentence
 equilibrium toward the 起点/番茄 mainstream while staying INSIDE every hard
-gate (transition words / AI markers / fatigueWords / chapter_word / paragraph
+gate (transition words / AI markers / fatigue_words / chapter_word / paragraph
 floor). Users edit freely; re-running the seed never clobbers an existing
 file (``seed_style_directives`` is write-if-absent only).
 
@@ -29,7 +29,7 @@ DEFAULT_STYLE_DIRECTIVES = """\
 > 本文件由 pipeline-init 播种，可自由修改；删除整文件 = 回退到纯测量画像
 > （style_profile 描述「现在是什么」，本文件设定「要什么」）。
 > 结构说明与硬闸边界见 `docs/framework/style-directives.md`：转折词密度、
-> AI 标记词、fatigueWords、字数契约、段落下限五道硬闸不因本文件松动。
+> AI 标记词、fatigue_words、字数契约、段落下限五道硬闸不因本文件松动。
 
 ## 节奏与句法
 

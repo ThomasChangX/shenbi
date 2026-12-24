@@ -8,7 +8,7 @@ contract:
   - chapters/chapter-N.md
   - file: genre-config.json
     fields:
-    - fatigueWords
+    - fatigue_words
   - file: style/style_profile.md
     fields:
     - 11. 综合画像
@@ -45,7 +45,7 @@ contract:
 ```dot
 digraph style_polishing {
     "Read chapter content" -> "Read style/style_profile.md (if exists)";
-    "Read style/style_profile.md" -> "Read genre-config.json (fatigueWords)";
+    "Read style/style_profile.md" -> "Read genre-config.json (fatigue_words)";
     "Read genre-config.json" -> "Polish: sentence rhythm";
     "Polish: sentence rhythm" -> "Polish: paragraph breathing";
     "Polish: paragraph breathing" -> "Polish: word choice (replace fatigue words)";
@@ -76,7 +76,7 @@ digraph style_polishing {
 - 检查段落间过渡
 
 ### 3. 用词替换
-- 替换疲劳词（从 `genre-config.json` 的 `fatigueWords` 读取）
+- 替换疲劳词（从 `genre-config.json` 的 `fatigue_words` 读取）
 - 替换重复高频词
 - 避免连续段落使用相同句式
 

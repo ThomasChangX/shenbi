@@ -1,8 +1,8 @@
 {
   "version": "2.0",
   "updated": "2026-10-06",
-  "fatigueWords": {
-    "禁用": [
+  "fatigue_words": {
+    "forbidden": [
       "心中暗道",
       "不由得想到",
       "嘴角微微上扬",
@@ -19,7 +19,7 @@
       "语气森然",
       "冷冷一笑"
     ],
-    "慎用": [
+    "caution": [
       "沉默",
       "目光",
       "气氛",
@@ -35,7 +35,7 @@
       "硝烟",
       "黎明"
     ],
-    "替换建议": {
+    "replacements": {
       "心中暗道": ["暗自思量", "心底掠过一念", "默默记下"],
       "不由得想到": ["这念头冒出来，他自己也一怔", "思绪滑向", "下意识联想到"],
       "嘴角微微上扬": ["嘴角轻扬", "唇角一提", "笑意浮上唇边"],
@@ -68,12 +68,12 @@
     }
   },
   "pacing": {
-    "softRange": 0.15,
-    "hardRange": 0.30,
-    "minChaptersPerCycle": 8,
-    "maxChaptersPerCycle": 15
+    "soft_range": 0.15,
+    "hard_range": 0.30,
+    "min_chapters_per_cycle": 8,
+    "max_chapters_per_cycle": 15
   },
-  "chapterTypes": {
+  "chapter_types": {
     "battle": { "maxConsecutive": 2, "warningThreshold": 3 },
     "dialogue": { "maxConsecutive": 3, "warningThreshold": 4 },
     "political_intrigue": { "maxConsecutive": 3, "warningThreshold": 4 },
@@ -83,7 +83,7 @@
     "transition": { "maxConsecutive": 3, "warningThreshold": 4 },
     "climax": { "maxConsecutive": 1, "warningThreshold": 2 }
   },
-  "auditDimensions": {
+  "audit_dimensions": {
     "antiAi": true,
     "character": true,
     "motivation": true,
@@ -95,7 +95,7 @@
     "dialogue": true,
     "texture": true
   },
-  "customRules": [
+  "custom_rules": [
     {
       "id": "rule-001",
       "description": "展示/讲述比维持 75% Show / 25% Tell：战术细节与人物苦难必须用场面、动作、对话呈现；世界观设定允许讲述，但须嵌入冲突场景而非静置说明。",
@@ -115,7 +115,7 @@
       "example": "违规示例：第 3 章仍在铺陈穿越过程与日常，压迫冲突迟迟未登场。"
     }
   ],
-  "tropeInventory": {
+  "trope_inventory": {
     "overuse_threshold": 3,
     "tropes": [
       {
@@ -166,11 +166,11 @@
     "decision": "approved",
     "date": "2026-10-06",
     "changes": [
-      "纠正上轮越权：移除顶层 deep_themes 与 show_tell_ratio 两个非许可键，顶层恢复十键闭集（version / updated / fatigueWords / pacing / chapterTypes / auditDimensions / customRules / tropeInventory / chapter_word / approval）。",
-      "将原 stub 的 show_tell_ratio 与 deep_themes 语义完整迁入 customRules（rule-001 / rule-002），不再作为顶层键存在。",
-      "细化配置：fatigueWords、pacing、chapterTypes、auditDimensions、customRules、tropeInventory、chapter_word 七个 section。",
-      "auditDimensions 启用全部 10 个维度，无禁用项，故不需要禁用理由规则。",
-      "fatigueWords：禁用 15 项、慎用 14 项，替换建议覆盖全部条目（29 键）。",
+      "纠正上轮越权：移除顶层 deep_themes 与 show_tell_ratio 两个非许可键，顶层恢复十键闭集（version / updated / fatigue_words / pacing / chapter_types / audit_dimensions / custom_rules / trope_inventory / chapter_word / approval）。",
+      "将原 stub 的 show_tell_ratio 与 deep_themes 语义完整迁入 custom_rules（rule-001 / rule-002），不再作为顶层键存在。",
+      "细化配置：fatigue_words、pacing、chapter_types、audit_dimensions、custom_rules、trope_inventory、chapter_word 七个 section。",
+      "audit_dimensions 启用全部 10 个维度，无禁用项，故不需要禁用理由规则。",
+      "fatigue_words：禁用 15 项、慎用 14 项，替换建议覆盖全部条目（29 键）。",
       "chapter_word.default=1700、min=1300、max=4500，章数基线 ceil(200000/1700)=118，保量 118 × 1700 = 200600 ≥ 200000。"
     ],
     "reason": "novel.json 规定 target_word_count=200000、golden_opening_chapters=3；题材为架空历史 / 异世大陆 / 战争史诗 / 穿越 / 政治幻想，需强化反套路命中检测、跨章连续性、主题审查与节奏控制，并锁定与章数数学同源的每章字数基线。",

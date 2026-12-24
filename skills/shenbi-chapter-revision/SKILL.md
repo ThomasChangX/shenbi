@@ -126,19 +126,20 @@ chapter-revision 是**通用修订入口**，但以下三类问题应优先委�
   ```
 
   场景序号=章内 `<!--SCENE-->` 分隔序（1 起）。确定性 applier 按序号定位整体替换；未匹配序号整清单拒收（fail-loud）。
-- **保留核验区块**（铁律 5）写入 `chapters/chapter-N-revision-decisions.json`（decisions sidecar）——**不进章正文、不进场景段**（进场景段会被 applier 吸收为场景文本）。
-- 如果是 spot-fix：输出 PATCHES 格式，**人类批准后由监控侧应用**（不经管线自动写面——管线写面对 PATCHES 形态会拒收）。
-- 如果是 rewrite/rework：输出完整修订正文，**人类批准后由监控侧替换**（同上；管线自动写面走场景清单——rewrite 逐场景全列即可达成同效）。
+- **保留核验区块**（铁律 5）写入 `chapters/chapter-N-revision-decisions.json`（使用 `shenbi-revision-decisions-v1` schema，启用 `extra="forbid"`）——**不进章正文、不进场景段**（进场景段会被 applier 吸收为场景文本）。
+  - 所有 `adjustments[]` 条目**必须**包含 `rationale`（≥20 chars，≤100 chars），无论 severity 高低。
+- 如果是 `spot-fix`：输出 PATCHES 格式，**人类批准后由监控侧应用**（不经管线自动写面——管线写面对 PATCHES 形态会拒收）。
+- 如果是 `regenerate` / `constrained-regenerate` / `reconstruction`：输出完整修订正文，**人类批准后由监控侧替换**（同上；管线自动写面走场景清单——逐场景全列即可达成同效）。
 
 
 ## 重生路由（spec §5.2, §11.3-11.5）
 
-chapter-revision 现在支持六种模式（见 revision-modes.md，通过 revision_routing helper 分类诊断）：
+chapter-revision 支持的五种模式与 `shenbi.contracts.enums.RevisionMode` 严格一一对应：
 
-六种模式（auto/spot-fix/polish/rewrite/rework/anti-detect，定义见 revision-modes.md）。修订路由的三类诊断出口对应：
+`spot-fix` / `regenerate` / `constrained-regenerate` / `reconstruction` / `no-revision`（读侧兼容旧值 `no_op → no-revision`）。修订路由的三类诊断出口对应：
 1. **spot-fix** — 纯工艺问题，生成 PATCHES（现有行为）
-2. **rewrite/rework** — 目标未达成（route C 硬二元 BLOCKING），重生对应段落/整章
-3. **polish/anti-detect** — 目标未达成 + 工艺问题，带工艺约束的调整
+2. **regenerate / reconstruction** — 目标未达成（route C 硬二元 BLOCKING），重生对应段落/整章
+3. **constrained-regenerate** — 目标未达成 + 工艺问题，带工艺约束的重生调整（**no-revision** 表示无需修改）
 
 ### 五步闭环（spec §11.3）
 

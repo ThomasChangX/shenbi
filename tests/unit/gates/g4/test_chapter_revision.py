@@ -296,3 +296,52 @@ class TestValueDomains:
     def test_status_out_of_vocab_fails(self) -> None:
         r: dict[str, Any] = self._run({"status": "half-done"})  # vocab-ok: negative test
         assert any("status_out_of_vocab" in m for m in r["must_fix"])
+
+
+def test_g2_validates_revision_decisions_v1_strictly() -> None:
+    """G2 accepts canonical shenbi-revision-decisions-v1 and rejects drift/extra keys."""
+    from shenbi.gates.g2 import gate_G2
+
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        valid = _write_json(
+            d,
+            "chapter-7-revision-decisions.json",
+            {
+                "$schema": "shenbi-revision-decisions-v1",
+                "skill": "shenbi-chapter-revision",
+                "chapter": 7,
+                "produced_at": "2026-12-24T00:00:00+00:00",
+                "severity": "high",
+                "mode": "spot-fix",
+                "status": "preserved",
+                "selections": [],
+                "adjustments": [
+                    {
+                        "issue_id": "rev_7_1",
+                        "severity": "high",
+                        "handling": "explicit_callout",
+                        "rationale": "Replace abstract phrasing with concrete sensory detail.",
+                    }
+                ],
+                "preservation_check": {"passed": True, "notes": []},
+                "acceptance": {"blocking_after": 0},
+            },
+        )
+        res_ok = json.loads(gate_G2([str(valid)], "decisions", round_dir=str(d)))
+        assert res_ok["status"] == "PASS", res_ok
+
+        bad = _write_json(
+            d,
+            "chapter-8-revision-decisions.json",
+            {
+                "$schema": "shenbi-revision-decisions-v1",
+                "skill": "shenbi-chapter-revision",
+                "chapter": 8,
+                "produced_at": "2026-12-24T00:00:00+00:00",
+                "mode": "rewrite",  # invalid — not in RevisionMode
+                "unknown_extra_key": True,
+            },
+        )
+        res_bad = json.loads(gate_G2([str(bad)], "decisions", round_dir=str(d)))
+        assert res_bad["status"] == "FAIL", res_bad

@@ -9,27 +9,19 @@ in-vocab via the read-side normalization map (docs/framework/status-vocab.md
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
 from typing import get_args
 
 from shenbi.contracts.enums import RevisionSeverity
+from shenbi.contracts.severity import LEGACY_SEVERITY_MAP
+from shenbi.gates.shared import iter_json_docs
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Keep in sync with g4/chapter_revision._LEGACY_SEVERITY (single registry row).
-LEGACY_SEVERITY: dict[str, str] = {
-    "blocking": "high",
-    "critical": "high",
-    "critical_per_audit": "high",
-    "warning": "medium",
-    "minor": "low",
-    "info": "low",
-    "none": "low",
-    "observation": "low",
-}
+# Single source of truth in shenbi.contracts.severity.
+LEGACY_SEVERITY: dict[str, str] = LEGACY_SEVERITY_MAP
 
 LEGAL = set(get_args(RevisionSeverity))
 
@@ -37,25 +29,8 @@ _SEVERITY_RE = re.compile(r'"severity":\s*"([^"]+)"')
 
 
 def _iter_json_docs(text: str) -> list[object]:
-    """Yield every concatenated top-level JSON doc in *text*.
-
-    T9 noted some production files carry multiple docs; raw_decode walks them.
-    """
-    docs: list[object] = []
-    dec = json.JSONDecoder()
-    idx = 0
-    while idx < len(text):
-        while idx < len(text) and text[idx].isspace():
-            idx += 1
-        if idx >= len(text):
-            break
-        try:
-            obj, end = dec.raw_decode(text, idx)
-        except json.JSONDecodeError:
-            break
-        docs.append(obj)
-        idx = end
-    return docs
+    """Delegate to the shared raw_decode walker in shenbi.gates.shared."""
+    return iter_json_docs(text)
 
 
 def collect_severities(tree: Path) -> list[str]:
@@ -101,17 +76,18 @@ def main(argv: list[str] | None = None) -> int:
     """
     argv = argv if argv is not None else sys.argv[1:]
     default_tree = REPO_ROOT / "novel-output"
+    fallback_fixtures = REPO_ROOT / "tests" / "fixtures" / "revision-decisions"
     explicit_tree = Path(argv[0]) if argv else None
     tree = explicit_tree if explicit_tree is not None else default_tree
     if not tree.exists():
-        if explicit_tree is None:
-            # novel-output checked out of git (spec #63 T1504): implicit default
-            # absent = nothing to scan (skip). An explicit argument always
-            # errors — even when it spells the default path (PR #217 review).
+        if explicit_tree is None and fallback_fixtures.exists():
+            tree = fallback_fixtures
+        elif explicit_tree is None:
             print(f"severity-vocab: tree {tree} absent - nothing to scan (skip)", file=sys.stderr)
             return 0
-        print(f"error: tree does not exist: {tree}", file=sys.stderr)
-        return 2
+        else:
+            print(f"error: tree does not exist: {tree}", file=sys.stderr)
+            return 2
     values = collect_severities(tree)
     out_of_vocab = [
         v for v in values if v not in LEGAL and LEGACY_SEVERITY.get(v.lower(), v) not in LEGAL

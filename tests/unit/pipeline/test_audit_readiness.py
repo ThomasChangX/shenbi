@@ -138,19 +138,19 @@ def test_wave_precheck_covers_genre_circle(tmp_path: Path, monkeypatch: pytest.M
     """Roster coverage pin (plan I-4, audit-T5 C2 rewrite): a genre-circle-only
     gap must also stop the wave — hoisting the genre roster before wave-1 is
     load-bearing. Uses a REAL genre skill (`shenbi-review-era` via
-    auditDimensions.era) and asserts escalation explicitly.
+    audit_dimensions.era) and asserts escalation explicitly.
     """
     from shenbi.pipeline import chapter_loop as cl
 
     (tmp_path / "chapters").mkdir()
     (tmp_path / "chapters" / "chapter-2.md").write_text("x", encoding="utf-8")
     (tmp_path / "genre-config.json").write_text(
-        '{"auditDimensions": {"era": true}}', encoding="utf-8"
+        '{"audit_dimensions": {"era": true}}', encoding="utf-8"
     )
 
     from shenbi.pipeline.audit_layer import get_active_genre_audits as real_roster
 
-    assert "shenbi-review-era" in real_roster({"auditDimensions": {"era": True}})
+    assert "shenbi-review-era" in real_roster({"audit_dimensions": {"era": True}})
 
     def _genre_only_gap(
         project_dir: Path | str,
@@ -363,7 +363,7 @@ def test_wave_precheck_skips_skills_with_products_on_disk(
             f = tmp_path / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text("## 判定: 通过\n", encoding="utf-8")
-    (tmp_path / "genre-config.json").write_text('{"auditDimensions": {}}', encoding="utf-8")
+    (tmp_path / "genre-config.json").write_text('{"audit_dimensions": {}}', encoding="utf-8")
 
     def _ok_results(tasks, *a: object, **kw: object) -> list[object]:
         from types import SimpleNamespace
@@ -449,7 +449,7 @@ def test_wave_precheck_passes_bundle_to_missing_reads(
     monkeypatch.setattr(
         "shenbi.pipeline.revision_router.dispatch_escalation", lambda *a, **kw: None
     )
-    (tmp_path / "genre-config.json").write_text('{"auditDimensions": {}}', encoding="utf-8")
+    (tmp_path / "genre-config.json").write_text('{"audit_dimensions": {}}', encoding="utf-8")
     (tmp_path / "outline").mkdir()
     (tmp_path / "outline" / "volume_map.md").write_text("## 第1卷（第 1-4 章）\n", encoding="utf-8")
     state, _ct = _wave_state(tmp_path)

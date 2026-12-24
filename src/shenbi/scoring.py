@@ -1,3 +1,4 @@
+from shenbi.safe_write import now_iso
 #!/usr/bin/env python3
 """Score a test report against its rubric. Output structured JSON."""
 
@@ -656,7 +657,7 @@ def main() -> int:
     result: dict[str, Any] = {
         "_provenance": {
             "scored_by": _resolve_scored_by(subagent=args.subagent, interactive=args.interactive),
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": now_iso(),
             "gate_markers_verified": markers_ok,
             "round_dir": str(round_dir) if round_dir else None,
             "scoring_tool": "scoring.py",

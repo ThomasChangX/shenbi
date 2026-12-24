@@ -1,8 +1,8 @@
 {
   "version": "1.1",
   "updated": "2026-10-02",
-  "fatigueWords": {
-    "禁用": [
+  "fatigue_words": {
+    "forbidden": [
       "心中暗道",
       "不由得",
       "不禁",
@@ -24,7 +24,7 @@
       "灵光一闪",
       "心中一凛"
     ],
-    "慎用": [
+    "caution": [
       "眼中闪过一丝",
       "不禁感慨",
       "面色一变",
@@ -41,7 +41,7 @@
       "眼神复杂",
       "目光如炬"
     ],
-    "替换建议": {
+    "replacements": {
       "心中暗道": ["心念电转", "这个念头刚冒出来"],
       "不由得": ["下意识地", "几乎是本能地"],
       "不禁": ["难掩", "终究还是"],
@@ -80,12 +80,12 @@
     }
   },
   "pacing": {
-    "softRange": 0.15,
-    "hardRange": 0.3,
-    "minChaptersPerCycle": 8,
-    "maxChaptersPerCycle": 15
+    "soft_range": 0.15,
+    "hard_range": 0.3,
+    "min_chapters_per_cycle": 8,
+    "max_chapters_per_cycle": 15
   },
-  "tropeInventory": {
+  "trope_inventory": {
     "overuse_threshold": 3,
     "tropes": [
       {
@@ -132,7 +132,7 @@
       }
     ]
   },
-  "chapterTypes": {
+  "chapter_types": {
     "battle": {"maxConsecutive": 2, "warningThreshold": 3},
     "dialogue": {"maxConsecutive": 3, "warningThreshold": 4},
     "intrigue": {"maxConsecutive": 3, "warningThreshold": 4},
@@ -143,7 +143,7 @@
     "daily": {"maxConsecutive": 2, "warningThreshold": 3},
     "climax": {"maxConsecutive": 1, "warningThreshold": 2}
   },
-  "auditDimensions": {
+  "audit_dimensions": {
     "antiAi": true,
     "character": true,
     "motivation": true,
@@ -155,7 +155,7 @@
     "dialogue": true,
     "texture": true
   },
-  "customRules": [
+  "custom_rules": [
     {
       "id": "rule-001",
       "description": "战争伤亡必须落到具体的人（姓名、家乡、未竟之事），禁止以数字化的集体死亡带过",
@@ -203,6 +203,6 @@
     "reviewer": "pipeline-auto",
     "decision": "approved",
     "date": "2026-10-02",
-    "notes": "将 worldbuilding 创建的 stub 细化为完整配置：补齐 fatigueWords/pacing/tropeInventory/chapterTypes/auditDimensions/customRules/chapter_word/approval；顶层键严格收敛为十键闭集，stub 遗留的非规范顶层键已全部移除，其语义分别并入 auditDimensions.texture、pacing 与 customRules-003/004，本轮不再新增任何顶层键。变更内容：新增禁用词 20 条、慎用词 15 条及全覆盖替换建议；节奏阈值 softRange 0.15 / hardRange 0.30 / cycle 8-15；章节类型 9 类；审计维度 10 项全启用（无 false 维度，故无需禁用理由规则）；自定义规则 6 条；tropeInventory 6 条（overuse_threshold=3）；chapter_word default=1700 min=1500 max=4500，由 target_word_count=200000 推得 ceil(200000/1700)=118 章。变更原因：stub 不含疲劳词、节奏、章节类型、trope 与字数基线，写作与审计流水线无法执行。冲突检查：顶层键集符合十键规范且无未知键；禁用/慎用词均有 ≥1 替换建议；章节类型 9 类、审计维度 10 项均在规定区间内；与 novel.json 题材（架空历史/战争史诗/穿越/政治幻想）一致。"
+    "notes": "将 worldbuilding 创建的 stub 细化为完整配置：补齐 fatigue_words/pacing/trope_inventory/chapter_types/audit_dimensions/custom_rules/chapter_word/approval；顶层键严格收敛为十键闭集，stub 遗留的非规范顶层键已全部移除，其语义分别并入 audit_dimensions.texture、pacing 与 custom_rules-003/004，本轮不再新增任何顶层键。变更内容：新增禁用词 20 条、慎用词 15 条及全覆盖替换建议；节奏阈值 soft_range 0.15 / hard_range 0.30 / cycle 8-15；章节类型 9 类；审计维度 10 项全启用（无 false 维度，故无需禁用理由规则）；自定义规则 6 条；trope_inventory 6 条（overuse_threshold=3）；chapter_word default=1700 min=1500 max=4500，由 target_word_count=200000 推得 ceil(200000/1700)=118 章。变更原因：stub 不含疲劳词、节奏、章节类型、trope 与字数基线，写作与审计流水线无法执行。冲突检查：顶层键集符合十键规范且无未知键；禁用/慎用词均有 ≥1 替换建议；章节类型 9 类、审计维度 10 项均在规定区间内；与 novel.json 题材（架空历史/战争史诗/穿越/政治幻想）一致。"
   }
 }

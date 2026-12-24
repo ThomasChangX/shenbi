@@ -168,7 +168,7 @@ class TestAuditRelativePath:
 class TestRunAuditLayerNoActive:
     def test_no_active_audits_clean(self, tmp_project: Path):
         # spec #59 T6: texture is a core dim — inert here, nothing activates
-        result = run_audit_layer(tmp_project, 1, {"auditDimensions": {"texture": False}})
+        result = run_audit_layer(tmp_project, 1, {"audit_dimensions": {"texture": False}})
         assert result.blocking_found is False
         assert result.critical_found is False
         assert result.audit_reports == []
@@ -237,7 +237,7 @@ class TestRunAuditLayer:
             "# Era\n\n### 建议修复\n- [ERROR] L155 时代错位：改称谓。\n",
             encoding="utf-8",
         )
-        gc = {"auditDimensions": {"era": True}}
+        gc = {"audit_dimensions": {"era": True}}
         result = run_audit_layer(tmp_project, 2, gc)
         assert result.blocking_found is True
         assert result.issues[0]["severity"] == "BLOCKING"
@@ -279,7 +279,7 @@ class TestRunAuditLayer:
     def test_boundary_only_no_genre_config(self, mock_disp, mock_g4, tmp_project: Path):
         mock_disp.return_value = DispatchResult(True, 0, "ok", "")
         mock_g4.return_value = {"status": "PASS"}
-        result = run_audit_layer(tmp_project, 12, {"auditDimensions": {"texture": False}})
+        result = run_audit_layer(tmp_project, 12, {"audit_dimensions": {"texture": False}})
         assert mock_disp.call_count == 1  # chapter-pattern only
         assert "chapter-12-chapter-pattern" in result.audit_reports[0]
 
@@ -322,7 +322,7 @@ class TestGenreActivationCamelCase:
     """Tests that GENRE_ACTIVATION_MATRIX matches real genre-config.json format."""
 
     def test_real_fixture_routes_only_matrix_dims(self):
-        """Real fixture uses auditDimensions (camelCase) top-level key; its
+        """Real fixture uses audit_dimensions (camelCase) top-level key; its
         dimension keys are all core/exited post spec #59 T6, so nothing
         matrix-dispatches (era/fanfic/highpoint are the only live rows).
         """
@@ -334,7 +334,7 @@ class TestGenreActivationCamelCase:
 
     def test_camelcase_audit_dimensions_read(self):
         """AuditDimensions (camelCase) is the real fixture format."""
-        gc: dict[str, object] = {"auditDimensions": {"era": True, "highpoint": True}}
+        gc: dict[str, object] = {"audit_dimensions": {"era": True, "highpoint": True}}
         result = get_active_genre_audits(gc)
         assert "shenbi-review-era" in result
         assert "shenbi-review-highpoint" in result
@@ -344,7 +344,7 @@ class TestGenreActivationCamelCase:
         config vocabulary but filtered here (group fixed steps carry them).
         """
         gc: dict[str, object] = {
-            "auditDimensions": {
+            "audit_dimensions": {
                 "sensitivity": True,
                 "worldRules": True,
                 "motivation": True,
@@ -356,7 +356,7 @@ class TestGenreActivationCamelCase:
     def test_core_circle_keys_not_in_genre_circle(self):
         """antiAi, character, pacing, continuity, foreshadowing are core circle — not genre."""
         gc: dict[str, object] = {
-            "auditDimensions": {
+            "audit_dimensions": {
                 "antiAi": True,
                 "character": True,
                 "pacing": True,
@@ -377,19 +377,19 @@ class TestGenreActivationCamelCase:
         assert "shenbi-review-era" in result
 
     def test_missing_key_nothing_activates(self):
-        """No auditDimensions key → nothing activates (critical set emptied by
+        """No audit_dimensions key → nothing activates (critical set emptied by
         the texture matrix exit, spec #59 T6).
         """
         assert get_active_genre_audits({}) == []
 
     def test_non_dict_audit_dims_returns_empty(self):
         """AuditDimensions is not a dict → empty list."""
-        assert get_active_genre_audits({"auditDimensions": "invalid"}) == []
+        assert get_active_genre_audits({"audit_dimensions": "invalid"}) == []
 
 
 class TestCriticalitySplitActivation:
     def test_snake_case_still_honored(self):
-        # Derived from the real fixture's auditDimensions shape (G0.9).
+        # Derived from the real fixture's audit_dimensions shape (G0.9).
         active = get_active_genre_audits({"audit_dimensions": {"era": True}})
         assert "shenbi-review-era" in active
 
@@ -397,7 +397,7 @@ class TestCriticalitySplitActivation:
         """Liveness is ``value is True`` (strict): truthy-one on a LIVE matrix
         dim (era) must not dispatch.
         """
-        active = get_active_genre_audits({"auditDimensions": {"era": 1}})
+        active = get_active_genre_audits({"audit_dimensions": {"era": 1}})
         assert active == []
 
     def test_truthy_one_exited_dim_does_not_activate(self):
@@ -423,7 +423,7 @@ class TestRoutingDeprecationExit:
             assert dim in _CORE_CIRCLE_KEYS, dim
 
     def test_genre_audits_filters_core_dims(self):
-        gc = {"auditDimensions": {"worldRules": True, "texture": True, "era": True}}
+        gc = {"audit_dimensions": {"worldRules": True, "texture": True, "era": True}}
         active = get_active_genre_audits(gc)
         assert "shenbi-review-era" in active
         # core dims: filtered, carried by group fixed steps (CHAPTER_STEPS 9-14)

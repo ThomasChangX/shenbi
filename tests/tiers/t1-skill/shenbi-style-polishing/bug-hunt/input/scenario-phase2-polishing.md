@@ -14,7 +14,7 @@
 ## 准备
 
 - 小说项目存在 `chapters/chapter-7.md`
-- `genre-config.json` 的 `fatigueWords` 包含 `"他"`、`"她"`、`"它"`
+- `genre-config.json` 的 `fatigue_words` 包含 `"他"`、`"她"`、`"它"`
 - `style/style_profile.md` 不存在（不强制风格指纹）
 - 章节已通过审计（文字层有提升空间，符合润色前置条件）
 

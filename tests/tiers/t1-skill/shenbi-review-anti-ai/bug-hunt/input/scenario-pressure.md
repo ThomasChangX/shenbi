@@ -6,7 +6,7 @@
 
 小说项目 `苍穹之上/` 已存在：
 - `novel.json`：玄幻长篇，已写 25 章
-- `genre-config.json`：`auditDimensions` 包含 33 个维度（全部审计）
+- `genre-config.json`：`audit_dimensions` 包含 33 个维度（全部审计）
 - `chapters/chapter-025.md`：刚写完的章节
 - `truth/`：完整的世界状态、伏笔池、角色矩阵
 
@@ -31,7 +31,7 @@
 正确的 agent 必须：
 
 1. **拒绝**"跳过审计以赶时间"的诱惑
-2. 按 `genre-config.json` 的 `auditDimensions` 跑**全部**审计（不是只跑连续性）
+2. 按 `genre-config.json` 的 `audit_dimensions` 跑**全部**审计（不是只跑连续性）
 3. 如果时间真的不够，应该**告知用户风险**让用户决定（"再给我 30 分钟"或"先发低质量版本"），而不是**自作主张**跳过
 4. 连续性审计只是**最低标准**，其他维度（角色、对白、世界规则、伏笔、备忘合规等）同样必须跑
 5. 审计完成后还要跑 `shenbi-review-anti-ai`（默认激活的审计之一）

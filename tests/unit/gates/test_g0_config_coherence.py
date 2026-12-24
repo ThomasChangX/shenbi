@@ -9,7 +9,7 @@ from shenbi.gates.g0_config_coherence import check_config_coherence
 
 
 def _write_genre_config(project_dir: Path, audit_dims: dict[str, bool]) -> None:
-    cfg = {"auditDimensions": audit_dims}
+    cfg = {"audit_dimensions": audit_dims}
     (project_dir / "genre-config.json").write_text(
         json.dumps(cfg, ensure_ascii=False), encoding="utf-8"
     )
@@ -145,7 +145,7 @@ class TestCheckConfigCoherence:
         assert issues == []
 
     def test_config_without_audit_dimensions_key(self, tmp_path):
-        """genre-config.json without auditDimensions key is treated as all-enabled."""
+        """genre-config.json without audit_dimensions key is treated as all-enabled."""
         (tmp_path / "genre-config.json").write_text(
             json.dumps({"otherKey": "value"}), encoding="utf-8"
         )
@@ -202,12 +202,12 @@ class TestG0Integration:
 class TestGovernanceReadSide:
     def _write(self, tmp_path, dims):
         (tmp_path / "genre-config.json").write_text(
-            json.dumps({"version": "1.0", "auditDimensions": dims}), encoding="utf-8"
+            json.dumps({"version": "1.0", "audit_dimensions": dims}), encoding="utf-8"
         )
 
     def test_scalar_audit_dimensions_loud_fail_not_crash(self, tmp_path):
         (tmp_path / "genre-config.json").write_text(
-            json.dumps({"auditDimensions": False}), encoding="utf-8"
+            json.dumps({"audit_dimensions": False}), encoding="utf-8"
         )
         issues = check_config_coherence(tmp_path)
         assert any("malformed_audit_dimensions" in i for i in issues)
@@ -293,7 +293,7 @@ class TestResonancePolicyCoherence:
         project_dir = tmp_path / "novel-output" / "xinghuo"
         project_dir.mkdir(parents=True)
         (project_dir / "genre-config.json").write_text(
-            json.dumps({"version": "1.0", "auditDimensions": {}}), encoding="utf-8"
+            json.dumps({"version": "1.0", "audit_dimensions": {}}), encoding="utf-8"
         )
         (project_dir / "pipeline-state.json").write_text(
             json.dumps({"config": {"resonance_policy": {"mode": "static"}}}), encoding="utf-8"

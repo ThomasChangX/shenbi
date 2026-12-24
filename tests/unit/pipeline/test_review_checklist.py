@@ -49,8 +49,8 @@ class TestReviewChecklistGeneration:
         (tmp_path / "genre-config.json").write_text(
             json.dumps(
                 {
-                    "fatigueWords": {
-                        "禁用": ["突然", "猛地"],
+                    "fatigue_words": {
+                        "forbidden": ["突然", "猛地"],
                     },
                     "povMode": "third-limited",
                     "sensitivityFlags": ["violence"],
@@ -108,10 +108,10 @@ class TestReviewChecklistGeneration:
         (tmp_path / "genre-config.json").write_text(
             json.dumps(
                 {
-                    "fatigueWords": {
-                        "禁用": ["心中暗道", "不由得想到", "突然"],
-                        "慎用": ["但见", "不禁"],
-                        "替换建议": {"心中暗道": ["暗想", "心道"]},
+                    "fatigue_words": {
+                        "forbidden": ["心中暗道", "不由得想到", "突然"],
+                        "caution": ["但见", "不禁"],
+                        "replacements": {"心中暗道": ["暗想", "心道"]},
                     },
                 },
                 ensure_ascii=False,
@@ -127,7 +127,7 @@ class TestReviewChecklistGeneration:
         assert "不由得想到" in checklist.ai_blacklist
         assert "突然" in checklist.ai_blacklist
         # fatigue_warnings should include the full structure
-        assert "禁用" in checklist.fatigue_warnings or checklist.fatigue_warnings == {}
+        assert "forbidden" in checklist.fatigue_warnings or checklist.fatigue_warnings == {}
 
 
 class TestChecklistInjection:
@@ -343,7 +343,7 @@ class TestFullChecklistPipeline:
         (tmp_path / "genre-config.json").write_text(
             json.dumps(
                 {
-                    "fatigueWords": {"禁用": ["突然"], "慎用": ["或许"]},
+                    "fatigue_words": {"forbidden": ["突然"], "caution": ["或许"]},
                     "povMode": "third-limited",
                     "sensitivityFlags": ["violence"],
                 },
@@ -768,7 +768,7 @@ _FULL_CHECKLIST = ReviewChecklist(
     paragraph_cv=0.4812,
     version=3,
     ai_blacklist=["突然", "猛地"],
-    fatigue_warnings={"禁用": ["突然"], "慎用": ["或许"]},
+    fatigue_warnings={"forbidden": ["突然"], "caution": ["或许"]},
     voice_constraints={"陈烬": "低沉沙哑，常用短句"},
     pov_mode="third-limited",
     hook_deliverables=[
@@ -784,8 +784,8 @@ _RECORDED_PROMPT_BLOCK = (
     '{"chapter": 7, "version": 3, "transition_budget": 6, '
     '"transition_count": 2, "ai_marker_hits": {"突然": 1, '
     '"猛地": 2}, "ai_blacklist": ["突然", "猛地"], '
-    '"paragraph_cv": 0.4812, "fatigue_warnings": {"禁用": ["突然"], '
-    '"慎用": ["或许"]}, "voice_constraints": {"陈烬": "低沉沙哑，常用短句"}, '
+    '"paragraph_cv": 0.4812, "fatigue_warnings": {"forbidden": ["突然"], '
+    '"caution": ["或许"]}, "voice_constraints": {"陈烬": "低沉沙哑，常用短句"}, '
     '"pov_mode": "third-limited", '
     '"hook_deliverables": [{"id": "H001", "content": "伏笔一", '
     '"state": "PLANTED", "silence": 999, "urgency": "URGENT"}], '
@@ -828,14 +828,14 @@ _LEGACY_CACHE_TEXT = r"""{
     "或许"
   ],
   "fatigue_warnings": {
-    "禁用": [
+    "forbidden": [
       "突然",
       "猛地"
     ],
-    "慎用": [
+    "caution": [
       "或许"
     ],
-    "替换建议": {
+    "replacements": {
       "突然": "蓦地"
     }
   },

@@ -1,6 +1,6 @@
 """match_tropes.py — Deterministic trope-matching helpers for trope detection.
 
-Reads the ``tropeInventory`` schema from a genre-config fixture and counts how
+Reads the ``trope_inventory`` schema from a genre-config fixture and counts how
 many story beats match each trope's signatures via keyword substring match.
 
 NOTE: production uses LLM semantic matching in the scoring agent; this
@@ -56,9 +56,9 @@ def trope_overuse(hit_count: int, trope: Trope) -> bool:
 
 
 def load_trope_inventory(config_path: str | Path) -> list[Trope]:
-    """Load the ``tropeInventory`` array from a genre-config JSON file."""
+    """Load the ``trope_inventory`` array from a genre-config JSON file."""
     data = json.loads(Path(config_path).read_text(encoding="utf-8"))
-    raw = data.get("tropeInventory", [])
+    raw = data.get("trope_inventory", [])
     return [
         Trope(
             trope=item["trope"],
@@ -101,7 +101,7 @@ def main() -> None:
     parser.add_argument(
         "--config",
         required=True,
-        help="Genre-config JSON file containing a 'tropeInventory' array.",
+        help="Genre-config JSON file containing a 'trope_inventory' array.",
     )
     parser.add_argument(
         "--beats-file",

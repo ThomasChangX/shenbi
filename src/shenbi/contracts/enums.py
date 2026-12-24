@@ -16,8 +16,20 @@ TriggerFailureStage = Literal["dispatch", "g4", "g3", "governance"]
 ScoredBy = Literal["file", "interactive", "subagent"]
 # spec #34 T902: resonance 判定词表（原 g4/review_resonance._VERDICTS 裸 tuple 收编）
 ResonanceVerdict = Literal["通过", "阻断", "待人机复核"]
-# spec #34 T903: revision-decisions severity 生产域（容错映射见 status-vocab.md）
-RevisionSeverity = Literal["low", "medium", "high"]
+# spec #34 T903: revision-decisions severity 生产域（与 decisions.SeverityLevel 单源同义）
+from shenbi.contracts.schemas.decisions import SeverityLevel as _DecisionsSeverityLevel
+
+RevisionSeverity = _DecisionsSeverityLevel
+# 弧兑现审核裁决词表（收编 g4/review_arc_payoff._VERDICTS 裸 tuple）
+ArcPayoffVerdict = Literal["放行", "阻断", "暂缓"]
+# 跨卷桥状态词表（truth/bridge_tracker.md）
+BridgeStatus = Literal["PENDING", "ACTIVATED", "DEFERRED"]
+# genre-config custom_rules[].enforcement 词表
+RuleEnforcement = Literal["blocking", "warning"]
+# genre-config primary_platform 词表
+PlatformName = Literal["qidian", "fanqie"]
+# 共鸣分动态地板来源词表（pipeline/resonance_policy.py）
+FloorSource = Literal["p25", "config_fallback", "window_starved"]
 
 
 # spec #34 T910: 修订 mode 单一域（route.py/revision_router.py 双域合一；旧值 no_op 读侧归一 no-revision）
@@ -102,6 +114,11 @@ ALL_ENUMS: dict[str, Any] = {
     "ScoredBy": ScoredBy,
     "ResonanceVerdict": ResonanceVerdict,
     "RevisionSeverity": RevisionSeverity,
+    "ArcPayoffVerdict": ArcPayoffVerdict,
+    "BridgeStatus": BridgeStatus,
+    "RuleEnforcement": RuleEnforcement,
+    "PlatformName": PlatformName,
+    "FloorSource": FloorSource,
     "RevisionMode": RevisionMode,
     "ResonancePolicyMode": ResonancePolicyMode,
     "RevisionStatus": RevisionStatus,

@@ -42,7 +42,7 @@ contract:
 
 **已退役正文**（历史描述，现行职责由 shenbi-review-group-character 承接）：历史上面向检查角色说话风格一致性、对话标签多样性、了字密度、口头禅匹配。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 16 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 16 时激活。
 
 > 与 `shenbi-review-character` 区别：角色一致性审计检查"角色行为 BDI（信念/欲望/意图）整体一致性"，本审计专攻"说话方式"细节。
 

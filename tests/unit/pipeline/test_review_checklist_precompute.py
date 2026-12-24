@@ -120,7 +120,7 @@ def test_precompute_strips_meta_blocks_before_counting(tmp_path: Path) -> None:
     )
     (tmp_path / "genre-config.json").write_text(
         json.dumps(
-            {"fatigueWords": {"禁用": ["心中暗道", "不由得", "不禁", "眼中闪过一丝"]}},
+            {"fatigue_words": {"forbidden": ["心中暗道", "不由得", "不禁", "眼中闪过一丝"]}},
             ensure_ascii=False,
         ),
         encoding="utf-8",

@@ -11,7 +11,7 @@ world-layer skills declared it as a contract read (faction-builder runs
 before volume-outlining; its drift was inherited from a stale skeleton).
 
 Same batch: rhythm_principles frontmatter missing three probes in a row
-(reconcile blind spot each time), genre-config's tropeInventory contract
+(reconcile blind spot each time), genre-config's trope_inventory contract
 loophole ("可选" — probe8 dropped the field legally) and the ghost-buffer
 保量 claim (124 = 118+6 chapters invented inside chapter_word.note).
 """
@@ -117,13 +117,13 @@ def test_pacing_design_body_pins_frontmatter_output() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4e — genre-config tropeInventory contract + ghost-buffer chapters
+# 4e — genre-config trope_inventory contract + ghost-buffer chapters
 # ---------------------------------------------------------------------------
 
 
 def test_genre_config_body_pins_trope_inventory_required() -> None:
     body = _body("shenbi-genre-config")
-    assert "tropeInventory" in body
+    assert "trope_inventory" in body
     # probe8 dropped the field legally — the contract said 可选. It must now
     # be declared 必填 (presence + signatures/rewrite_hint + overuse_threshold).
     assert "必填" in body

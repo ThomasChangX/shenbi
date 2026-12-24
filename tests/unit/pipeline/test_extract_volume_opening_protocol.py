@@ -10,9 +10,9 @@ from shenbi.pipeline.read_extractors import extract_volume_opening_protocol
 def test_projects_scalars_and_protocol() -> None:
     cfg = {
         "chapter_word": {"default": 3200},
-        "fatigueWords": ["凝视"],
+        "fatigue_words": ["凝视"],
         "pacing": {"x": 1},
-        "chapterTypes": ["battle"],
+        "chapter_types": ["battle"],
         "market_params": {
             "payoff_density": {"window": 3, "min": 1},
             "hook_grading": {"max_consecutive_micro": 2},
@@ -24,7 +24,7 @@ def test_projects_scalars_and_protocol() -> None:
         },
     }
     out = extract_volume_opening_protocol(json.dumps(cfg, ensure_ascii=False))
-    assert "chapter_word" in out and "fatigueWords" in out
+    assert "chapter_word" in out and "fatigue_words" in out
     assert "volume_opening_protocol" in out and "热开篇" in out and "倒计时" in out
     assert "shadow" not in out  # 运行时旗标不进 prompt
 

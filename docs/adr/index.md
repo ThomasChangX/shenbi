@@ -11,3 +11,4 @@
 | 0007 | [ADR process](0007-adr-process.md) | accepted |
 | 0008 | [validate-gate modularization](0008-validate-gate-modularization.md) | accepted |
 | 0009 | [dispatcher Python rewrite](0009-dispatcher-python-rewrite.md) | accepted |
+| 0010 | [canonical contracts and metrics](0010-canonical-contracts-and-metrics.md) | accepted |

@@ -36,7 +36,7 @@ def _novel(project_dir: Path, **overrides: object) -> None:
         "title": "T",
         "genre": ["x"],
         "language": "zh",
-        "target_words": 100000,
+        "target_word_count": 100000,
     }
     data.update(overrides)
     (project_dir / "novel.json").write_text(json.dumps(data), encoding="utf-8")
@@ -179,7 +179,7 @@ def test_fails_when_novel_missing_target_words(tmp_path: Path) -> None:
     Covers g4 line 38 (the `if not tw:` branch).
     """
     project_dir, marker = _setup(tmp_path)
-    _novel(project_dir, target_words=None)
+    _novel(project_dir, target_word_count=None)
     result = _result(g4_worldbuilding([str(marker)], rd=str(project_dir)))
     assert any(mf == "G4.novel.missing_target_words" for mf in result["must_fix"])
 
@@ -339,7 +339,7 @@ def test_story_bible_prose_bare_year_is_fail(tmp_path: Path) -> None:
 
     rp = tmp_path
     (rp / "novel.json").write_text(
-        _json.dumps({"title": "X", "genre": ["a"], "language": "zh", "target_words": 100000}),
+        _json.dumps({"title": "X", "genre": ["a"], "language": "zh", "target_word_count": 100000}),
         encoding="utf-8",
     )
     (rp / "genre-config.json").write_text("{}", encoding="utf-8")
@@ -392,7 +392,7 @@ def test_story_bible_relative_few_years_not_flagged(tmp_path: Path) -> None:
 
     rp = tmp_path
     (rp / "novel.json").write_text(
-        _json.dumps({"title": "X", "genre": ["a"], "language": "zh", "target_words": 100000}),
+        _json.dumps({"title": "X", "genre": ["a"], "language": "zh", "target_word_count": 100000}),
         encoding="utf-8",
     )
     (rp / "genre-config.json").write_text("{}", encoding="utf-8")
@@ -441,7 +441,7 @@ def test_story_bible_fuzzy_magnitude_years_still_flagged(tmp_path: Path) -> None
 
     rp = tmp_path
     (rp / "novel.json").write_text(
-        _json.dumps({"title": "X", "genre": ["a"], "language": "zh", "target_words": 100000}),
+        _json.dumps({"title": "X", "genre": ["a"], "language": "zh", "target_word_count": 100000}),
         encoding="utf-8",
     )
     (rp / "genre-config.json").write_text("{}", encoding="utf-8")

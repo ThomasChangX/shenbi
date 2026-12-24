@@ -25,6 +25,7 @@ The orchestrator is stateless itself: it mutates the passed-in
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import json
 import re
@@ -885,7 +886,7 @@ _DEC_SIDECAR_EXAMPLE = (
     '  "produced_at": "2026-10-01T00:00:00Z",\n'
     '  "selections": [\n'
     "    {\n"
-    '      "target": "genre-config.json:fatigueWords",\n'
+    '      "target": "genre-config.json:fatigue_words",\n'
     '      "selected": ["禁用词3个", "慎用词5个"],\n'
     '      "basis": "arc_relevance",\n'
     '      "severity": "low",\n'
@@ -3551,7 +3552,7 @@ def _ensure_revision_decisions_exists(
             }
         ],
         "adjustments": [],  # empty = no changes made
-        "produced_at": datetime.now(UTC).isoformat(),
+        "produced_at": now_iso(),
     }
     safe_write(rev_path, json.dumps(min_decisions, ensure_ascii=False, indent=2))
     if log is not None:
@@ -3773,7 +3774,9 @@ def _extract_key_terms(text: str) -> list[str]:
             terms.append(w)
 
     # Chinese character sequences 2+ chars
-    cn_seqs = re.findall(r"[\u4e00-\u9fff]{2,}", text)
+    from shenbi.text.cjk import CJK_CHAR_CLASS
+
+    cn_seqs = re.findall(rf"{CJK_CHAR_CLASS}{{2,}}", text)
     terms.extend(cn_seqs)
 
     # Filter generic terms

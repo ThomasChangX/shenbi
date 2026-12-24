@@ -96,17 +96,24 @@ def test_genre_config_style_fingerprint_ranges(tmp_path: Path) -> None:
 
     from shenbi.contracts.skills.genre_config import GenreConfig
 
-    gc_path = Path(__file__).resolve().parents[3] / "novel-xinghuo-vol1/genre-config.json"
-    if not gc_path.is_file():
-        pytest.skip("project data not present")
+    gc_path = (
+        Path(__file__).resolve().parents[3]
+        / "tests"
+        / "fixtures"
+        / "genre-config-xinghuo-probe17.json"
+    )
     base = json.loads(gc_path.read_text(encoding="utf-8"))
-    base["market_params"]["styleFingerprint"] = {"question_per_k": 20, "simile_share": 0.6}
+    base.setdefault(
+        "market_params",
+        {"payoff_density": {"window": 3, "min": 1}, "hook_grading": {"max_consecutive_micro": 2}},
+    )
+    base["market_params"]["style_fingerprint"] = {"question_per_k": 20, "simile_share": 0.6}
     GenreConfig.model_validate(base)
     bad = json.loads(json.dumps(base))
-    bad["market_params"]["styleFingerprint"]["question_per_k"] = 99
+    bad["market_params"]["style_fingerprint"]["question_per_k"] = 99
     import pytest as _pytest
 
-    with _pytest.raises(ValueError, match="styleFingerprint"):
+    with _pytest.raises(ValueError, match="style_fingerprint"):
         GenreConfig.model_validate(bad)
 
 

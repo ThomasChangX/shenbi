@@ -21,24 +21,16 @@ from shenbi.contracts.enums import (
     RevisionSeverity,
     RevisionStatus,
 )
-from shenbi.gates.shared import resolve_input_path
+from shenbi.contracts.severity import LEGACY_SEVERITY_MAP
+from shenbi.gates.shared import parse_decisions_payload, resolve_input_path
 from shenbi.status import GateStatus
 
 # Minimum rationale length per adjustment entry (the Adjustment model requires
 # `rationale` but does not enforce a minimum length).
 _MIN_RATIONALE_LEN = 20
 
-# spec #34 T903: legacy production severity values normalized read-side.
-_LEGACY_SEVERITY: dict[str, str] = {
-    "blocking": "high",
-    "critical": "high",
-    "critical_per_audit": "high",
-    "warning": "medium",
-    "minor": "low",
-    "info": "low",
-    "none": "low",
-    "observation": "low",
-}
+# Backward-compatible module reference to the single source in contracts.severity.
+_LEGACY_SEVERITY = LEGACY_SEVERITY_MAP
 
 
 def g4_chapter_revision(
@@ -67,13 +59,14 @@ def g4_chapter_revision(
             continue  # Only check revision decisions JSON
 
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            content = p.read_text(encoding="utf-8")
+        except OSError:
             issues.append(f"G4.rev.invalid_json:{p.name}")
             continue
 
-        if not isinstance(data, dict):
-            issues.append(f"G4.rev.not_object:{p.name}")
+        data, parse_failures = parse_decisions_payload(content, p.name, "G4.rev")
+        if parse_failures or data is None:
+            issues.append(f"G4.rev.invalid_json:{p.name}")
             continue
 
         adjustments = data.get("adjustments", [])

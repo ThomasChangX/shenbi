@@ -15,7 +15,7 @@ from statistics import quantiles
 from typing import TYPE_CHECKING, Any
 
 from shenbi.config.thresholds import DEFAULT_THRESHOLDS
-from shenbi.contracts.enums import ResonancePolicyMode
+from shenbi.contracts.enums import FloorSource, ResonancePolicyMode
 from shenbi.logging import get_logger
 
 if TYPE_CHECKING:
@@ -26,9 +26,10 @@ log = get_logger(__name__)
 #: Clamp lower bound (spec #106 T1; sanity floor, distinct from the config floor).
 _FLOOR_CLAMP_MIN = 50.0
 TREND_REL = "truth/resonance_trend.md"
-#: Override-header family — same semantics as compute_drift._OVERRIDE_HEADERS
-#: (spec #106 reuses its exclusion filter, values compared case-insensitively).
-_OVERRIDE_HEADERS = ("human_overridden", "human_override", "overridden")
+from shenbi.skill_utils.drift_detection.compute_drift import OVERRIDE_HEADERS
+
+#: Reuse single source of truth from compute_drift.
+_OVERRIDE_HEADERS = OVERRIDE_HEADERS
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ class FloorComputation:
     """
 
     floor: float
-    source: str  # "p25" | "config_fallback" | "window_starved"
+    source: FloorSource
     window_rows: int
     overridden_in_window: int
 

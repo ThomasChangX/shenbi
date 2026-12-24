@@ -29,7 +29,7 @@ _VALID_SIDECAR = {
 class TestFilenamePartition:
     def test_non_decisions_json_routes_to_structural(self, tmp_path):
         (tmp_path / "genre-config.json").write_text(
-            json.dumps({"version": "1.0", "auditDimensions": {"texture": True}}),
+            json.dumps({"version": "1.0", "audit_dimensions": {"texture": True}}),
             encoding="utf-8",
         )
         composite = make_composite_checker(_structural_stub, g4_decisions)
