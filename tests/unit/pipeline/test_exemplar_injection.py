@@ -79,6 +79,31 @@ def test_injected_exemplar_is_narrative_body_only(tmp_path: Path) -> None:
     assert "上一通过章正文。" in exemplar  # 正文保留
 
 
+#: 带场景标记和非 META 围栏的章：两处标记行、一处信件围栏、生产形 META 块、
+#: YAML frontmatter、两行 H1。
+SCENE_MARKED_CHAPTER = (
+    "---\nprovenance: real-output\n---\n"
+    "<!--META-BEGIN-->\n## PRE_WRITE_CHECK\n\n- 本章核心任务: 上一章的任务\n<!--META-END-->\n"
+    "\n# Chapter 8:\n\n# 夜行\n"
+    "\n<!--SCENE-->\n上一章第一场景。\n"
+    "\n```letter\n致那罕：\n账已清。\n```\n"
+    "\n<!--SCENE-->\n上一章第二场景。\n"
+    "\n<!--META-BEGIN-->\n## POST_WRITE_SELF_CHECK\n\n- [ ] 转折词密度: 0\n<!--META-END-->\n"
+)
+
+
+def test_scene_markers_and_other_fenced_blocks_stay_in_place() -> None:
+    out = _strip_meta_from_exemplar(SCENE_MARKED_CHAPTER)
+    kept = [ln for ln in out.split("\n") if ln.strip()]
+    assert kept.count("<!--SCENE-->") == 2  # 标记行都还在
+    fence = kept.index("```letter")
+    assert kept[fence : fence + 4] == ["```letter", "致那罕：", "账已清。", "```"]  # 那处围栏还在
+    first_marker = kept.index("<!--SCENE-->")
+    assert first_marker < fence < kept.index("<!--SCENE-->", fence + 1)  # 相对位置不变
+    assert "META" not in out and "provenance: real-output" not in out
+    assert sum(ln.startswith("# ") for ln in kept) <= 1  # H1 标题行至多一条
+
+
 def test_first_chapter_skips_injection(tmp_path: Path) -> None:
     out = _append_feedback_injections(
         "基础 prompt", _state(), 1, "shenbi-chapter-drafting", tmp_path
