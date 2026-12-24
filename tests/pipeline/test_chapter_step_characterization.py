@@ -12,13 +12,17 @@ Seam references: test_bundle_stepping.py:382-420 (serial drive),
 test_parallel_steps.py:330-371 (wave boundary patches).
 """
 
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
+from shenbi.contracts.enums import RevisionMode
 from shenbi.pipeline import chapter_loop as cl
 from shenbi.pipeline.chapter_loop import CHAPTER_STEPS, run_chapter_step
-from shenbi.pipeline.state import PipelinePhase, PipelineState
+from shenbi.pipeline.state import ChapterState, PipelinePhase, PipelineState
 
 
 def _step_index_of(predicate) -> int:
@@ -310,3 +314,54 @@ def test_serial_revision_tail(tmp_path: Path) -> None:
     assert cs.declarations_stale is False, "clean revalidation must clear the stale flag"
     assert decisions.is_file(), "routed revision must land the decisions file"
     assert state.chapter_loop.step_index > idx or reached
+
+
+#: The four revision-bearing RevisionMode values (``no-revision`` skips the step).
+_REVISION_MODES = [m.value for m in RevisionMode if m is not RevisionMode.NO_REVISION]
+
+
+def _mentions_mode(prompt: str, mode: str) -> bool:
+    """Whole-token match: ``regenerate`` must not be read off ``constrained-regenerate``."""
+    return re.search(rf"(?<![\w-]){re.escape(mode)}(?![\w-])", prompt) is not None
+
+
+def _revision_dispatch_prompt(tmp_path: Path, route: str | None) -> str | None:
+    """Drive the revision step through the public entry: its dispatched prompt, or None."""
+    idx = _step_index_of(lambda s: s.skill == "shenbi-chapter-revision")
+    (tmp_path / "chapters").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "chapters" / "chapter-1.md").write_text(
+        "# 第一章\n\n修订后正文。", encoding="utf-8"
+    )
+    state = _state(tmp_path, idx)
+    cs = state.chapter_loop.chapter_states.setdefault("1", ChapterState())
+    if route is not None:
+        cs.audit_results["revision_route"] = route
+    with (
+        patch.object(cl, "any_audit_has_findings", return_value=True),
+        patch.object(cl, "dispatch_skill", side_effect=lambda *a, **kw: _ok_result()) as dsp,
+        patch.object(cl, "_revalidate_revised_chapter", return_value=[]),
+    ):
+        run_chapter_step(state, tmp_path)
+    if not dsp.call_args_list:
+        return None
+    assert dsp.call_args.args[0] == "shenbi-chapter-revision"
+    return dsp.call_args.args[2]
+
+
+@pytest.mark.parametrize("mode", _REVISION_MODES)
+def test_revision_prompt_carries_routed_mode(tmp_path: Path, mode: str) -> None:
+    """chapter-revision's task prompt names the chapter's routed mode and no
+    other: the framework's route is authoritative for the skill.
+    """
+    prompt = _revision_dispatch_prompt(tmp_path, mode)
+    assert prompt is not None, "a routed revision step must dispatch"
+    assert _mentions_mode(prompt, mode)
+    assert not any(_mentions_mode(prompt, other) for other in _REVISION_MODES if other != mode)
+
+
+def test_revision_prompt_names_no_mode_when_unrouted(tmp_path: Path) -> None:
+    """No route on record, or one outside RevisionMode: the prompt names no mode."""
+    for route in (None, "auto"):
+        prompt = _revision_dispatch_prompt(tmp_path, route)
+        assert prompt is not None
+        assert not any(_mentions_mode(prompt, m.value) for m in RevisionMode)

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import pytest
+
+from shenbi.contracts.enums import RevisionMode
 from shenbi.pipeline.state import ChapterStatus, PipelineState
 from shenbi.pipeline.state_heal import heal_state_counters
 
@@ -35,9 +39,65 @@ def test_heals_revision_count_from_disk(tmp_path: Path):
     # Put a revision-decisions file on disk.
     (tmp_path / "chapters").mkdir(parents=True)
     (tmp_path / "chapters" / "chapter-3-revision-decisions.json").write_text("{}", encoding="utf-8")
+    # 坏文件（不合 schema）按 1 计：盘上有修订产物就不少算
 
     heal_state_counters(s, tmp_path)
     assert s.chapter_loop.chapter_states["3"].revision_count >= 1
+
+
+def _no_revision_fallback(tmp_path: Path) -> Path:
+    """The framework's no-revision fallback decisions file, from its real writer."""
+    from shenbi.pipeline import chapter_loop as cl
+    from shenbi.pipeline.state import ChapterState
+
+    state = PipelineState.default(project_dir=str(tmp_path))
+    state.chapter_loop.chapter_states["3"] = ChapterState(
+        audit_results={"revision_route": RevisionMode.NO_REVISION.value}
+    )
+    # Module attribute, not an import: the private-import baseline stays a subset.
+    cl._ensure_revision_decisions_exists(tmp_path, 3, state)
+    return tmp_path / "chapters" / "chapter-3-revision-decisions.json"
+
+
+def _healed_count(tmp_path: Path) -> int:
+    """Chapter 3's revision_count after a resume-time heal from a zeroed state."""
+    from shenbi.pipeline.state import ChapterState
+
+    s = PipelineState.default(project_dir=str(tmp_path))
+    s.chapter_loop.chapter_states = {
+        "3": ChapterState(revision_count=0, status=ChapterStatus.PENDING)
+    }
+    heal_state_counters(s, tmp_path)
+    return s.chapter_loop.chapter_states["3"].revision_count
+
+
+def test_no_revision_fallback_is_not_counted_as_a_revision(tmp_path: Path) -> None:
+    rev_path = _no_revision_fallback(tmp_path)
+    data = json.loads(rev_path.read_text(encoding="utf-8"))
+    assert "mode" not in data and data["adjustments"] == []  # 最小补写文件的形状
+    assert _healed_count(tmp_path) == 0  # resume 后保持 0
+
+
+@pytest.mark.parametrize("deviation", ["mode", "adjustment", "selection_target"])
+def test_real_revision_decisions_count_from_one(tmp_path: Path, deviation: str) -> None:
+    """Any departure from the placeholder shape evidences a real revision."""
+    rev_path = _no_revision_fallback(tmp_path)
+    data = json.loads(rev_path.read_text(encoding="utf-8"))
+    if deviation == "mode":
+        data["mode"] = "spot-fix"
+    elif deviation == "adjustment":
+        data["adjustments"] = [
+            {
+                "issue_id": "P1-1",
+                "severity": "low",
+                "handling": "explicit_callout",
+                "rationale": "Fix the dialogue pacing in the second scene.",
+            }
+        ]
+    else:
+        data["selections"][0]["target"] = "chapters/chapter-3.md#scene-2"
+    rev_path.write_text(json.dumps(data), encoding="utf-8")
+    assert _healed_count(tmp_path) >= 1
 
 
 def test_no_changes_returns_empty_actions(tmp_path: Path):

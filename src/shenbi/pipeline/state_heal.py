@@ -10,10 +10,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from shenbi.contracts.schemas.decisions import RevisionDecisionsDoc
 from shenbi.logging import get_logger
 from shenbi.pipeline.state import PipelineState
 
 log = get_logger(__name__)
+
+#: ``selections[].target`` of the fallback decisions file chapter_loop writes
+#: when the router said no-revision (the revision step was skipped).
+_NO_REVISION_TARGET = "no_revision_needed"
 
 
 def _heal_retry_budget(state: PipelineState, project_dir: Path) -> list[str]:
@@ -33,6 +38,27 @@ def _heal_retry_budget(state: PipelineState, project_dir: Path) -> list[str]:
     return actions
 
 
+def _disk_revision_count(rev_path: Path) -> int:
+    """0 for the framework's no-revision fallback file, else 1.
+
+    The fallback carries no ``mode`` and no ``adjustments`` and selects only
+    ``no_revision_needed``: it documents a revision that did not happen.
+    Anything else on disk — a real revision's decisions, or a file that does
+    not parse — counts as one revision (the heal never undercounts).
+    """
+    try:
+        doc = RevisionDecisionsDoc.model_validate_json(rev_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # ValidationError and JSONDecodeError are ValueErrors
+        return 1
+    is_fallback = (
+        doc.mode is None
+        and not doc.adjustments
+        and bool(doc.selections)
+        and all(s.target == _NO_REVISION_TARGET for s in doc.selections)
+    )
+    return 0 if is_fallback else 1
+
+
 def _heal_revision_counts(state: PipelineState, project_dir: Path) -> list[str]:
     """Reconcile revision_count with the presence of a revision-decisions file.
 
@@ -47,7 +73,7 @@ def _heal_revision_counts(state: PipelineState, project_dir: Path) -> list[str]:
         except ValueError:
             continue
         rev_path = project_dir / "chapters" / f"chapter-{chapter_num}-revision-decisions.json"
-        disk_count = 1 if rev_path.exists() else 0
+        disk_count = _disk_revision_count(rev_path) if rev_path.exists() else 0
         if cs.revision_count != disk_count:
             log.warning(
                 "revision_count_healed",

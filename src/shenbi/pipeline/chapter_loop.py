@@ -77,7 +77,7 @@ from shenbi.pipeline.revision_router import (
     dispatch_escalation,
     route_chapter_revision,
 )
-from shenbi.contracts.enums import FailureClass
+from shenbi.contracts.enums import FailureClass, RevisionMode
 from shenbi.contracts.severity import (
     ROUTING_HARD_TIER_ALIASES,
     ROUTING_TIERS,
@@ -1443,7 +1443,7 @@ def _append_feedback_injections(
 
     # spec #95 T5 (R4①): 范例章锚定——上一通过章全文常驻注入（flash 档无 few-shot
     # 时锚向「一次回复的自然长度」；+3.5k tokens 换长度稳定）。真首章（N-1 不在盘）
-    # 跳过注入——无范例不造范例；注入前剥 META 块（audit-T2 M4：META 内斜杠形
+    # 跳过注入——无范例不造范例；注入前只留正文（audit-T2 M4：META 内斜杠形
     # chapter_role 有 R1 数据形再教学面）。
     if skill == "shenbi-chapter-drafting" and project_dir is not None:
         exemplar_path = project_dir / "chapters" / f"chapter-{chapter - 1}.md"
@@ -1459,13 +1459,57 @@ def _append_feedback_injections(
     return prompt
 
 
+#: 不计入正文的节（与 ``gates.shared.strip_narrative_body`` 同一份清单）：到行首的
+#: 下一个 H2、H1、META 标记或文末为止。
+_META_SECTION_RE = re.compile(
+    r"^## (?:PRE_WRITE_CHECK|POST_WRITE_SELF_CHECK|润色说明|改写报告|归一化报告)"
+    r".*?(?=^## |^# |^<!--META|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+#: META 形的围栏代码块：起始行以 ```META 开头，到它之后第一处收尾围栏为止；别的围栏不碰。
+_META_FENCE_RE = re.compile(r"^```META[^\n]*\n.*?```", re.MULTILINE | re.DOTALL)
+#: 孤立的 META 标记行（只有 END 没有 BEGIN 的章形）：成对 META 块的正则够不着它。
+_ORPHAN_META_LINE_RE = re.compile(r"^<!--META-(?:BEGIN|END)-->[ \t]*\n?", re.MULTILINE)
+
+
 def _strip_meta_from_exemplar(text: str) -> str:
-    """Strip the leading ```META block from an exemplar chapter (R1 re-teach face)."""
-    if text.startswith("```META"):
-        end = text.find("```", len("```META"))
-        if end != -1:
-            return text[end + 3 :].lstrip("\n")
-    return text
+    """Reduce an exemplar chapter to what the drafter should see.
+
+    Strips YAML frontmatter, the non-narrative self-check and report
+    sections, ``<!--META-BEGIN-->`` blocks, orphan META marker lines and
+    META-form fenced blocks. Everything else keeps its place, ``<!--SCENE-->``
+    marker lines and other fenced blocks included.
+    """
+    from shenbi.gates.shared import META_BLOCK_RE
+    from shenbi.truth_format import split_frontmatter
+
+    _, body = split_frontmatter(text)
+    body = _META_FENCE_RE.sub("", body)
+    body = _META_SECTION_RE.sub("", body)
+    body = META_BLOCK_RE.sub("", body)
+    return _keep_last_h1(_ORPHAN_META_LINE_RE.sub("", body)).strip()
+
+
+def _keep_last_h1(body: str) -> str:
+    """Blank every H1 title line but the last.
+
+    The last H1 is the chapter title; the earlier ones are the chapter-number
+    line the write path inserts itself, or a book title. A line inside a
+    fenced code block is neither a title nor touched: a line starting with
+    three backticks opens a fence, the next such line closes it, and an
+    unclosed fence runs to the end.
+    """
+    lines = body.split("\n")
+    titles: list[int] = []
+    fenced = False
+    for i, ln in enumerate(lines):
+        if ln.startswith("```"):
+            fenced = not fenced
+        elif not fenced and ln.startswith("# "):
+            titles.append(i)
+    for i in titles[:-1]:
+        lines[i] = ""  # 空行留在原位：段落边界不并
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -3344,7 +3388,7 @@ def _parse_and_persist_resonance(
             log.info("calibration_reported_missing", chapter=chapter)
         # Cross-signal ground truth (spec v8): anchor line numbers are checked
         # against the pre-revision backup vs current prose diff (±5-line
-        # relocation); unverifiable chapters record 0/0 rows.
+        # relocation); an unverifiable chapter writes no row.
         from shenbi.pipeline.confidence_calibration import (
             record_anchor_outcome_from_report,
         )
@@ -3504,6 +3548,27 @@ def _is_revision_routed(route: str | None) -> bool:
     Returns True for any non-None route, including 'no_revision'.
     """
     return route is not None
+
+
+def _revision_mode_addendum(state: PipelineState, chapter: int) -> str:
+    """Prompt addendum naming the chapter's routed ``RevisionMode``.
+
+    Empty when no valid mode is on record (never routed, or a stored value
+    outside the enum): the prompt then names no mode.
+    """
+    cs = state.chapter_loop.chapter_states.get(str(chapter))
+    route = cs.audit_results.get(_REVISION_ROUTE_KEY) if cs else None
+    if route is None:
+        return ""
+    try:
+        mode = RevisionMode(route)
+    except ValueError:  # a stored value outside the enum
+        return ""
+    return (
+        "\n\n## REVISION MODE\n"
+        f"本章的修订模式（框架按审计诊断路由的结果）：`{mode.value}`。"
+        "按技能「重生路由」一节里该模式的口径修订，不要自行改选模式。"
+    )
 
 
 def _ensure_revision_decisions_exists(
@@ -4928,6 +4993,8 @@ def _run_serial_dispatch_step(
         prompt = f"Execute {step.skill} for chapter {chapter}. Project dir: {project_dir}"
     if step.uses_staging:
         prompt += " Write output to staging/ directory."
+    if step.is_revision:
+        prompt += _revision_mode_addendum(state, chapter)
 
     # One-shot MODIFY feedback + prior-attempt G4 corrective feedback
     # (shared with the parallel post-draft builder — see helper docstring).
