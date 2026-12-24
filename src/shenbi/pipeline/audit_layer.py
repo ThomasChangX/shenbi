@@ -11,8 +11,10 @@ the two dynamic circles that follow:
 * **Boundary circle** (deterministic): fires on chapter-number milestones
   (every 24th chapter for long-span, every 6th for chapter-pattern, etc.).
 
-BLOCKING-severity findings short-circuit into revision; the caller checks
-``AuditResult.blocking_found`` and routes accordingly.
+BLOCKING-severity findings route into revision. The chapter-loop audit wave
+runs this layer at its per-chapter close with an empty genre config (wave 2
+already dispatched the genre circle, so only the boundary circle is left),
+before the revision route is decided from the reports on disk.
 """
 
 from __future__ import annotations
@@ -209,6 +211,24 @@ def audit_report_paths(chapter: int, skill: str) -> list[str]:
     return paths or [audit_relative_path(chapter, skill)]
 
 
+def chapter_output_paths(chapter: int, skill: str) -> list[str]:
+    """Contract-declared writes of *skill* for *chapter*, minus the follower (``{N+k}``) forms.
+
+    A dispatch for one chapter owes exactly these products: a bundle skill
+    writes its follower reports only when the bundle has a follower. Falls
+    back to the convention audit path when the contract declares none.
+    """
+    from shenbi.contracts.loader import ContractError, load_contract
+    from shenbi.contracts.paths import resolve_chapter_path
+
+    try:
+        writes = load_contract(skill).get("writes", [])
+    except ContractError:
+        writes = []
+    paths = [resolve_chapter_path(str(rel), chapter) for rel in writes if "{N+" not in str(rel)]
+    return paths or [audit_relative_path(chapter, skill)]
+
+
 # ---------------------------------------------------------------------------
 # Sub-orchestrator
 # ---------------------------------------------------------------------------
@@ -217,19 +237,22 @@ def run_audit_layer(
 ) -> AuditResult:
     """Run genre + boundary audits after the core circle passes.
 
-    Dispatches each active audit skill via the dispatcher, validates the output
-    with G4 (consistent with chapter_loop's per-step G4), and scans for
-    ``BLOCKING`` / ``CRITICAL`` severity markers in the produced report.
+    Dispatches each active audit skill via the dispatcher, validates the
+    products its contract declares for the chapter with G4 (recorded in the
+    gate manifest), and scans the report — the declared markdown product —
+    for ``BLOCKING`` / ``CRITICAL`` severity markers.
 
-    Returns an :class:`AuditResult`; the caller checks ``blocking_found`` to
-    decide whether to enter revision.
+    Returns an :class:`AuditResult` with the per-report findings.
     """
     project_dir = Path(project_dir)
     result = AuditResult()
     active = get_active_genre_audits(genre_config) + get_active_boundary_audits(chapter)
 
     for skill in active:
-        rel_path = audit_relative_path(chapter, skill)
+        outputs = chapter_output_paths(chapter, skill)
+        rel_path = next(
+            (p for p in outputs if p.endswith(".md")), audit_relative_path(chapter, skill)
+        )
         log.info("audit_dispatch", skill=skill, chapter=chapter)
 
         disp = dispatch_skill(
@@ -247,7 +270,7 @@ def run_audit_layer(
         if skill == "shenbi-chapter-pattern":
             _accumulate_pattern_input(project_dir, chapter)
 
-        g4 = run_gate_g4(skill, [rel_path], project_dir)
+        g4 = run_gate_g4(skill, outputs, project_dir, chapter=chapter, phase="chapter_loop")
         if not gate_passed(g4):
             log.error("audit_g4_failed", skill=skill, chapter=chapter, g4=g4)
             result.blocking_found = True

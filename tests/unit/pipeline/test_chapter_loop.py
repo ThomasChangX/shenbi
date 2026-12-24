@@ -13,10 +13,13 @@ then escalate.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import pytest
 
+from shenbi.gates.gate_manifest import get_gate_result
+from shenbi.pipeline.audit_layer import audit_report_paths
 from shenbi.pipeline.chapter_loop import (
     _FIRST_AUDIT_IDX,
     _LAST_AUDIT_IDX,
@@ -27,9 +30,12 @@ from shenbi.pipeline.crash_recovery import reset_emergency_state
 from shenbi.pipeline.dispatch_helper import DispatchResult
 from shenbi.pipeline.revision_router import RevisionDecision, RevisionRoute
 from shenbi.pipeline.state import (
+    ChapterState,
     CheckpointType,
+    PipelinePhase,
     PipelineState,
 )
+from shenbi.status import gate_passed
 from tests.unit.pipeline.conftest import write_chapter_drafts
 
 
@@ -697,125 +703,480 @@ class TestRevisionRoutingIntegration:
 
 
 # ---------------------------------------------------------------------------
-# Audit layer wiring (A8, Task 2.2)
+# Audit-wave close: boundary circle, drift WARN rows, cold-run breaker
 # ---------------------------------------------------------------------------
-class TestAuditLayerWiring:
-    """Tests that run_audit_layer is called after core circle and handles BLOCKING."""
+_CORE_AUDIT_SKILLS = tuple(s.skill for s in CHAPTER_STEPS if s.is_audit)
+_WAVE_OK = DispatchResult(True, 0, "{}", "")
+_G4_PASS: dict[str, object] = {"status": "PASS", "checks": [], "must_fix": []}
+_CLEAN_REPORT = (
+    "# 审计报告\n\n## 判定\n\n通过。逐项核对如下：设定一致、人物动机成立、"
+    "对白自然、节奏在带内、与章备忘相符，未发现需要修订的问题。\n"
+)
+_RESONANCE_REPORT = """# 第1章 共鸣评审
 
-    @pytest.fixture(autouse=True)
-    def _g3_pass(self, monkeypatch, tmp_path):
-        """F408: run_gate_g3 is fail-closed without scorer evidence; these
-        orchestration tests mock dispatch, so G3 is mocked PASS likewise.
-        """
-        monkeypatch.setattr(
-            "shenbi.pipeline.chapter_loop.run_gate_g3",
-            lambda *a, **kw: {"status": "PASS"},
+## 评分明细
+
+| 维度 | 得分 | 满分 | 置信度 | 证据 | 裁判理由 |
+|------|------|------|--------|------|----------|
+| 情感落地 | 22 | 25 | 高 | chapters/chapter-1.md L12 | 代入充分 |
+
+## 校准门判定
+
+```verdict
+判定: 通过
+共振: 88/100
+```
+"""
+
+
+class _WaveRun(NamedTuple):
+    """What one audit-wave drive handed to the world outside the chapter loop."""
+
+    reached: bool
+    wave_skills: list[str]
+    serial_skills: list[str]
+    boundary_skills: list[str]
+    g4: list[tuple[str, list[str], dict[str, object]]]
+
+
+def _wave_state(tmp_path: Path, chapter: int) -> PipelineState:
+    state = PipelineState.default(str(tmp_path))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = chapter
+    state.chapter_loop.step_index = _FIRST_AUDIT_IDX
+    return state
+
+
+def _drive_audit_wave(
+    state: PipelineState,
+    tmp_path: Path,
+    *,
+    wave_results: Any = None,
+    boundary_dispatch: Any = None,
+    wave_g4: Any = None,
+    boundary_g4: Any = None,
+) -> _WaveRun:
+    """Drive the audit wave with every boundary that leaves the process stubbed.
+
+    *wave_results* maps the concurrent wave's tasks to DispatchResults
+    (default: every task succeeds); the serial WRITE_SHARED member
+    (review-resonance) succeeds through its own seam. The boundary circle
+    dispatches through *boundary_dispatch* (default: succeeds, writes
+    nothing). G3 and the retry backoff never run. *wave_g4* / *boundary_g4*
+    pick the G4 verdict: PASS by default, ``"real"`` for the real gate
+    subprocess, or a callable ``(skill, files, project_dir, chapter=, phase=)``.
+    """
+    from contextlib import ExitStack
+
+    from shenbi.pipeline import audit_layer
+    from shenbi.pipeline import chapter_loop as cl
+
+    wave_skills: list[str] = []
+    g4: list[tuple[str, list[str], dict[str, object]]] = []
+
+    def _results(tasks):
+        wave_skills.extend(t.skill for t in tasks)
+        return wave_results(tasks) if wave_results else [_WAVE_OK for _ in tasks]
+
+    def _g4(module, spec):
+        if spec == "real":
+            return patch.object(module, "run_gate_g4", wraps=module.run_gate_g4)
+        if callable(spec):
+            return patch.object(module, "run_gate_g4", side_effect=spec)
+        return patch.object(module, "run_gate_g4", return_value=dict(_G4_PASS))
+
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch(
+                "shenbi.pipeline.parallel_dispatch.dispatch_reviews_parallel",
+                side_effect=lambda tasks, on_task_complete=None, state=None: _results(tasks),
+            )
+        )
+        serial = stack.enter_context(
+            patch("shenbi.pipeline.parallel_dispatch.dispatch_skill", return_value=_WAVE_OK)
+        )
+        boundary = stack.enter_context(
+            patch.object(
+                audit_layer,
+                "dispatch_skill",
+                side_effect=boundary_dispatch or (lambda *a, **kw: _WAVE_OK),
+            )
+        )
+        wave_g4_mock = stack.enter_context(_g4(cl, wave_g4))
+        stack.enter_context(_g4(audit_layer, boundary_g4))
+        stack.enter_context(patch.object(cl, "run_gate_g3", return_value={"status": "PASS"}))
+        stack.enter_context(patch("shenbi.pipeline.chapter_loop.time.sleep"))
+        stack.enter_context(patch.object(cl, "dispatch_escalation"))
+        stack.enter_context(patch("shenbi.pipeline.revision_router.dispatch_escalation"))
+        reached = run_chapter_step(state, tmp_path)
+
+    g4.extend(
+        (str(c.args[0]), list(c.args[1]), dict(c.kwargs)) for c in wave_g4_mock.call_args_list
+    )
+    return _WaveRun(
+        reached=reached,
+        wave_skills=wave_skills,
+        serial_skills=[str(c.kwargs["skill"]) for c in serial.call_args_list],
+        boundary_skills=[str(c.args[0]) for c in boundary.call_args_list],
+        g4=g4,
+    )
+
+
+def test_wave_dispatches_every_fixed_audit_after_ten_clean_chapters(tmp_path):
+    """Ten clean chapters behind it, chapter 11 still dispatches all six."""
+    state = _wave_state(tmp_path, 11)
+    for chapter in range(1, 11):
+        cs = ChapterState()
+        for skill in _CORE_AUDIT_SKILLS:
+            cs.audit_results[skill.removeprefix("shenbi-review-")] = {
+                "passed": True,
+                "hard_failures": 0,
+            }
+        state.chapter_loop.chapter_states[str(chapter)] = cs
+    run = _drive_audit_wave(state, tmp_path)
+    assert sorted([*run.wave_skills, *run.serial_skills]) == sorted(_CORE_AUDIT_SKILLS)
+    assert state.chapter_loop.chapter_states["11"].audit_results.get("cascade_skipped") is None
+
+
+@pytest.mark.parametrize(
+    ("chapter", "milestone_skills"),
+    [
+        (5, []),
+        (6, ["shenbi-chapter-pattern"]),
+        (12, ["shenbi-chapter-pattern"]),
+        (24, ["shenbi-review-long-span", "shenbi-chapter-pattern"]),
+    ],
+)
+def test_wave_close_dispatches_boundary_circle_on_milestones(tmp_path, chapter, milestone_skills):
+    state = _wave_state(tmp_path, chapter)
+    run = _drive_audit_wave(state, tmp_path)
+    assert sorted(run.boundary_skills) == sorted(milestone_skills)
+
+
+def test_boundary_reports_pass_the_real_gate_and_land_in_the_gate_manifest(tmp_path):
+    """Both boundary products go through the real G4 on the files the skills'
+    contracts declare (chapter-pattern writes no audits/ report).
+    """
+
+    def _boundary(skill, project_dir, prompt, **_kw):
+        pd = Path(project_dir)
+        if skill == "shenbi-chapter-pattern":
+            (pd / "outline").mkdir(exist_ok=True)
+            (pd / "outline" / "chapter_patterns.md").write_text(
+                "# 章节模式分析\n\n" + "近十章模式分布健康，无连续超限。" * 4, encoding="utf-8"
+            )
+            (pd / "context").mkdir(exist_ok=True)
+            (pd / "context" / "chapter-pattern-input-24.json").write_text(
+                '[{"num": 24, "pattern": "决战"}]', encoding="utf-8"
+            )
+        else:
+            (pd / "audits").mkdir(exist_ok=True)
+            (pd / "audits" / "chapter-24-long-span.md").write_text(
+                "# 长程审查\n\n" + "跨章未见重复 n-gram，段长漂移在带内。" * 4, encoding="utf-8"
+            )
+        return _WAVE_OK
+
+    state = _wave_state(tmp_path, 24)
+    _drive_audit_wave(state, tmp_path, boundary_dispatch=_boundary, boundary_g4="real")
+    for skill in ("shenbi-chapter-pattern", "shenbi-review-long-span"):
+        recorded = get_gate_result(tmp_path, "chapter_loop", 24, skill, "G4")
+        assert recorded is not None, f"{skill} report never reached G4"
+        assert gate_passed(recorded), recorded
+
+
+def test_boundary_blocking_report_enters_the_revision_route(tmp_path):
+    def _boundary(skill, project_dir, prompt, **_kw):
+        if skill == "shenbi-review-long-span":
+            (Path(project_dir) / "audits").mkdir(exist_ok=True)
+            (Path(project_dir) / "audits" / "chapter-24-long-span.md").write_text(
+                "# 长程审查\n\n- [BLOCKING] [第3段] 与第2章重复 n-gram「灯下影」：改写此段。\n",
+                encoding="utf-8",
+            )
+        return _WAVE_OK
+
+    state = _wave_state(tmp_path, 24)
+    _drive_audit_wave(state, tmp_path, boundary_dispatch=_boundary)
+    cs = state.chapter_loop.chapter_states["24"]
+    assert cs.audit_results["blocking_found"] is True
+    assert "audits/chapter-24-long-span.md" in cs.audit_results["audit_reports"]
+    assert cs.audit_results["revision_route"] != RevisionRoute.NO_REVISION.value
+
+
+def test_wave_close_writes_drift_warn_rows_to_audit_drift(tmp_path, monkeypatch):
+    given = {
+        ("shenbi.text.style_fingerprint", "fingerprints"): [
+            "[style-warn:问号密度] ch7 问答体退行：连续超限（ch6,7）"
+        ],
+        ("shenbi.text.recall_weight", "recall_warnings"): ["[recall] ch7 沈某 超窗9章（窗8）"],
+        ("shenbi.text.recall_weight", "emotion_band_warnings"): [
+            "[emotion-band] ch7 冷章（平；连续1）"
+        ],
+    }
+    for (module, name), rows in given.items():
+        monkeypatch.setattr(f"{module}.{name}", lambda project_dir, chapter, _r=rows: list(_r))
+    monkeypatch.setattr(
+        "shenbi.text.recall_weight.escalation_action", lambda project_dir, chapter: None
+    )
+
+    state = _wave_state(tmp_path, 7)
+    _drive_audit_wave(state, tmp_path)
+
+    drift = tmp_path / "truth" / "audit_drift.md"
+    assert drift.is_file(), "the wave close wrote no drift rows"
+    text = drift.read_text(encoding="utf-8")
+    for rows in given.values():
+        for row in rows:
+            assert f"- {row}\n" in text, row
+
+
+def _write_cold_plans(tmp_path: Path, chapters) -> None:
+    (tmp_path / "plans").mkdir(exist_ok=True)
+    for n in chapters:
+        (tmp_path / "plans" / f"chapter-{n}-plan.md").write_text(
+            f"# 第{n}章计划\n\nemotion_tone: 悲\n", encoding="utf-8"
         )
 
-    def test_run_audit_layer_called_after_last_core_audit(self, tmp_path, monkeypatch):
-        """After the last is_audit step, run_audit_layer is called."""
-        from shenbi.pipeline.state import PipelinePhase, PipelineState
 
-        state = PipelineState.default(str(tmp_path))
-        state.phase = PipelinePhase.CHAPTER_LOOP
-        state.chapter_loop.current_chapter = 1
-        state.chapter_loop.step_index = _LAST_AUDIT_IDX  # position at last audit step
+@pytest.mark.parametrize(
+    ("cold_chapters", "escalates"),
+    [(range(3, 8), True), (range(4, 8), False)],
+    ids=["five-adjacent-cold", "four-adjacent-cold"],
+)
+def test_wave_close_escalates_on_five_adjacent_cold_chapters(tmp_path, cold_chapters, escalates):
+    _write_cold_plans(tmp_path, cold_chapters)
+    state = _wave_state(tmp_path, 7)
+    run = _drive_audit_wave(state, tmp_path)
+    if escalates:
+        assert state.pending_checkpoint.type is CheckpointType.ESCALATION
+        assert state.pending_checkpoint.chapter == 7
+        assert run.reached is True
+    else:
+        assert state.pending_checkpoint.type is CheckpointType.NONE
+    # Either way the cursor is past the audits: the loop stops on the
+    # checkpoint, and approving it resumes at revision instead of re-running
+    # the wave (and the breaker) on the same cold plans.
+    assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
 
-        # Mock audit_layer to avoid actual dispatch
-        called = []
 
-        def fake_run_audit(project_dir, chapter, gc):
-            called.append((chapter, gc))
-            from shenbi.pipeline.audit_layer import AuditResult
+def test_cold_run_breaker_keeps_an_earlier_escalation(tmp_path):
+    """A hard-gate escalation raised during the same close is not overwritten."""
+    _write_cold_plans(tmp_path, range(3, 8))
+    (tmp_path / "audits").mkdir()
+    (tmp_path / "audits" / "chapter-7-resonance.md").write_text(
+        "# 共鸣评审\n\n```verdict\n判定: 待人机复核\n```\n", encoding="utf-8"
+    )
+    state = _wave_state(tmp_path, 7)
+    _drive_audit_wave(state, tmp_path)
+    assert state.pending_checkpoint.type is CheckpointType.ESCALATION
+    assert "resonance_pending" in (state.pending_checkpoint.context or "")
 
-            return AuditResult(blocking_found=False)
 
-        monkeypatch.setattr("shenbi.pipeline.chapter_loop.run_audit_layer", fake_run_audit)
-        # Mock dispatch_skill for the audit step
-        monkeypatch.setattr(
-            "shenbi.pipeline.chapter_loop.dispatch_skill",
-            lambda *a, **kw: type("R", (), {"success": True})(),
+def test_serial_last_audit_step_no_longer_runs_the_audit_close(tmp_path):
+    """The serial audit close and its call site at the last audit step are gone."""
+    from shenbi.pipeline import chapter_loop as cl
+
+    state = PipelineState.default(str(tmp_path))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = 6  # a chapter-pattern milestone
+    state.chapter_loop.step_index = _LAST_AUDIT_IDX
+    with (
+        patch.object(cl, "dispatch_skill", return_value=_WAVE_OK),
+        patch.object(cl, "run_gate_g4", return_value=dict(_G4_PASS)),
+        patch.object(cl, "run_gate_g3", return_value={"status": "PASS"}),
+        patch("shenbi.pipeline.audit_layer.dispatch_skill", return_value=_WAVE_OK) as boundary,
+    ):
+        reached = run_chapter_step(state, tmp_path)
+    boundary.assert_not_called()
+    assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
+    assert reached is False
+    assert not hasattr(cl, "_run_audit_close_for_chapter")
+
+
+# ---------------------------------------------------------------------------
+# Audit-wave gates: G4 on every core + genre report. A failed dispatch or an
+# invalid product keeps the cursor; a failed gate does not.
+# ---------------------------------------------------------------------------
+
+
+def test_wave_gates_every_core_and_genre_report_and_records_the_verdict(tmp_path):
+    (tmp_path / "genre-config.json").write_text(
+        '{"audit_dimensions": {"era": true}}', encoding="utf-8"
+    )
+    state = _wave_state(tmp_path, 1)
+    run = _drive_audit_wave(state, tmp_path)
+    assert sorted(skill for skill, _files, _kw in run.g4) == sorted(
+        [*_CORE_AUDIT_SKILLS, "shenbi-review-era"]
+    )
+    for skill, files, kwargs in run.g4:
+        # the leader's own reports: a singleton wave has no follower to write
+        assert files == [p for p in audit_report_paths(1, skill) if "chapter-1-" in p], skill
+        assert kwargs == {"chapter": 1, "phase": "chapter_loop"}, skill
+
+
+def test_wave_g4_verdicts_land_in_the_gate_manifest(tmp_path):
+    """Real gate run over the six core audits' reports on disk."""
+    (tmp_path / "audits").mkdir()
+    for skill in _CORE_AUDIT_SKILLS:
+        text = _RESONANCE_REPORT if skill == "shenbi-review-resonance" else _CLEAN_REPORT
+        for leader in (p for p in audit_report_paths(1, skill) if "chapter-1-" in p):
+            (tmp_path / leader).write_text(text, encoding="utf-8")
+
+    state = _wave_state(tmp_path, 1)
+    run = _drive_audit_wave(state, tmp_path, wave_g4="real")
+    assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
+    assert run.reached is False
+    for skill in _CORE_AUDIT_SKILLS:
+        recorded = get_gate_result(tmp_path, "chapter_loop", 1, skill, "G4")
+        assert recorded is not None, f"{skill} report never reached G4"
+        assert gate_passed(recorded), (skill, recorded)
+
+
+@pytest.mark.parametrize(
+    ("verdict", "level"),
+    [("FAIL", "error"), ("WARN", "warning"), ("PASS", None)],
+    ids=["fail", "warn", "pass"],
+)
+def test_core_report_g4_verdict_is_recorded_and_the_cursor_advances(tmp_path, verdict, level):
+    """A core report's G4 verdict lands in the gate manifest and the log.
+
+    Only a failed dispatch or an invalid product holds the cursor: a report
+    that fails its gate is neither, so the wave moves on to the revision step.
+    """
+    from structlog.testing import capture_logs
+
+    failing = "shenbi-review-group-craft"
+    state = _wave_state(tmp_path, 1)
+    if verdict == "FAIL":
+        # the real gate over the six core audits' reports on disk, one
+        # dimension report too short for the generic check
+        (tmp_path / "audits").mkdir()
+        for skill in _CORE_AUDIT_SKILLS:
+            text = _RESONANCE_REPORT if skill == "shenbi-review-resonance" else _CLEAN_REPORT
+            for leader in (p for p in audit_report_paths(1, skill) if "chapter-1-" in p):
+                (tmp_path / leader).write_text(text, encoding="utf-8")
+        short = next(p for p in audit_report_paths(1, failing) if "chapter-1-" in p)
+        (tmp_path / short).write_text("略。\n", encoding="utf-8")
+
+    def _warn(skill, files, pd, chapter=None, phase=None):
+        return (
+            {"status": "WARN", "checks": [], "must_fix": []} if skill == failing else dict(_G4_PASS)
         )
-        # Mock G4
-        monkeypatch.setattr(
-            "shenbi.pipeline.chapter_loop.run_gate_g4",
-            lambda *a, **kw: {"status": "PASS"},
-        )
 
-        run_chapter_step(state, tmp_path)
-        assert len(called) == 1, f"run_audit_layer should be called once, was {len(called)}"
+    wave_g4: dict[str, Any] = {"FAIL": "real", "WARN": _warn, "PASS": None}
+    with capture_logs() as logs:
+        run = _drive_audit_wave(state, tmp_path, wave_g4=wave_g4[verdict])
 
-    def test_audit_blocking_triggers_revision_dispatch(self, tmp_path, monkeypatch):
-        """BLOCKING finding dispatches chapter-revision."""
-        from shenbi.pipeline.state import PipelinePhase, PipelineState
+    # the cursor is on the revision step whatever the gate said
+    assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
+    assert run.reached is False
+    entries = [
+        e for e in logs if e["event"] == "parallel_wave_g4_failed" and e.get("skill") == failing
+    ]
+    assert [e["log_level"] for e in entries] == ([level] if level else [])
+    if verdict == "FAIL":
+        recorded = get_gate_result(tmp_path, "chapter_loop", 1, failing, "G4")
+        assert recorded is not None, "the failing skill's report never reached G4"
+        assert gate_passed(recorded) is False
+        assert any("too_short" in str(item) for item in recorded.get("must_fix", [])), recorded
 
-        state = PipelineState.default(str(tmp_path))
-        state.phase = PipelinePhase.CHAPTER_LOOP
-        state.chapter_loop.current_chapter = 1
-        state.chapter_loop.step_index = _LAST_AUDIT_IDX
 
-        # Mock audit_layer returning BLOCKING
-        def fake_run_audit(project_dir, chapter, gc):
-            from shenbi.pipeline.audit_layer import AuditResult
+def test_failed_core_audit_keeps_the_cursor_on_the_wave_and_retries(tmp_path):
+    state = _wave_state(tmp_path, 1)
+    run = _drive_audit_wave(
+        state,
+        tmp_path,
+        wave_results=lambda tasks: [DispatchResult(False, -1, "", "api down") for _ in tasks],
+    )
+    assert run.reached is False
+    assert state.chapter_loop.step_index == _FIRST_AUDIT_IDX
+    assert state.pending_checkpoint.type is CheckpointType.NONE
+    assert state.chapter_loop.retry_counts == {"ch1-shenbi-review-group-factual": 1}
+    # the per-n close (consolidation, routing) never ran
+    assert not (tmp_path / "audits" / "chapter-1-review-summary.md").exists()
+    cs = state.chapter_loop.chapter_states["1"]
+    assert "shenbi-review-group-factual" not in cs.steps_done
+    assert cs.audit_results["group-factual"]["passed"] is False
 
-            r = AuditResult(blocking_found=True)
-            r.issues = [{"skill": "test", "severity": "BLOCKING"}]
-            return r
 
-        monkeypatch.setattr("shenbi.pipeline.chapter_loop.run_audit_layer", fake_run_audit)
+def test_failed_core_audit_escalates_through_the_serial_failure_path(tmp_path):
+    state = _wave_state(tmp_path, 1)
+    state.config.max_revision_retries = 1
+    run = _drive_audit_wave(
+        state,
+        tmp_path,
+        wave_results=lambda tasks: [DispatchResult(False, -1, "", "api down") for _ in tasks],
+    )
+    assert run.reached is True
+    assert state.pending_checkpoint.type is CheckpointType.ESCALATION
+    assert "shenbi-review-group-factual" in (state.pending_checkpoint.context or "")
+    assert state.chapter_loop.step_index == _FIRST_AUDIT_IDX
 
-        revisions = []
 
-        def fake_dispatch(skill, project_dir, prompt, **kwargs):
-            if "chapter-revision" in skill:
-                revisions.append(prompt)
-            return type("R", (), {"success": True})()
+def test_invalid_core_report_keeps_the_cursor_on_the_wave(tmp_path):
+    audits = tmp_path / "audits"
+    audits.mkdir()
+    starved = audits / "chapter-1-motivation.md"
+    starved.write_text("**判定**: 待补（正文未提供）\n", encoding="utf-8")
+    (audits / ".integrity-findings-1.jsonl").write_text(
+        '{"file": "audits/chapter-1-motivation.md", '
+        '"finding": "G4.av.starve_verdict:chapter-1-motivation.md — L1:判定行饿死形态「待补」"}\n',
+        encoding="utf-8",
+    )
+    state = _wave_state(tmp_path, 1)
+    run = _drive_audit_wave(state, tmp_path)
+    assert run.reached is False
+    assert state.chapter_loop.step_index == _FIRST_AUDIT_IDX
+    cs = state.chapter_loop.chapter_states["1"]
+    assert "shenbi-review-group-character" not in cs.steps_done
+    assert "shenbi-review-group-factual" in cs.steps_done
 
-        monkeypatch.setattr("shenbi.pipeline.chapter_loop.dispatch_skill", fake_dispatch)
-        monkeypatch.setattr(
-            "shenbi.pipeline.chapter_loop.run_gate_g4",
-            lambda *a, **kw: {"status": "PASS"},
-        )
 
-        run_chapter_step(state, tmp_path)
-        assert len(revisions) >= 1, f"Expected revision dispatch, got {len(revisions)}"
+def test_retry_is_charged_to_the_failing_audit_step(tmp_path):
+    failing = "shenbi-review-group-craft"
+    state = _wave_state(tmp_path, 1)
+    _drive_audit_wave(
+        state,
+        tmp_path,
+        wave_results=lambda tasks: [
+            DispatchResult(t.skill != failing, 0, "", "api down" if t.skill == failing else "")
+            for t in tasks
+        ],
+    )
+    assert state.chapter_loop.retry_counts == {"ch1-shenbi-review-group-craft": 1}
+    cs = state.chapter_loop.chapter_states["1"]
+    assert "shenbi-review-group-factual" in cs.steps_done
+    assert failing not in cs.steps_done
 
-    def test_audit_max_retries_triggers_escalation(self, tmp_path, monkeypatch):
-        """After max_audit_retries BLOCKING rounds, ESCALATION checkpoint is set."""
-        from shenbi.pipeline.state import PipelinePhase, PipelineState
 
-        state = PipelineState.default(str(tmp_path))
-        state.phase = PipelinePhase.CHAPTER_LOOP
-        state.chapter_loop.current_chapter = 1
-        state.chapter_loop.step_index = _LAST_AUDIT_IDX
-        state.config.max_audit_retries = 3
+def test_successful_wave_clears_the_retry_count_of_every_audit_step(tmp_path):
+    state = _wave_state(tmp_path, 1)
+    for skill in _CORE_AUDIT_SKILLS:
+        state.increment_retry(1, skill)
+    _drive_audit_wave(state, tmp_path)
+    assert state.chapter_loop.retry_counts == {}
 
-        def fake_run_audit(project_dir, chapter, gc):
-            from shenbi.pipeline.audit_layer import AuditResult
 
-            r = AuditResult(blocking_found=True)
-            r.issues = [{"skill": "test", "severity": "BLOCKING"}]
-            return r
-
-        monkeypatch.setattr("shenbi.pipeline.chapter_loop.run_audit_layer", fake_run_audit)
-        monkeypatch.setattr(
-            "shenbi.pipeline.chapter_loop.dispatch_skill",
-            lambda *a, **kw: type("R", (), {"success": True})(),
-        )
-        monkeypatch.setattr(
-            "shenbi.pipeline.chapter_loop.run_gate_g4",
-            lambda *a, **kw: {"status": "PASS"},
-        )
-
-        run_chapter_step(state, tmp_path)
-        cs = state.chapter_loop.chapter_states.get("1")
-        assert cs is not None
-        assert cs.audit_retry_count > 0, (
-            f"audit_retry_count should be > 0, got {cs.audit_retry_count}"
-        )
-        assert state.pending_checkpoint.type == CheckpointType.ESCALATION, (
-            f"Expected ESCALATION checkpoint, got {state.pending_checkpoint.type}"
-        )
+def test_genre_audit_failure_does_not_keep_the_cursor(tmp_path):
+    (tmp_path / "genre-config.json").write_text(
+        '{"audit_dimensions": {"era": true}}', encoding="utf-8"
+    )
+    era = "shenbi-review-era"
+    state = _wave_state(tmp_path, 1)
+    run = _drive_audit_wave(
+        state,
+        tmp_path,
+        wave_results=lambda tasks: [
+            DispatchResult(t.skill != era, 0 if t.skill == era else -1, "", "era down")
+            for t in tasks
+        ],
+        wave_g4=lambda skill, files, pd, chapter=None, phase=None: (
+            {"status": "FAIL", "must_fix": ["G4.gen.not_found:audits/chapter-1-era.md"]}
+            if skill == era
+            else dict(_G4_PASS)
+        ),
+    )
+    assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
+    assert run.reached is False
 
 
 # ---------------------------------------------------------------------------
@@ -1180,6 +1541,26 @@ class TestAnyAuditHasFindings:
             tmp_path, "chapter-3-pacing.md", "本次审计未出现 FAIL 情况，一切正常。\n"
         )
         assert any_audit_has_findings(state) is False
+
+    def test_every_fixed_audit_report_is_scanned(self, tmp_path):
+        """Each per-dimension report the six fixed audit skills write is on the
+        scan list (the groups write continuity/pacing/..., not a group file).
+        """
+        from shenbi.pipeline.chapter_loop import any_audit_has_findings
+
+        reports = sorted(
+            {
+                Path(rel).name
+                for step in CHAPTER_STEPS
+                if step.is_audit
+                for rel in audit_report_paths(3, step.skill)
+                if "chapter-3-" in rel
+            }
+        )
+        assert len(reports) == 14, reports
+        for name in reports:
+            state = self._state_with_audit(tmp_path, name, "## 审计\n\n- [BLOCKING] L12 事实错误\n")
+            assert any_audit_has_findings(state) is True, name
 
 
 class TestAuditRoutedRevisionQueuesResettle:

@@ -57,13 +57,13 @@ def test_always_run_audits_are_never_skipped():
 def test_non_cascadable_skill_is_not_skipped():
     from shenbi.pipeline.chapter_loop import should_skip_audit
 
-    # A core audit (e.g. 'continuity') is never cascade-skipped.
+    # A core audit (e.g. the factual review group) is never cascade-skipped.
     audit_history = [
-        {"continuity": {"passed": True, "hard_failures": 0}},
-        {"continuity": {"passed": True, "hard_failures": 0}},
-        {"continuity": {"passed": True, "hard_failures": 0}},
+        {"group-factual": {"passed": True, "hard_failures": 0}},
+        {"group-factual": {"passed": True, "hard_failures": 0}},
+        {"group-factual": {"passed": True, "hard_failures": 0}},
     ]
-    assert should_skip_audit("continuity", audit_history) is False
+    assert should_skip_audit("group-factual", audit_history) is False
 
 
 # ---------------------------------------------------------------------------
@@ -134,17 +134,17 @@ def test_cascade_wiring_skips_dialogue_keeps_continuity():
 
     audit_history = [
         {"skill": "dialogue", "chapter": 1, "passed": True, "hard_failures": 0},
-        {"skill": "continuity", "chapter": 1, "passed": True, "hard_failures": 0},
+        {"skill": "group-factual", "chapter": 1, "passed": True, "hard_failures": 0},
         {"skill": "dialogue", "chapter": 2, "passed": True, "hard_failures": 0},
-        {"skill": "continuity", "chapter": 2, "passed": True, "hard_failures": 0},
+        {"skill": "group-factual", "chapter": 2, "passed": True, "hard_failures": 0},
         {"skill": "dialogue", "chapter": 3, "passed": True, "hard_failures": 0},
-        {"skill": "continuity", "chapter": 3, "passed": True, "hard_failures": 0},
+        {"skill": "group-factual", "chapter": 3, "passed": True, "hard_failures": 0},
     ]
 
     # dialogue is cascadable and has a 3-chapter clean streak → skip
     assert should_skip_audit("dialogue", audit_history) is True
-    # continuity is a core audit → never cascade-skipped
-    assert should_skip_audit("continuity", audit_history) is False
+    # group-factual is a core audit → never cascade-skipped
+    assert should_skip_audit("group-factual", audit_history) is False
     # resonance is always-run → never skipped
     assert should_skip_audit("resonance", audit_history) is False
 
@@ -210,3 +210,76 @@ def test_fresh_streak_from_recent_chapter_still_skips():
     assert (
         should_skip_audit("dialogue", history, current_chapter=base + CASCADE_REVERIFY_GAP) is True
     )
+
+
+# ---------------------------------------------------------------------------
+# CORE_AUDITS / ALWAYS_RUN must name the live fixed audit steps. They kept
+# the pre-MERGE-2 single-skill names after the review groups replaced them,
+# so the four groups sat in CASCADABLE_AUDITS: three clean chapters skipped
+# them for the next five, and an unknown name fell through without a trace.
+# ---------------------------------------------------------------------------
+
+_FIXED_AUDITS = (
+    "group-factual",
+    "group-character",
+    "group-craft",
+    "group-plan",
+    "sensitivity",
+    "resonance",
+)
+
+
+def test_fixed_audits_still_dispatched_after_ten_clean_chapters():
+    from shenbi.pipeline.chapter_loop import should_skip_audit
+
+    history = [
+        {"skill": skill, "chapter": chapter, "passed": True, "hard_failures": 0}
+        for chapter in range(1, 11)
+        for skill in _FIXED_AUDITS
+    ]
+    for skill in _FIXED_AUDITS:
+        assert should_skip_audit(skill, history, current_chapter=11) is False, skill
+
+
+def test_cascade_tables_carry_live_fixed_step_names_only():
+    from shenbi.pipeline.chapter_loop import (
+        ALWAYS_RUN,
+        CASCADABLE_AUDITS,
+        CHAPTER_STEPS,
+        CORE_AUDITS,
+    )
+
+    never_skipped = set(CORE_AUDITS) | set(ALWAYS_RUN)
+    for step in CHAPTER_STEPS:
+        if step.is_audit:
+            assert step.skill.removeprefix("shenbi-review-") in never_skipped, step.skill
+    # memo-compliance is a report of group-plan now; the single-skill names
+    # of MERGE-2's predecessors match no fixed step.
+    assert not never_skipped & {
+        "continuity",
+        "character",
+        "world-rules",
+        "pacing",
+        "memo-compliance",
+    }
+    # a fixed step is outside the cascade universe altogether
+    assert not never_skipped & set(CASCADABLE_AUDITS)
+
+
+def test_unknown_audit_name_logs_warn_and_is_never_skipped(capsys):
+    from shenbi.logging import configure_logging
+    from shenbi.pipeline.chapter_loop import (
+        ALWAYS_RUN,
+        CASCADABLE_AUDITS,
+        CORE_AUDITS,
+        should_skip_audit,
+    )
+
+    configure_logging()
+    unknown = "mystery-audit"
+    assert unknown not in (*CORE_AUDITS, *ALWAYS_RUN, *CASCADABLE_AUDITS)
+    passing = [
+        {"skill": unknown, "chapter": c, "passed": True, "hard_failures": 0} for c in (1, 2, 3)
+    ]
+    assert should_skip_audit(unknown, passing, current_chapter=4) is False
+    assert "audit_cascade_unknown_skill" in capsys.readouterr().err

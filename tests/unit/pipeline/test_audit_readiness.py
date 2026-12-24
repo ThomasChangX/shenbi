@@ -375,6 +375,12 @@ def test_wave_precheck_skips_skills_with_products_on_disk(
     monkeypatch.setattr(
         "shenbi.pipeline.revision_router.dispatch_escalation", lambda *a, **kw: None
     )
+    # the wave gates every core/genre report (G4); keep the gate and the
+    # failed-audit retry backoff out of this precheck test.
+    monkeypatch.setattr(
+        "shenbi.pipeline.chapter_loop.run_gate_g4", lambda *a, **kw: {"status": "PASS"}
+    )
+    monkeypatch.setattr("shenbi.pipeline.chapter_loop.time.sleep", lambda *_a: None)
     # 真实 missing_audit_reads（空项目必报缺）——skip 生效才不 escalation
     cl._run_audit_wave_step(state, tmp_path, 9, cl.CHAPTER_STEPS[9], 2)
     cp = state.pending_checkpoint
@@ -449,6 +455,12 @@ def test_wave_precheck_passes_bundle_to_missing_reads(
     monkeypatch.setattr(
         "shenbi.pipeline.revision_router.dispatch_escalation", lambda *a, **kw: None
     )
+    # the wave gates every core/genre report (G4); keep the gate and the
+    # failed-audit retry backoff out of this precheck test.
+    monkeypatch.setattr(
+        "shenbi.pipeline.chapter_loop.run_gate_g4", lambda *a, **kw: {"status": "PASS"}
+    )
+    monkeypatch.setattr("shenbi.pipeline.chapter_loop.time.sleep", lambda *_a: None)
     (tmp_path / "genre-config.json").write_text('{"audit_dimensions": {}}', encoding="utf-8")
     (tmp_path / "outline").mkdir()
     (tmp_path / "outline" / "volume_map.md").write_text("## 第1卷（第 1-4 章）\n", encoding="utf-8")

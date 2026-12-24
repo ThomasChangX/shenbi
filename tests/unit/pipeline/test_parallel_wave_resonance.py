@@ -94,6 +94,11 @@ def _run_wave(tmp_path: Path, monkeypatch, report_text: str | None) -> PipelineS
         "shenbi.pipeline.chapter_loop._g3_parallel_wave",
         lambda skills, project_dir, chapter: [],
     )
+    # the wave gates every core/genre report (G4); these tests stub dispatch,
+    # so no report exists for the real gate to read.
+    monkeypatch.setattr(
+        "shenbi.pipeline.chapter_loop.run_gate_g4", lambda *a, **kw: {"status": "PASS"}
+    )
     monkeypatch.setattr(
         "shenbi.pipeline.chapter_loop.collect_audit_issues", lambda *a, **k: ([], False)
     )
