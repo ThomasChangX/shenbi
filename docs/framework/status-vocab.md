@@ -63,6 +63,11 @@
 | CounterOp | shenbi.facts.enums.CounterOp | increment\|set | state-settling facts_ops.counters 声明 | settle_ops 写侧应用（spec #80 F17；set 仅种子期 chapter=0，increment 正向单调） |
 | IdentityOp | shenbi.facts.enums.IdentityOp | rename\|set_alias | state-settling facts_ops.identity 声明 | settle_ops 写侧应用；G4.ss simulate（spec #80；`alias` 不是合法值） |
 | FactsDim | shenbi.facts.enums.FactsDim | props\|counters\|identity | pipeline facts store 维度键（truth/facts/<value>.json 槽位） | settle_ops 槽位断言；G4.ss；查询面（spec #80 T1） |
+| ArcPayoffVerdict | shenbi.contracts.enums.ArcPayoffVerdict | 放行\|阻断\|暂缓 | review-arc-payoff 技能 md | gates/g4/review_arc_payoff.py |
+| BridgeStatus | shenbi.contracts.enums.BridgeStatus | PENDING\|ACTIVATED\|DEFERRED | truth/bridge_tracker.md | state-settling / 模板 |
+| RuleEnforcement | shenbi.contracts.enums.RuleEnforcement | blocking\|warning | genre-config custom_rules | genre_config validator |
+| PlatformName | shenbi.contracts.enums.PlatformName | qidian\|fanqie | genre-config primary_platform | genre_config validator |
+| FloorSource | shenbi.contracts.enums.FloorSource | p25\|config_fallback\|window_starved | pipeline/resonance_policy.py | FloorComputation / trace |
 
 ## 命名约定（非值域，不参与机器对账）
 

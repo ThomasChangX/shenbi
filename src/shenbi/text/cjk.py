@@ -7,6 +7,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 
+# ADR-0010: Single source of truth for CJK character matching across shenbi.
+CJK_CHAR_CLASS = r"[\u4e00-\u9fff]"
+CJK_CHAR_RE = re.compile(CJK_CHAR_CLASS)
+CJK_EXT_CHAR_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+
+
 @dataclass(frozen=True)
 class TermHit:
     """A single term match found in text."""

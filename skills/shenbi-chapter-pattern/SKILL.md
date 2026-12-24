@@ -83,7 +83,7 @@ digraph chapter_pattern {
 
 ### 1. 连续检测
 
-| 模式 | 默认 maxConsecutive | 警告阈值 |
+| 模式 | 默认 max_consecutive | 警告阈值 |
 |------|---------------------|---------|
 | 决战 | 2 | 3 |
 | 转折 | 2 | 3 |

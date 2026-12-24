@@ -16,7 +16,7 @@ log = get_logger(__name__)
 import json
 import re
 from functools import lru_cache
-from datetime import UTC, datetime
+from shenbi.safe_write import now_iso
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -494,6 +494,29 @@ def total_chars_md_text(content: str) -> int:
     return len(re.sub(r"\s", "", strip_narrative_body(content)))
 
 
+def iter_json_docs(text: str) -> list[object]:
+    """Yield every concatenated top-level JSON doc in *text* via ``raw_decode``.
+
+    Shared by offline vocab/audit scanners (``check_severity_vocab.py``,
+    ``lint_status_strings.py``) so ``raw_decode`` recovery lives in one place.
+    """
+    docs: list[object] = []
+    dec = json.JSONDecoder()
+    idx = 0
+    while idx < len(text):
+        while idx < len(text) and text[idx].isspace():
+            idx += 1
+        if idx >= len(text):
+            break
+        try:
+            obj, end = dec.raw_decode(text, idx)
+        except json.JSONDecodeError:
+            break
+        docs.append(obj)
+        idx = end
+    return docs
+
+
 def parse_decisions_payload(
     content: str, file: str, prefix: str
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
@@ -626,7 +649,7 @@ def fail(
     result: GateResult = {
         "gate": gid,
         "status": GateStatus.FAIL,
-        "timestamp": datetime.now(UTC).isoformat(),
+        "timestamp": now_iso(),
         "checks": checks,
         "blocked_action": blocked,
         "must_fix": must_fix,
@@ -667,7 +690,7 @@ def passed(gid: str, checks: list[dict[str, Any]], extra: dict[str, Any] | None 
     result: GateResult = {
         "gate": gid,
         "status": GateStatus.PASS,
-        "timestamp": datetime.now(UTC).isoformat(),
+        "timestamp": now_iso(),
         "checks": checks,
     }
     merged = dict(result)
@@ -733,7 +756,7 @@ def unimplemented(gate_name: str, note: str = "") -> str:
             "gate": gate_name,
             "status": GateStatus.UNIMPLEMENTED,
             "note": note or f"{gate_name} not yet implemented — stub",
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": now_iso(),
             "checks": [],
         },
         indent=2,

@@ -14,8 +14,8 @@ contract:
   - {file: truth/pending_hooks.md, extractor: hooks_overview}
   - file: genre-config.json
     fields:
-    - chapterTypes
-    - customRules
+    - chapter_types
+    - custom_rules
   writes: []
   updates:
   - file: truth/pending_hooks.md

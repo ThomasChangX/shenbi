@@ -137,7 +137,7 @@ class TestG6ErrorPaths:
     G6 reads tests/tiers/deps.json for t3-pipelines min_chapter_ratio and
     derives expected chapter counts from project_dir/novel.json and
     genre-config.json. Default min_ratio is 0.5. With default
-    target_words=100000 and chapter_word floor 3000, expected ~= 34 and
+    target_word_count=100000 and chapter_word floor 3000, expected ~= 34 and
     min_chapters ~= 17, so any small chapter set triggers G6.1.
     """
 
@@ -330,7 +330,7 @@ def test_g6_g61_passes_with_sufficient_chapters(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
 
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -351,7 +351,7 @@ def test_g6_g66_passes_when_no_ghosts(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
 
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -379,7 +379,7 @@ def test_g6_volume_boundary_passes_with_chapters(tmp_path: Path) -> None:
     round_dir.mkdir()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -784,7 +784,7 @@ def test_g611_missing_ending_hook_on_non_final_volume(tmp_path: Path) -> None:
     round_dir.mkdir()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -898,3 +898,21 @@ def test_g610_not_skipped_when_style_profile_exists(tmp_path: Path) -> None:
     # 0% dialogue vs the profile's 15-25 / 80-120 / 20-40 — G6.10 must have
     # flagged them (proof the check really reads the profile).
     assert g610_mf, "G6.10 ran but missed blatant outliers in this fixture"
+
+
+def test_g6_null_target_word_count_falls_back_instead_of_crashing(tmp_path: Path) -> None:
+    """Explicit null target_word_count must fall back to the default, not TypeError."""
+    round_dir = tmp_path / "round"
+    round_dir.mkdir()
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    (project_dir / "novel.json").write_text('{"target_word_count": null}', encoding="utf-8")
+    (project_dir / "genre-config.json").write_text(
+        '{"chapter_word": {"default": 5000}}', encoding="utf-8"
+    )
+    (project_dir / "chapters").mkdir()
+    (project_dir / "chapters" / "chapter-001.md").write_text(
+        "# 第1章\n\n正文内容。\n", encoding="utf-8"
+    )
+    result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
+    assert result["status"] in ("PASS", "FAIL", "WARN")

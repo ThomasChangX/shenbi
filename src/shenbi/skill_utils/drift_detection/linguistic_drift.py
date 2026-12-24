@@ -178,7 +178,9 @@ def frequency_divergence_alarms(
 
     def _term_freqs(text: str) -> Counter[str]:
         # CJK word sequences — contiguous CJK chars form surface tokens
-        words = re.findall(r"[\u4e00-\u9fff]+", text)
+        from shenbi.text.cjk import CJK_CHAR_CLASS
+
+        words = re.findall(rf"{CJK_CHAR_CLASS}+", text)
         return Counter(words)
 
     base = _term_freqs(baseline_text)

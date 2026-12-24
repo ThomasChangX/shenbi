@@ -2,7 +2,8 @@
 
 Encodes the 9 checkable rules from shenbi-genre-config SKILL.md
 "可自动检查的计数规则" table as Pydantic validators.
-Field set verified against real fixture (8 camelCase keys).
+Canonical snake_case keys everywhere (top-level and nested); legacy camelCase /
+Chinese keys are rejected (extra="forbid") so drift fails loud.
 """
 
 from __future__ import annotations
@@ -11,44 +12,61 @@ from typing import Any
 
 from typing import get_args
 
-from shenbi.contracts.enums import ApprovalDecision
+from shenbi.contracts.enums import ApprovalDecision, PlatformName
 from shenbi.contracts.ownership import GENRE_KEYS
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Single-source keyset authority (F214): 8 required = GENRE_KEYS minus the
-# optional tropeInventory / chapter_word blocks (chapter_word baseline is
+# optional trope_inventory / chapter_word blocks (chapter_word baseline is
 # writer-mandated since 3bfc4a3b; pre-baseline real outputs lack it).
 # spec #72: primary_platform is optional too — legacy/pre-#72 configs and
 # historical fixtures carry no platform declaration; consumers fall back.
 _OPTIONAL_TOP_KEYS = frozenset(
-    {"tropeInventory", "chapter_word", "primary_platform", "market_params"}
+    {"trope_inventory", "chapter_word", "primary_platform", "market_params"}
 )
 _REQUIRED_TOP_KEYS = tuple(sorted(k for k in GENRE_KEYS if k not in _OPTIONAL_TOP_KEYS))
 
 
+class FatigueWordsConfig(BaseModel):
+    """Nested ``fatigue_words`` block (snake_case keys; extra=forbid).
+
+    The legacy Chinese keys 禁用/慎用/替换建议 were retired with the rest of
+    the schema; rejecting them here prevents a config from silently bypassing
+    the fatigue-word gates (the old plain-dict shape accepted them).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    forbidden: list[str] = Field(default_factory=list)
+    caution: list[str] = Field(default_factory=list)
+    replacements: dict[str, list[str]] = Field(default_factory=dict)
+
+
 class GenreConfig(BaseModel):
-    """Validated genre-config.json structure.
+    """Validated genre-config.json structure (canonical snake_case, extra=forbid).
 
     Rules (from SKILL.md "可自动检查的计数规则"):
     1. approval.decision must be "approved" or "rejected"
-    2. fatigueWords.禁用 count <= 50
-    3. Every 禁用 word must have >= 1 replacement
-    4. Every 慎用 word must have >= 1 replacement
-    5. chapterTypes count must be 6-10
-    6. auditDimensions count must be 5-10
-    7. Every disabled auditDimension must have a customRules reason
+    2. fatigue_words.forbidden count <= 50
+    3. Every forbidden word must have >= 1 replacement
+    4. Every caution word must have >= 1 replacement
+    5. chapter_types count must be 6-10
+    6. audit_dimensions count must be 5-10
+    7. Every disabled audit_dimension must have a custom_rules reason
     8. approval.decision is required (no approval = invalid config)
-    9. Top-level keyset = 8 required keys + optional tropeInventory/chapter_word/primary_platform (spec #72)/market_params (spec #73)
+    9. Top-level keyset = 8 required keys + optional trope_inventory/chapter_word/primary_platform (spec #72)/market_params (spec #73)
     """
 
-    model_config = {"extra": "ignore"}
+    model_config = {"extra": "forbid"}
 
     approval: dict[str, Any] = Field(default_factory=dict)
-    audit_dimensions: dict[str, bool] = Field(default_factory=dict, alias="auditDimensions")
-    chapter_types: dict[str, Any] = Field(default_factory=dict, alias="chapterTypes")
-    custom_rules: list[dict[str, Any]] = Field(default_factory=list, alias="customRules")
-    fatigue_words: dict[str, Any] = Field(default_factory=dict, alias="fatigueWords")
+    audit_dimensions: dict[str, bool] = Field(default_factory=dict)
+    chapter_types: dict[str, Any] = Field(default_factory=dict)
+    chapter_word: dict[str, Any] | None = None
+    custom_rules: list[dict[str, Any]] = Field(default_factory=list)
+    fatigue_words: FatigueWordsConfig = Field(default_factory=FatigueWordsConfig)
     pacing: dict[str, Any] = Field(default_factory=dict)
+    trope_inventory: dict[str, Any] | None = None
     # spec #82: str（payoff_magnitude_floor.min「中」）/ None（retention_anchor.to_ch）/ bool（shadow⊂int）入域
     market_params: dict[str, dict[str, int | float | str | None]] = Field(default_factory=dict)
     # spec #73: optional market-parameter block — see _market_params_structure
@@ -59,8 +77,9 @@ class GenreConfig(BaseModel):
     @field_validator("primary_platform")
     @classmethod
     def _primary_platform_enum(cls, v: str) -> str:
-        if v and v not in {"qidian", "fanqie"}:
-            raise ValueError(f"primary_platform must be qidian|fanqie, got '{v}'")
+        legal = get_args(PlatformName)
+        if v and v not in legal:
+            raise ValueError(f"primary_platform must be {'|'.join(legal)}, got '{v}'")
         return v
 
     @field_validator("market_params")
@@ -160,11 +179,11 @@ class GenreConfig(BaseModel):
             raise ValueError(
                 f"market_params.quote_type_quota: burning_per_volume∈[0,10], got {qtq}"
             )
-        # spec #77 styleFingerprint（嵌套可选块；plan 域表）
+        # spec #77 style_fingerprint（嵌套可选块；plan 域表）
         rw = v.get("recall_window")
         if rw is not None and not 3 <= float(rw.get("window", -1)) <= 20:
             raise ValueError(f"market_params.recall_window: window∈[3,20], got {rw}")
-        sf = v.get("styleFingerprint")
+        sf = v.get("style_fingerprint")
         _SF_RANGES = {
             "question_per_k": (1, 40),
             "simile_share": (0.5, 1.0),
@@ -177,7 +196,7 @@ class GenreConfig(BaseModel):
             for k, (lo, hi) in _SF_RANGES.items():
                 if k in sf and not lo <= float(sf[k]) <= hi:
                     raise ValueError(
-                        f"market_params.styleFingerprint.{k}: ∈[{lo},{hi}], got {sf[k]}"
+                        f"market_params.style_fingerprint.{k}: ∈[{lo},{hi}], got {sf[k]}"
                     )
         return v
 
@@ -189,7 +208,7 @@ class GenreConfig(BaseModel):
         for key in data:
             if key not in GENRE_KEYS:
                 raise ValueError(
-                    f"unknown top-level key '{key}' (allowed: 8 required + optional tropeInventory/chapter_word/primary_platform/market_params)"
+                    f"unknown top-level key '{key}' (allowed: 8 required + optional trope_inventory/chapter_word/primary_platform/market_params)"
                 )
         missing = [k for k in _REQUIRED_TOP_KEYS if k not in data]
         if missing:
@@ -209,58 +228,52 @@ class GenreConfig(BaseModel):
 
     @model_validator(mode="after")
     def _fatigue_word_count(self) -> GenreConfig:
-        banned = self.fatigue_words.get("禁用", [])
-        if isinstance(banned, list) and len(banned) > 50:
+        banned = self.fatigue_words.forbidden
+        if len(banned) > 50:
             raise ValueError(f"禁用词数 {len(banned)} > 50")
         return self
 
     @model_validator(mode="after")
     def _banned_words_have_replacements(self) -> GenreConfig:
-        banned = self.fatigue_words.get("禁用", [])
-        replacements = self.fatigue_words.get("替换建议", {})
-        if isinstance(banned, list) and isinstance(replacements, dict):
-            for word in banned:
-                opts = replacements.get(word, [])
-                if not opts:
-                    raise ValueError(f"禁用词 '{word}' 无替换建议")
+        replacements = self.fatigue_words.replacements
+        for word in self.fatigue_words.forbidden:
+            if not replacements.get(word, []):
+                raise ValueError(f"禁用词 '{word}' 无替换建议")
         return self
 
     @model_validator(mode="after")
     def _cautioned_words_have_replacements(self) -> GenreConfig:
-        cautioned = self.fatigue_words.get("慎用", [])
-        replacements = self.fatigue_words.get("替换建议", {})
-        if isinstance(cautioned, list) and isinstance(replacements, dict):
-            for word in cautioned:
-                opts = replacements.get(word, [])
-                if not opts:
-                    raise ValueError(f"慎用词 '{word}' 无替换建议")
+        replacements = self.fatigue_words.replacements
+        for word in self.fatigue_words.caution:
+            if not replacements.get(word, []):
+                raise ValueError(f"慎用词 '{word}' 无替换建议")
         return self
 
     @model_validator(mode="after")
     def _chapter_type_count(self) -> GenreConfig:
         count = len(self.chapter_types)
         if not 6 <= count <= 10:
-            raise ValueError(f"chapterTypes count {count} not in [6, 10]")
+            raise ValueError(f"chapter_types count {count} not in [6, 10]")
         return self
 
     @model_validator(mode="after")
     def _audit_dimension_count(self) -> GenreConfig:
         count = len(self.audit_dimensions)
         if not 5 <= count <= 10:
-            raise ValueError(f"auditDimensions count {count} not in [5, 10]")
+            raise ValueError(f"audit_dimensions count {count} not in [5, 10]")
         return self
 
     @model_validator(mode="after")
     def _disabled_dimensions_have_rules(self) -> GenreConfig:
         disabled = [k for k, v in self.audit_dimensions.items() if v is False]
-        if disabled:  # F216: empty customRules must not skip the check
+        if disabled:  # F216: empty custom_rules must not skip the check
             rule_texts = " ".join(
                 str(r.get("description", "")) + str(r.get("id", "")) for r in self.custom_rules
             )
             for dim in disabled:
                 if dim not in rule_texts:
                     raise ValueError(
-                        f"auditDimension '{dim}' set to false but no customRules reason found"
+                        f"auditDimension '{dim}' set to false but no custom_rules reason found"
                     )
         return self
 

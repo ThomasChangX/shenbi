@@ -5,7 +5,7 @@ continuity, character, pacing, foreshadowing, memo-compliance, pov) runs as
 regular chapter_loop steps before this module is invoked. This module covers
 the two dynamic circles that follow:
 
-* **Genre circle** (gate-driven): ``genre-config.json``'s ``auditDimensions``
+* **Genre circle** (gate-driven): ``genre-config.json``'s ``audit_dimensions``
   dict selects which genre-specific review skills to run. Only activates after
   the core circle fully passes (enforced by the chapter_loop caller).
 * **Boundary circle** (deterministic): fires on chapter-number milestones
@@ -43,7 +43,7 @@ _ERROR_LABEL_RE = re.compile(r"^\s*-\s*\[(" + "|".join(ROUTING_HARD_TIER_ALIASES
 # ---------------------------------------------------------------------------
 # Genre-circle activation matrix (spec section 6.2)
 #
-# Maps ``genre-config.json`` ``auditDimensions`` keys (camelCase, matching the
+# Maps ``genre-config.json`` ``audit_dimensions`` keys (camelCase, matching the
 # real fixture produced by shenbi-genre-config) to the review skill that
 # implements that dimension. Values are full ``shenbi-*`` skill names so they
 # can be dispatched directly.
@@ -137,7 +137,7 @@ class AuditResult:
 def get_active_genre_audits(genre_config: Mapping[str, object]) -> list[str]:
     """Determine which genre-circle audits to run based on genre-config.json.
 
-    Reads the merged ``auditDimensions`` / ``audit_dimensions`` maps via the
+    Reads the merged ``audit_dimensions`` / ``audit_dimensions`` maps via the
     shared resolver (camelCase wins). Filters out core-circle keys that are
     handled by chapter_loop fixed steps. Liveness is ``value is True`` across
     all three governance sites (write side / G0 / runtime); critical dims

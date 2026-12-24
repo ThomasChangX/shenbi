@@ -75,7 +75,9 @@ def _card_aliases(text: str) -> list[str]:
         return []
     note = m.group(1)
     # 裸名提取：学徒X/之女X/女童X 形态 + 顿号分隔的短名（≤3 字）
-    names = re.findall(r"(?:学徒|之女|女童|之子)([\u4e00-\u9fa5]{1,2})", note)
+    from shenbi.text.cjk import CJK_CHAR_CLASS
+
+    names = re.findall(rf"(?:学徒|之女|女童|之子)({CJK_CHAR_CLASS}{{1,2}})", note)
     names += [
         a.strip()
         for a in re.split(r"[、，,；;]", note.split("；")[0])

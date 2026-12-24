@@ -29,5 +29,7 @@
    ledger ID 与理由——"不可达 CVE 也须升级或登记豁免，不允许静默留存"（T1302
    闭环规则；升级半已落地：pymdown-extensions 锁 11.0.1）。
 
+已登记的漏洞豁免（`ignore_vulns`，2026-12-24 临时登记）：`pillow 13.0.0` CVE-2026-137940（docs 组，上游无修复版本）；`transformers 5.12.1` CVE-2026-145808（embeddings 组，仅影响 `transformers serve` HTTP 端点，仓库不调用；升级由 dependabot #460 跟进）。上游修复或完成升级后即从 `--ignore-vuln` 与 JSON 中移除。
+
 新增 copyleft 依赖时：先在本表与 JSON 登记组归属/理由/ledger 引用，再进锁。
 若未来引入 runtime/容器分发，dev/docs 组例外判定需重审（登记时 reason 必须重写）。

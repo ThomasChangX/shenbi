@@ -21,12 +21,12 @@ meaningless; blobs are the dominant mass (spec §1 wording says the
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import hashlib
 import json
 import os
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -268,7 +268,7 @@ def write_dispatch_archive(
             seq = _max_seq(dispatch_dir) + 1
             record: dict[str, Any] = {
                 "seq": seq,
-                "ts": datetime.now(UTC).isoformat(),
+                "ts": now_iso(),
                 "skill": frame.skill,
                 "chapter": frame.chapter,
                 "attempt": frame.attempt,

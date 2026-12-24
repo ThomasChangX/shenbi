@@ -16,10 +16,10 @@ from shenbi.contracts.skills.genre_config import GenreConfig
 
 BASE: dict[str, Any] = {
     "approval": {"decision": "approved"},
-    "auditDimensions": {f"d{i}": True for i in range(5)},
-    "chapterTypes": {f"t{i}": True for i in range(6)},
-    "customRules": [],
-    "fatigueWords": {"禁用": []},
+    "audit_dimensions": {f"d{i}": True for i in range(5)},
+    "chapter_types": {f"t{i}": True for i in range(6)},
+    "custom_rules": [],
+    "fatigue_words": {"forbidden": []},
     "pacing": {},
     "updated": "",
     "version": "1",

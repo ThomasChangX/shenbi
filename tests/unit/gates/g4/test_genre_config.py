@@ -20,10 +20,14 @@ def _result(s: str) -> dict[str, Any]:
 
 _VALID = {
     "approval": {"decision": "approved"},
-    "auditDimensions": {f"d{i}": True for i in range(5)},
-    "chapterTypes": {f"c{i}": {} for i in range(8)},
-    "customRules": [],
-    "fatigueWords": {"禁用": ["w1"], "慎用": ["w2"], "替换建议": {"w1": ["a1"], "w2": ["a2"]}},
+    "audit_dimensions": {f"d{i}": True for i in range(5)},
+    "chapter_types": {f"c{i}": {} for i in range(8)},
+    "custom_rules": [],
+    "fatigue_words": {
+        "forbidden": ["w1"],
+        "caution": ["w2"],
+        "replacements": {"w1": ["a1"], "w2": ["a2"]},
+    },
     "pacing": {},
     "updated": "2026-01-01",
     "version": "1.0",
@@ -50,16 +54,16 @@ def test_fails_when_not_found(tmp_path: Path) -> None:
 
 def test_fails_when_audit_dimensions_below_five(tmp_path: Path) -> None:
     bad = json.loads(json.dumps(_VALID))
-    bad["auditDimensions"] = {"d0": True, "d1": True}
+    bad["audit_dimensions"] = {"d0": True, "d1": True}
     gc = _write_gc(tmp_path, bad)
     r = _result(g4_genre_config([gc]))
     assert r["status"] == "FAIL"
-    assert any("auditDimensions" in m for m in r.get("must_fix", []))
+    assert any("audit_dimensions" in m for m in r.get("must_fix", []))
 
 
 def test_fails_when_chapter_types_out_of_range(tmp_path: Path) -> None:
     bad = json.loads(json.dumps(_VALID))
-    bad["chapterTypes"] = {f"c{i}": {} for i in range(4)}
+    bad["chapter_types"] = {f"c{i}": {} for i in range(4)}
     gc = _write_gc(tmp_path, bad)
     r = _result(g4_genre_config([gc]))
     assert r["status"] == "FAIL"
@@ -75,7 +79,7 @@ def test_fails_on_invalid_approval(tmp_path: Path) -> None:
 
 def test_fails_on_banned_word_without_replacement(tmp_path: Path) -> None:
     bad = json.loads(json.dumps(_VALID))
-    bad["fatigueWords"]["禁用"].append("noreplace")
+    bad["fatigue_words"]["forbidden"].append("noreplace")
     gc = _write_gc(tmp_path, bad)
     r = _result(g4_genre_config([gc]))
     assert r["status"] == "FAIL"
@@ -126,7 +130,7 @@ def test_fails_when_required_key_missing(tmp_path: Path) -> None:
 
 def test_trope_inventory_optional(tmp_path: Path) -> None:
     cfg = _real_config()
-    cfg.pop("tropeInventory", None)  # real fixture (upstream copy) has no tropeInventory
+    cfg.pop("trope_inventory", None)  # real fixture (upstream copy) has no trope_inventory
     gc = _write_gc(tmp_path, cfg)
     r = _result(g4_genre_config([gc]))
     assert r["status"] == "PASS"
@@ -166,7 +170,7 @@ def test_keyset_authority_is_ownership() -> None:
     from shenbi.contracts.skills.genre_config import _REQUIRED_TOP_KEYS
 
     assert set(_REQUIRED_TOP_KEYS) == GENRE_KEYS - {
-        "tropeInventory",
+        "trope_inventory",
         "chapter_word",
         "primary_platform",  # spec #72: optional platform key
         "market_params",  # spec #73: optional market-parameter block

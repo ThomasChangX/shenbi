@@ -776,16 +776,9 @@ class TestSubcommands:
         sample_scores: Path,
         tmp_path: Path,
     ) -> None:
-        from datetime import datetime as real_datetime
-
         import shenbi.scoring as scoring_mod
 
-        class _FixedDatetime(real_datetime):
-            @classmethod
-            def now(cls, tz: Any = None) -> Any:
-                return cls(2026, 1, 2, 3, 4, 5, tzinfo=tz)
-
-        monkeypatch.setattr(scoring_mod, "datetime", _FixedDatetime)
+        monkeypatch.setattr(scoring_mod, "now_iso", lambda: "2026-01-02T03:04:05+00:00")
         round_dir = tmp_path / "round"
         round_dir.mkdir()
         common = [

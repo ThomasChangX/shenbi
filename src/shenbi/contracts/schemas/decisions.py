@@ -4,17 +4,20 @@ Field shapes from phase-0 investigation of tests/unit/gates/test_g4_decisions.py
 """
 
 from __future__ import annotations
-from typing import Literal
+from typing import Any, Literal, get_args
+
 from pydantic import BaseModel, Field, model_validator
 
+from shenbi.contracts.enums import SeverityLevel
 from shenbi.facts.schemas import CounterEvent, IdentityEvent, PropTransferEvent
 
 DECISIONS_SCHEMA_VERSION = "shenbi-decisions-v1"
+REVISION_DECISIONS_SCHEMA_VERSION = "shenbi-revision-decisions-v1"
 _RATIONALE_MAX_CHARS = 100
 
 Basis = Literal["adjacent_to_target_chapter", "arc_relevance", "volume_scope", "manual_override"]
-# spec #34 F211: SeverityLevel（原 Severity 改名，与 enums.Severity 消同名冲突）
-SeverityLevel = Literal["low", "medium", "high"]
+# spec #34 F211: SeverityLevel lives in contracts.enums (imported above) — single
+# source shared with RevisionSeverity; re-exported here for decisions callers.
 Handling = Literal["compensate_via_pacing", "explicit_callout", "defer_to_next_chapter", "ignore"]
 Trim = Literal["none", "oldest_first", "lowest_relevance", "manual"]
 
@@ -104,4 +107,45 @@ class DecisionsDoc(BaseModel):
     def _version(self) -> DecisionsDoc:
         if self.schema_ != DECISIONS_SCHEMA_VERSION:
             raise ValueError(f"$schema must be {DECISIONS_SCHEMA_VERSION}")
+        return self
+
+
+class RevisionDecisionsDoc(BaseModel):
+    """Canonical schema for ``chapters/chapter-N-revision-decisions.json``.
+
+    Separates revision-specific metadata (``severity``, ``mode``, ``status``,
+    ``preservation_check``, ``acceptance``) from generic ``DecisionsDoc`` so G2,
+    G4, and ``shenbi-chapter-revision/SKILL.md`` share one strict contract.
+    """
+
+    model_config = {"extra": "forbid"}
+    schema_: str = Field(alias="$schema")
+    skill: str
+    chapter: int | None = None
+    produced_at: str
+    severity: SeverityLevel | None = None
+    mode: str | None = None
+    status: str | None = None
+    selections: list[Selection] = []
+    adjustments: list[Adjustment] = []
+    budget: Budget | None = None
+    preservation_check: dict[str, Any] | None = None
+    acceptance: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _validate_revision_fields(self) -> RevisionDecisionsDoc:
+        from shenbi.contracts.enums import RevisionMode, RevisionStatus
+
+        if self.schema_ != REVISION_DECISIONS_SCHEMA_VERSION:
+            raise ValueError(f"$schema must be {REVISION_DECISIONS_SCHEMA_VERSION}")
+        if self.mode is not None:
+            legal_modes = {m.value for m in RevisionMode}
+            if self.mode not in legal_modes:
+                raise ValueError(f"mode must be one of {sorted(legal_modes)}, got {self.mode!r}")
+        if self.status is not None:
+            legal_statuses = set(get_args(RevisionStatus))
+            if self.status not in legal_statuses:
+                raise ValueError(
+                    f"status must be one of {sorted(legal_statuses)}, got {self.status!r}"
+                )
         return self

@@ -9,7 +9,7 @@
 | 既有面 | 性质 | 局限 |
 |---|---|---|
 | `import/source/*.txt` 参考作品 | 目标（间接） | 仅创世期 bootstrap 生效；后续滚动画像以成书章节为准 |
-| `genre-config.json → customRules` | 主题/叙事规则 | 偏内容层（show/tell 比、主题落点），不管句法节奏 |
+| `genre-config.json → custom_rules` | 主题/叙事规则 | 偏内容层（show/tell 比、主题落点），不管句法节奏 |
 | `style/style_profile.md` | **纯测量** | 描述「现在是什么」，每 12 章重测自我强化——环里没有目标输入，风格只能收敛不能被引导 |
 
 `style_profile` 的反馈环是「短句→测出短句→照短句写→更短句」的收敛均衡。`style_directives` 给环加上目标项：**drafting 读取它，其目标优先于 style_profile 的统计现状**。
@@ -33,7 +33,7 @@
 
 - 转折词密度（然/不过/此时/突然/终于/于是 ≤ `TRANSITION_CAP_PER_1000` 密度口径，见 `docs/framework/gates.md`）
 - AI 标记词（似乎/仿佛/不由得/缓缓地/微微/不禁/淡淡的…每章 ≤1 次/词）
-- fatigueWords（genre-config 的禁用/慎用表）
+- fatigue_words（genre-config 的禁用/慎用表）
 - 篇幅契约（`genre-config.json → chapter_word`）
 - 段落质量下限（任意连续 8 叙述段合计 ≥100 汉字且带对白/动作段 ≥4）
 

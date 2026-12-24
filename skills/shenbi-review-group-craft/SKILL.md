@@ -76,7 +76,7 @@ Evaluate the provided chapter from three independent dimensions. Score each sepa
 
 This dimension supersedes the deprecated `shenbi-review-texture` skill.
 
-> Activation: conditioned on `genre-config.json` `auditDimensions` including dimension 17.
+> Activation: conditioned on `genre-config.json` `audit_dimensions` including dimension 17.
 
 > Distinction from pacing: pacing checks "chapter type sequence" and "buildup-release cycle periodicity"; texture checks "paragraph-level" quality.
 > Distinction from anti-ai: texture checks **extreme** segment lengths (>500/<20 chars) and **breathing** (readability); anti-ai checks segment length **regularity/uniformity** (low CV = AI generation signal).
@@ -145,7 +145,7 @@ This dimension supersedes the deprecated `shenbi-review-texture` skill.
 
 This dimension supersedes the deprecated `shenbi-review-reader-pull` skill.
 
-> Activation: conditioned on `genre-config.json` `auditDimensions` including dimension 32.
+> Activation: conditioned on `genre-config.json` `audit_dimensions` including dimension 32.
 
 #### 铁律
 

@@ -12,7 +12,7 @@ FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
 def test_fatigue_words_use_project_genre_config(tmp_path, monkeypatch):
     # spec #93 T6 — the gate reads the contract's real shape (camelCase
-    # fatigueWords nested object). 眸光一凝 is in the fixture's 禁用 list and
+    # fatigue_words nested object). 眸光一凝 is in the fixture's 禁用 list and
     # has ZERO substring collision with FATIGUE_BASE (colliding words already
     # FAIL today via base counting — word-choice constraint in the spec).
     # Real skill outputs never write a top-level snake `fatigue_words` key
@@ -41,7 +41,7 @@ def test_fatigue_malformed_config_falls_back_to_base(tmp_path, monkeypatch):
     pd.mkdir()
     rd.mkdir()
     (pd / "genre-config.json").write_text(
-        json.dumps({"fatigueWords": {"禁用": "not-a-list", "慎用": []}}), encoding="utf-8"
+        json.dumps({"fatigue_words": {"forbidden": "not-a-list", "caution": []}}), encoding="utf-8"
     )
     body = "第3章\n\n" + "突然" * 9  # 突然 ∈ FATIGUE_BASE
     chapter = rd / "chapter-3-x.md"

@@ -120,7 +120,7 @@ def test_fixcheck_ch2_debris_not_counted_and_summary_excluded(tmp_path: Path):
     (audit_dir / "chapter-2-anti-ai.md").write_text(
         "| 5 | AI 标记词 | ERROR | ai_marker_hits = 4：心中暗道×1（框架预计算口径） |\n"
         "- **严重度**: CRITICAL\n"
-        "- [BLOCKING] 全章禁用词 4 处：按 fatigueWords.替换建议逐词落地。\n",
+        "- [BLOCKING] 全章禁用词 4 处：按 fatigue_words.替换建议逐词落地。\n",
         encoding="utf-8",
     )
     (audit_dir / "chapter-2-world-rules.md").write_text(

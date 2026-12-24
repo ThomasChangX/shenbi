@@ -15,11 +15,11 @@ from shenbi.contracts.skills.genre_config import GenreConfig
 def _base() -> dict[str, object]:
     return {
         "approval": {"decision": "approved"},
-        # validator bounds: chapterTypes 6-10 / auditDimensions 5-10 (genre_config.py:106-118)
-        "auditDimensions": {f"d{i}": True for i in range(5)},
-        "chapterTypes": {f"t{i}": True for i in range(6)},
-        "customRules": [],
-        "fatigueWords": {"禁用": []},
+        # validator bounds: chapter_types 6-10 / audit_dimensions 5-10 (genre_config.py:106-118)
+        "audit_dimensions": {f"d{i}": True for i in range(5)},
+        "chapter_types": {f"t{i}": True for i in range(6)},
+        "custom_rules": [],
+        "fatigue_words": {"forbidden": []},
         "pacing": {},
         "updated": "",
         "version": "1",

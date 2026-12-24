@@ -567,7 +567,7 @@ def gate_G4(
             for finding in check_year_anchors(p):
                 if "outline" in p.parts or (p.suffix == ".md" and "outline" in str(p)):
                     warns.append(
-                        {"id": "G4.ys.outline_projection", "s": GateStatus.WARN, "f": finding}
+                        {"id": "G4.ys.outline_projection", "s": GateStatus.WARN, "r": finding}
                     )
                 else:
                     must_fix.append(finding)

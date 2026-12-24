@@ -298,7 +298,7 @@ def test_g0_cc_reads_state_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     proj = tmp_path / "novel-output" / "p1"
     proj.mkdir(parents=True)
     (proj / "genre-config.json").write_text(
-        json.dumps({"auditDimensions": {"texture": True, "antiAi": True, "continuity": True}}),
+        json.dumps({"audit_dimensions": {"texture": True, "antiAi": True, "continuity": True}}),
         encoding="utf-8",
     )
     (proj / "pipeline-state.json").write_text(
@@ -344,7 +344,7 @@ def test_g0_cc_flags_corrupt_state_floor(tmp_path: Path, monkeypatch: pytest.Mon
     proj = tmp_path / "novel-output" / "p1"
     proj.mkdir(parents=True)
     (proj / "genre-config.json").write_text(
-        json.dumps({"auditDimensions": {"texture": True, "antiAi": True, "continuity": True}}),
+        json.dumps({"audit_dimensions": {"texture": True, "antiAi": True, "continuity": True}}),
         encoding="utf-8",
     )
     (proj / "pipeline-state.json").write_text(

@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from shenbi.gates.shared import chapter_word_min_max, word_count_md
+from shenbi.gates.shared import chapter_word_min_max, total_chars_md_text
 from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_quote_spans
 from shenbi.text.voice_lexicon import catchphrases_from_card
@@ -164,8 +164,9 @@ def check_word_band(project_dir: Path, records: dict, through: int) -> list[Verd
         if not chapter.is_file():
             breaches.append(f"ch{n}:missing")
             continue
-        if word_count_md(str(chapter)) > ceiling:
-            breaches.append(f"ch{n}:{word_count_md(str(chapter))}>{ceiling}")
+        chars = total_chars_md_text(chapter.read_text(encoding="utf-8"))
+        if chars > ceiling:
+            breaches.append(f"ch{n}:{chars}>{ceiling}")
     v_ceil = (
         Verdict("2a-ceiling", "PASS", f"全部 ≤ chapter_word.max={ceiling}（离线复算）")
         if not breaches

@@ -27,7 +27,7 @@ def g4_worldbuilding(
     mf: list[str] = []
     rp = RoundPaths.require_roots(rd, project_dir, repo_root or PROJECT)  # spec #48 C34
 
-    # novel.json: title/genre/language/target_words
+    # novel.json: title/genre/language/target_word_count
     nj = rp.read("novel.json")
     if nj.exists():
         try:
@@ -37,8 +37,7 @@ def g4_worldbuilding(
                     mf.append(f"G4.novel.missing_{f}")
                 else:
                     c.append({"id": f"G4.novel.{f}", "s": GateStatus.PASS})
-            # target_words / target_word_count (both accepted)
-            tw = d.get("target_words") or d.get("target_word_count")
+            tw = d.get("target_word_count")
             if not tw:
                 mf.append("G4.novel.missing_target_words")
             else:

@@ -41,7 +41,7 @@ contract:
 
 **已退役正文**（历史描述，现行职责由 shenbi-review-group-plan 承接）：历史上面向检查正文是否兑现章节备忘 8 段式中的承诺、章尾改变是否发生、禁止事项是否被遵守。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 33 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 33 时激活。
 
 > 与 `shenbi-chapter-planning` 配合：备忘由规划阶段生成，本审计只检查"是否兑现"，不修改备忘本身。
 

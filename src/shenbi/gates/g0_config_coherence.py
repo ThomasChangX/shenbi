@@ -148,7 +148,7 @@ def check_config_coherence(
             audit_dims, malformed = resolve_audit_dimensions(config)
         if malformed:
             issues.append(
-                "G0.cc.malformed_audit_dimensions — auditDimensions must be an "
+                "G0.cc.malformed_audit_dimensions — audit_dimensions must be an "
                 "object mapping dimension -> bool; got a scalar/list value. "
                 "All genre audits are effectively disabled by this shape."
             )

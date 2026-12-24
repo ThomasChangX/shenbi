@@ -25,6 +25,7 @@ The orchestrator is stateless itself: it mutates the passed-in
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import json
 import re
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from shenbi.skill_utils.drift_detection.linguistic_drift import DriftResult
 
 from shenbi.contracts.paths import PathContext, resolve_chapter_path
+from shenbi.contracts.schemas.decisions import REVISION_DECISIONS_SCHEMA_VERSION
 from shenbi.pipeline.review_checklist import is_review_skill  # spec #87 T4
 
 import yaml
@@ -93,7 +95,6 @@ from shenbi.pipeline.state import (
 from shenbi.exceptions import RetryExhaustedError
 from shenbi.skill_utils.escalation.check import check_escalation
 from shenbi.status import GateStatus, gate_passed
-from datetime import UTC
 
 log = get_logger(__name__)
 
@@ -885,7 +886,7 @@ _DEC_SIDECAR_EXAMPLE = (
     '  "produced_at": "2026-10-01T00:00:00Z",\n'
     '  "selections": [\n'
     "    {\n"
-    '      "target": "genre-config.json:fatigueWords",\n'
+    '      "target": "genre-config.json:fatigue_words",\n'
     '      "selected": ["禁用词3个", "慎用词5个"],\n'
     '      "basis": "arc_relevance",\n'
     '      "severity": "low",\n'
@@ -3513,9 +3514,10 @@ def _ensure_revision_decisions_exists(
 ) -> None:
     """Write a minimal revision decisions file if one does not exist.
 
-    The file conforms to DecisionsDoc (extra="forbid"): $schema, skill,
-    chapter, selections, adjustments, produced_at. The skip decision is
-    documented in ``selections`` (not a ``route`` key). This ensures every
+    The file conforms to RevisionDecisionsDoc (extra="forbid"):
+    $schema=shenbi-revision-decisions-v1, skill, chapter, selections,
+    adjustments, produced_at. The skip decision is documented in ``selections``
+    (not a ``route`` key). This ensures every
     chapter routed through revision (including no-revision) produces an
     audit-trail artifact.
 
@@ -3535,10 +3537,8 @@ def _ensure_revision_decisions_exists(
         if not _is_revision_routed(route):
             return  # Chapter was never routed through revision
 
-    from datetime import datetime
-
     min_decisions = {
-        "$schema": "shenbi-decisions-v1",
+        "$schema": REVISION_DECISIONS_SCHEMA_VERSION,
         "skill": "shenbi-chapter-revision",
         "chapter": chapter,
         "selections": [
@@ -3551,7 +3551,7 @@ def _ensure_revision_decisions_exists(
             }
         ],
         "adjustments": [],  # empty = no changes made
-        "produced_at": datetime.now(UTC).isoformat(),
+        "produced_at": now_iso(),
     }
     safe_write(rev_path, json.dumps(min_decisions, ensure_ascii=False, indent=2))
     if log is not None:
@@ -3773,7 +3773,9 @@ def _extract_key_terms(text: str) -> list[str]:
             terms.append(w)
 
     # Chinese character sequences 2+ chars
-    cn_seqs = re.findall(r"[\u4e00-\u9fff]{2,}", text)
+    from shenbi.text.cjk import CJK_CHAR_CLASS
+
+    cn_seqs = re.findall(rf"{CJK_CHAR_CLASS}{{2,}}", text)
     terms.extend(cn_seqs)
 
     # Filter generic terms

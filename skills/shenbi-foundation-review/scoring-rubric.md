@@ -52,5 +52,5 @@
 |------|------|
 | 8-10 | 核心设定存在 ≥1 处对题材套路的颠覆或新颖组合；套路命中数 ≤ overuse_threshold |
 | 5-7 | 有一定新意但有套路依赖（命中数 > overuse_threshold，尚有 rewrite 空间）|
-| 2-4 | 套路依赖明显，多数核心节拍可被 tropeInventory signatures 匹配 |
+| 2-4 | 套路依赖明显，多数核心节拍可被 trope_inventory signatures 匹配 |
 | 0-1 | 完全套路化，无可识别的原创性 |

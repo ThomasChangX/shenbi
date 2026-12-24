@@ -46,12 +46,12 @@ class TestFilterToFields:
     def test_json_projects_keys(self):
         import json
 
-        data = json.dumps({"fatigueWords": [], "pacing": "fast", "other": "x"})
+        data = json.dumps({"fatigue_words": [], "pacing": "fast", "other": "x"})
         result, matched, _resolved = filter_to_fields(
-            data, ["fatigueWords", "pacing"], "genre-config.json"
+            data, ["fatigue_words", "pacing"], "genre-config.json"
         )
         assert matched is True
-        assert "fatigueWords" in result
+        assert "fatigue_words" in result
         assert "other" not in result
 
 

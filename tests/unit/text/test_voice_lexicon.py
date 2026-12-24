@@ -88,11 +88,17 @@ def test_genre_params_domains() -> None:
 
     from shenbi.contracts.skills.genre_config import GenreConfig
 
-    gc_path = Path(__file__).resolve().parents[3] / "novel-xinghuo-vol1/genre-config.json"
-    if not gc_path.is_file():
-        pytest.skip("project data not present")
+    gc_path = (
+        Path(__file__).resolve().parents[3]
+        / "tests"
+        / "fixtures"
+        / "genre-config-xinghuo-probe17.json"
+    )
     base = json.loads(gc_path.read_text(encoding="utf-8"))
-    mp = base["market_params"]
+    mp = base.setdefault(
+        "market_params",
+        {"payoff_density": {"window": 3, "min": 1}, "hook_grading": {"max_consecutive_micro": 2}},
+    )
     # 现值合法
     GenreConfig.model_validate(base)
     # quote_type_quota 可选键合法加入

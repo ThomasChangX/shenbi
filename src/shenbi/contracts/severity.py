@@ -91,3 +91,15 @@ SECTION_HEADER_RE = re.compile(rf"^## ({_SECTION_WORDS}) Findings", re.M)
 CJK_SEVERITY_WORDS: frozenset[str] = frozenset({"严重", "高", "重大", "中", "低", "警告"})
 #: key 名 token 豁免集（归一后比较；封英文裸 key bold 形误报面）。
 KEY_NAME_TOKENS: frozenset[str] = frozenset({"SEVERITY", "严重度"})
+
+#: 消费侧旧严重度映射唯一源（原散落 g4/chapter_revision.py、check_severity_vocab.py、lint_status_strings.py）。
+LEGACY_SEVERITY_MAP: dict[str, str] = {
+    "blocking": "high",
+    "critical": "high",
+    "critical_per_audit": "high",
+    "warning": "medium",
+    "minor": "low",
+    "info": "low",
+    "none": "low",
+    "observation": "low",
+}

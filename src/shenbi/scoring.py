@@ -7,7 +7,6 @@ import math
 import re
 import sys
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -17,6 +16,7 @@ from shenbi.cli_utils import emit_json
 from shenbi.contracts.enums import ScoredBy
 from shenbi.contracts.schemas.deps import load_deps as deps_load
 from shenbi.paths import REPO_ROOT
+from shenbi.safe_write import now_iso
 from shenbi.contracts.file_list import join_gate_file_list
 from shenbi.contracts.thresholds import CONDITIONAL_MIN, MARGINAL_MIN, TEST_PASS
 from shenbi.gates.gate_manifest import marker_filename
@@ -656,7 +656,7 @@ def main() -> int:
     result: dict[str, Any] = {
         "_provenance": {
             "scored_by": _resolve_scored_by(subagent=args.subagent, interactive=args.interactive),
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": now_iso(),
             "gate_markers_verified": markers_ok,
             "round_dir": str(round_dir) if round_dir else None,
             "scoring_tool": "scoring.py",

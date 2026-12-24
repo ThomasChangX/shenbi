@@ -1036,17 +1036,17 @@ def _check_transitions(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
 def _fatigue_word_list(gc: dict[str, Any]) -> list[str]:
     """Fatigue word list from genre-config's contract shape (spec #93 T6).
 
-    The skill contract writes a camelCase nested object
-    ``fatigueWords: {禁用: [...], 慎用: [...], 替换建议: {...}}``
-    (contracts/skills/genre_config.py alias; read_genre_config returns the
-    raw JSON). The gate counts the 禁用∪慎用 union — the config replaces
-    FATIGUE_BASE entirely when present; missing/malformed shapes fall back
-    to FATIGUE_BASE (never crash the gate).
+    The skill contract writes ``fatigue_words: {forbidden: [...], caution:
+    [...], replacements: {...}}`` (contracts/skills/genre_config.py;
+    read_genre_config returns the raw JSON). The gate counts the
+    forbidden∪caution union — the config replaces FATIGUE_BASE entirely when
+    present; missing/malformed shapes fall back to FATIGUE_BASE (never crash
+    the gate).
     """
-    fw = gc.get("fatigueWords")
+    fw = gc.get("fatigue_words")
     if isinstance(fw, dict):
         words: list[str] = []
-        for key in ("禁用", "慎用"):
+        for key in ("forbidden", "caution"):
             group = fw.get(key)
             if isinstance(group, list):
                 words.extend(w for w in group if isinstance(w, str))
@@ -1221,7 +1221,9 @@ def _check_scene_concreteness(ctx: CheckContext, c: list[dict[str, Any]], mf: li
     for p in ctx.paragraphs:
         if p.startswith("#") or p.startswith("##") or p.startswith(">") or p.startswith("---"):
             continue
-        cjk_in_p = len(re.findall(r"[\u4e00-\u9fff\u3400-\u4dbf]", p))
+        from shenbi.text.cjk import CJK_EXT_CHAR_RE
+
+        cjk_in_p = len(CJK_EXT_CHAR_RE.findall(p))
         has_vn = bool(re.search(r"(走|跑|推|拉|抓|坐|站|躺|倒|看|听|触|发现|看到|听到)", p))
         has_di = bool(re.search(r"[「\u201c].*?[」\u201d]", p))
         body_paragraphs.append((has_vn, has_di, cjk_in_p))
@@ -1281,7 +1283,9 @@ def _check_chapter_end_hook(ctx: CheckContext, c: list[dict[str, Any]], mf: list
             p for p in ctx.paragraphs[-8:] if not p.startswith(("#", "##", ">", "---", "- [ ]"))
         ]
         window_text = "".join(hook_window)
-        window_cjk = len(re.findall(r"[\u4e00-\u9fff\u3400-\u4dbf]", window_text))
+        from shenbi.text.cjk import CJK_EXT_CHAR_RE
+
+        window_cjk = len(CJK_EXT_CHAR_RE.findall(window_text))
         from shenbi.gates.g4.quote_verbatim import extract_anchor_quotes, quote_in_chapter
 
         _spec82_hook_rotation(ctx.content, ctx.pf.name, ctx.project_dir, ctx.memo_text, mf, c)

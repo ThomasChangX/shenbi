@@ -201,10 +201,17 @@ def test_genre_recall_window_domain(tmp_path: Path) -> None:
 
     from shenbi.contracts.skills.genre_config import GenreConfig
 
-    gc = Path(__file__).resolve().parents[3] / "novel-xinghuo-vol1/genre-config.json"
-    if not gc.is_file():
-        pytest.skip("project data not present")
+    gc = (
+        Path(__file__).resolve().parents[3]
+        / "tests"
+        / "fixtures"
+        / "genre-config-xinghuo-probe17.json"
+    )
     base = json.loads(gc.read_text(encoding="utf-8"))
+    base.setdefault(
+        "market_params",
+        {"payoff_density": {"window": 3, "min": 1}, "hook_grading": {"max_consecutive_micro": 2}},
+    )
     base["market_params"]["recall_window"] = {"window": 8}
     GenreConfig.model_validate(base)
     base["market_params"]["recall_window"] = {"window": 99}
