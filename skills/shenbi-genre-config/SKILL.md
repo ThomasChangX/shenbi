@@ -89,9 +89,9 @@ digraph genre_config {
   "version": "1.0",
   "updated": "YYYY-MM-DD",
   "fatigue_words": {
-    "禁用": ["心中暗道", "不由得想到", "..."],
-    "慎用": ["眼中闪过一丝", "不禁感慨", "..."],
-    "替换建议": {
+    "forbidden": ["心中暗道", "不由得想到", "..."],
+    "caution": ["眼中闪过一丝", "不禁感慨", "..."],
+    "replacements": {
       "微微一笑": ["嘴角轻扬", "唇角微勾"]
     }
   },
@@ -114,9 +114,9 @@ digraph genre_config {
     ]
   },
   "chapter_types": {
-    "battle": { "maxConsecutive": 2, "warningThreshold": 3 },
-    "dialogue": { "maxConsecutive": 3, "warningThreshold": 4 },
-    "memorial": { "maxConsecutive": 1, "warningThreshold": 2 },
+    "battle": { "max_consecutive": 2, "warning_threshold": 3 },
+    "dialogue": { "max_consecutive": 3, "warning_threshold": 4 },
+    "memorial": { "max_consecutive": 1, "warning_threshold": 2 },
     "...": "..."
   },
   "primary_platform": "qidian",
@@ -197,8 +197,8 @@ digraph genre_config {
 ### 3. 章节类型
 
 每个章节类型定义：
-- `maxConsecutive`: 连续出现该类型章节的最大数
-- `warningThreshold`: 触发警告的连续数
+- `max_consecutive`: 连续出现该类型章节的最大数
+- `warning_threshold`: 触发警告的连续数
 
 ### 4. 审计维度
 
@@ -268,7 +268,7 @@ cp genre-config.json genre-config.json.bak
 ```json
 {
   "fatigue_words": {
-    "禁用": {
+    "forbidden": {
       "before": ["心中暗道"],
       "after": ["心中暗道", "眸光一闪"]
     }
@@ -321,14 +321,14 @@ cp genre-config.json genre-config.json.bak
 |------|------|------|------|
 | version | string | 是 | 格式 `"N.N"` |
 | updated | string | 是 | 格式 `"YYYY-MM-DD"` |
-| fatigue_words.禁用 | string[] | 是 | ≤ 50 项，每项在替换建议中有 ≥ 1 替换 |
-| fatigue_words.慎用 | string[] | 是 | 每项在替换建议中有 ≥ 1 替换 |
-| fatigue_words.替换建议 | object | 是 | key 对应禁用/慎用词，value 为 string[] |
+| fatigue_words.forbidden | string[] | 是 | ≤ 50 项，每项在 replacements 中有 ≥ 1 替换 |
+| fatigue_words.caution | string[] | 是 | 每项在 replacements 中有 ≥ 1 替换 |
+| fatigue_words.replacements | object | 是 | key 对应禁用/慎用词，value 为 string[] |
 | pacing.soft_range | number | 是 | 0-1 |
 | pacing.hard_range | number | 是 | 0-1 |
 | pacing.min_chapters_per_cycle | integer | 是 | ≥ 1 |
 | pacing.max_chapters_per_cycle | integer | 是 | ≥ min_chapters_per_cycle |
-| chapter_types | object | 是 | 6-10 个类型，每个含 maxConsecutive + warningThreshold |
+| chapter_types | object | 是 | 6-10 个类型，每个含 max_consecutive + warning_threshold |
 | audit_dimensions | object | 是 | 5-10 个维度，值均为 boolean |
 | custom_rules | array | 否 | 每项含 id/description/enforcement/example，enforcement ∈ {warning, blocking} |
 | approval | object | 是 | **REQUIRED**。含 reviewer/decision/date，decision ∈ {approved, rejected}。缺失即不合格 |
@@ -343,8 +343,8 @@ cp genre-config.json genre-config.json.bak
 | approval 字段存在 | 必须 | 缺失 |
 | approval.decision | approved 或 rejected | 其他值 |
 | 禁用词数 | ≤ 50 | > 50 |
-| 禁用词替换全覆盖 | 每条禁用词在替换建议中有 ≥ 1 替换项 | 存在无替换的禁用词 |
-| 慎用词替换全覆盖 | 每条慎用词在替换建议中有 ≥ 1 替换项 | 存在无替换的慎用词 |
+| 禁用词替换全覆盖 | 每条禁用词在 replacements 中有 ≥ 1 替换项 | 存在无替换的禁用词 |
+| 慎用词替换全覆盖 | 每条慎用词在 replacements 中有 ≥ 1 替换项 | 存在无替换的慎用词 |
 | 章节类型数 | 6-10 | < 6 或 > 10 |
 | 审计维度数 | 5-10 | < 5 或 > 10 |
 | 禁用维度理由 | audit_dimensions 中每个设为 false 的维度必须在 custom_rules 中有对应的禁用理由规则 | 存在 false 维度无对应规则 |
@@ -359,7 +359,7 @@ cp genre-config.json genre-config.json.bak
 
 | Section | 字段 | 变更类型 | 原因 |
 |---------|------|---------|------|
-| fatigue_words | 禁用 | 新增 | audit_drift X |
+| fatigue_words | forbidden | 新增 | audit_drift X |
 | audit_dimensions | foreshadowing | 启用 | Phase 3 |
 | ... | ... | ... | ... |
 
@@ -432,4 +432,4 @@ cp genre-config.json genre-config.json.bak
 
 ### 主文件 genre-config.json 键集（write-audit 越权红线）
 
-顶层仅十二键（camelCase）：`version` / `updated` / `fatigue_words` / `pacing` / `chapter_types` / `audit_dimensions` / `custom_rules` / `trope_inventory` / `chapter_word` / `primary_platform` / `market_params` / `approval`（后四者为可选）。修改变更走既有键内更新，**不得自造顶层键、不得改键名大小写风格**；变更说明长文写入 `approval` 审批区块，不进 sidecar。
+顶层仅十二键（snake_case）：`version` / `updated` / `fatigue_words` / `pacing` / `chapter_types` / `audit_dimensions` / `custom_rules` / `trope_inventory` / `chapter_word` / `primary_platform` / `market_params` / `approval`（后四者为可选）。修改变更走既有键内更新，**不得自造顶层键、不得改键名大小写风格**；变更说明长文写入 `approval` 审批区块，不进 sidecar。

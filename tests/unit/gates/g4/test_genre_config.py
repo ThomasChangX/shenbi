@@ -23,7 +23,11 @@ _VALID = {
     "audit_dimensions": {f"d{i}": True for i in range(5)},
     "chapter_types": {f"c{i}": {} for i in range(8)},
     "custom_rules": [],
-    "fatigue_words": {"forbidden": ["w1"], "caution": ["w2"], "replacements": {"w1": ["a1"], "w2": ["a2"]}},
+    "fatigue_words": {
+        "forbidden": ["w1"],
+        "caution": ["w2"],
+        "replacements": {"w1": ["a1"], "w2": ["a2"]},
+    },
     "pacing": {},
     "updated": "2026-01-01",
     "version": "1.0",

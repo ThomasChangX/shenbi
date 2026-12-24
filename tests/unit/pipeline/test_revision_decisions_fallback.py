@@ -1,8 +1,8 @@
 """Tests for revision decisions fallback generation.
 
-The fallback must conform to DecisionsDoc (extra="forbid"): $schema, skill,
-chapter, selections, adjustments, produced_at. It must NOT use route/changes/
-rationale keys.
+The fallback must conform to RevisionDecisionsDoc (extra="forbid"):
+$schema=shenbi-revision-decisions-v1, skill, chapter, selections, adjustments,
+produced_at. It must NOT use route/changes/rationale keys.
 """
 
 import json
@@ -15,8 +15,8 @@ from shenbi.pipeline.chapter_loop import (
 )
 
 
-def test_fallback_generates_decisionsdoc_compliant_file_when_missing():
-    """Missing revision-decisions.json -> fallback writes a DecisionsDoc file."""
+def test_fallback_generates_revision_decisions_doc_when_missing():
+    """Missing revision-decisions.json -> fallback writes a RevisionDecisionsDoc file."""
     with tempfile.TemporaryDirectory() as tmp:
         project_dir = Path(tmp)
         chapters_dir = project_dir / "chapters"
@@ -27,8 +27,8 @@ def test_fallback_generates_decisionsdoc_compliant_file_when_missing():
         rev_path = chapters_dir / "chapter-5-revision-decisions.json"
         assert rev_path.exists()
         data = json.loads(rev_path.read_text())
-        # DecisionsDoc required fields
-        assert data["$schema"] == "shenbi-decisions-v1"
+        # RevisionDecisionsDoc required fields
+        assert data["$schema"] == "shenbi-revision-decisions-v1"
         assert data["skill"] == "shenbi-chapter-revision"
         assert data["chapter"] == 5
         assert data["adjustments"] == []
@@ -83,3 +83,19 @@ def test_fallback_only_creates_when_revision_was_routed():
     assert _is_revision_routed("no_revision") is True
     assert _is_revision_routed("spot_fix") is True
     assert _is_revision_routed(None) is False
+
+
+def test_fallback_output_passes_gate_g2(tmp_path):
+    """Round-trip contract: the fallback file must pass G2's strict validation."""
+    import json as _json
+    import tempfile
+
+    from shenbi.gates.g2 import gate_G2
+
+    with tempfile.TemporaryDirectory() as tmp:
+        project_dir = Path(tmp)
+        (project_dir / "chapters").mkdir()
+        _ensure_revision_decisions_exists(project_dir, chapter=5)
+        rev_path = project_dir / "chapters" / "chapter-5-revision-decisions.json"
+        res = _json.loads(gate_G2([str(rev_path)], "decisions", round_dir=str(project_dir)))
+        assert res["status"] == "PASS", res

@@ -11,7 +11,7 @@ from shenbi.contracts.skills.genre_config import GenreConfig
 _BASE = {
     "approval": {"decision": "approved", "reviewer": "test", "date": "2026-01-01"},
     "audit_dimensions": {f"dim{i}": True for i in range(5)},
-    "chapter_types": {f"ch{i}": {"maxConsecutive": 3} for i in range(8)},
+    "chapter_types": {f"ch{i}": {"max_consecutive": 3, "warning_threshold": 4} for i in range(8)},
     "custom_rules": [],
     "fatigue_words": {
         "forbidden": ["word1"],
@@ -46,6 +46,17 @@ def test_banned_word_without_replacement() -> None:
     bad = json.loads(json.dumps(_BASE))
     bad["fatigue_words"]["forbidden"].append("noreplacement")
     with pytest.raises(ValidationError, match="noreplacement"):
+        GenreConfig.model_validate(bad)
+
+
+def test_legacy_chinese_fatigue_keys_rejected() -> None:
+    bad = json.loads(json.dumps(_BASE))
+    bad["fatigue_words"] = {
+        "禁用": ["word1"],
+        "慎用": ["word2"],
+        "替换建议": {"word1": ["alt1"], "word2": ["alt2"]},
+    }
+    with pytest.raises(ValidationError, match="extra_forbidden"):
         GenreConfig.model_validate(bad)
 
 

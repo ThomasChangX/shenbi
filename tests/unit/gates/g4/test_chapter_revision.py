@@ -1,6 +1,6 @@
 """Tests for G4 chapter_revision checker.
 
-Revision decisions conform to DecisionsDoc: selections + adjustments arrays
+Revision decisions conform to RevisionDecisionsDoc: selections + adjustments arrays
 (NOT a changes array). The checker validates adjustment content semantics
 within that schema and returns a JSON result string for make_composite_checker.
 """
@@ -32,7 +32,7 @@ def test_valid_spot_fix_revision_passes():
             d,
             "chapter-5-revision-decisions.json",
             {
-                "$schema": "shenbi-decisions-v1",
+                "$schema": "shenbi-revision-decisions-v1",
                 "skill": "shenbi-chapter-revision",
                 "chapter": 5,
                 "selections": [],
@@ -68,7 +68,7 @@ def test_valid_no_op_revision_passes():
             d,
             "chapter-5-revision-decisions.json",
             {
-                "$schema": "shenbi-decisions-v1",
+                "$schema": "shenbi-revision-decisions-v1",
                 "skill": "shenbi-chapter-revision",
                 "chapter": 5,
                 "selections": [
@@ -98,7 +98,7 @@ def test_empty_adjustments_without_skip_documentation_fails():
             d,
             "chapter-5-revision-decisions.json",
             {
-                "$schema": "shenbi-decisions-v1",
+                "$schema": "shenbi-revision-decisions-v1",
                 "skill": "shenbi-chapter-revision",
                 "chapter": 5,
                 "selections": [],
@@ -121,7 +121,7 @@ def test_adjustment_with_thin_rationale_fails():
             d,
             "chapter-5-revision-decisions.json",
             {
-                "$schema": "shenbi-decisions-v1",
+                "$schema": "shenbi-revision-decisions-v1",
                 "skill": "shenbi-chapter-revision",
                 "chapter": 5,
                 "selections": [],
@@ -156,7 +156,7 @@ def test_adjustment_missing_rationale_field_fails():
             d,
             "chapter-5-revision-decisions.json",
             {
-                "$schema": "shenbi-decisions-v1",
+                "$schema": "shenbi-revision-decisions-v1",
                 "skill": "shenbi-chapter-revision",
                 "chapter": 5,
                 "selections": [],
@@ -236,7 +236,7 @@ def test_result_is_json_string_compatible_with_composite_checker():
             d,
             "chapter-5-revision-decisions.json",
             {
-                "$schema": "shenbi-decisions-v1",
+                "$schema": "shenbi-revision-decisions-v1",
                 "skill": "shenbi-chapter-revision",
                 "chapter": 5,
                 "selections": [],

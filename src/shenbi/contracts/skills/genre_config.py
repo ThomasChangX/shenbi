@@ -2,7 +2,8 @@
 
 Encodes the 9 checkable rules from shenbi-genre-config SKILL.md
 "可自动检查的计数规则" table as Pydantic validators.
-Field set verified against real fixture (8 camelCase keys).
+Canonical snake_case keys everywhere (top-level and nested); legacy camelCase /
+Chinese keys are rejected (extra="forbid") so drift fails loud.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import get_args
 
 from shenbi.contracts.enums import ApprovalDecision, PlatformName
 from shenbi.contracts.ownership import GENRE_KEYS
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Single-source keyset authority (F214): 8 required = GENRE_KEYS minus the
 # optional trope_inventory / chapter_word blocks (chapter_word baseline is
@@ -24,6 +25,21 @@ _OPTIONAL_TOP_KEYS = frozenset(
     {"trope_inventory", "chapter_word", "primary_platform", "market_params"}
 )
 _REQUIRED_TOP_KEYS = tuple(sorted(k for k in GENRE_KEYS if k not in _OPTIONAL_TOP_KEYS))
+
+
+class FatigueWordsConfig(BaseModel):
+    """Nested ``fatigue_words`` block (snake_case keys; extra=forbid).
+
+    The legacy Chinese keys 禁用/慎用/替换建议 were retired with the rest of
+    the schema; rejecting them here prevents a config from silently bypassing
+    the fatigue-word gates (the old plain-dict shape accepted them).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    forbidden: list[str] = Field(default_factory=list)
+    caution: list[str] = Field(default_factory=list)
+    replacements: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class GenreConfig(BaseModel):
@@ -48,7 +64,7 @@ class GenreConfig(BaseModel):
     chapter_types: dict[str, Any] = Field(default_factory=dict)
     chapter_word: dict[str, Any] | None = None
     custom_rules: list[dict[str, Any]] = Field(default_factory=list)
-    fatigue_words: dict[str, Any] = Field(default_factory=dict)
+    fatigue_words: FatigueWordsConfig = Field(default_factory=FatigueWordsConfig)
     pacing: dict[str, Any] = Field(default_factory=dict)
     trope_inventory: dict[str, Any] | None = None
     # spec #82: str（payoff_magnitude_floor.min「中」）/ None（retention_anchor.to_ch）/ bool（shadow⊂int）入域
@@ -212,31 +228,25 @@ class GenreConfig(BaseModel):
 
     @model_validator(mode="after")
     def _fatigue_word_count(self) -> GenreConfig:
-        banned = self.fatigue_words.get("forbidden", [])
-        if isinstance(banned, list) and len(banned) > 50:
+        banned = self.fatigue_words.forbidden
+        if len(banned) > 50:
             raise ValueError(f"禁用词数 {len(banned)} > 50")
         return self
 
     @model_validator(mode="after")
     def _banned_words_have_replacements(self) -> GenreConfig:
-        banned = self.fatigue_words.get("forbidden", [])
-        replacements = self.fatigue_words.get("replacements", {})
-        if isinstance(banned, list) and isinstance(replacements, dict):
-            for word in banned:
-                opts = replacements.get(word, [])
-                if not opts:
-                    raise ValueError(f"禁用词 '{word}' 无替换建议")
+        replacements = self.fatigue_words.replacements
+        for word in self.fatigue_words.forbidden:
+            if not replacements.get(word, []):
+                raise ValueError(f"禁用词 '{word}' 无替换建议")
         return self
 
     @model_validator(mode="after")
     def _cautioned_words_have_replacements(self) -> GenreConfig:
-        cautioned = self.fatigue_words.get("caution", [])
-        replacements = self.fatigue_words.get("replacements", {})
-        if isinstance(cautioned, list) and isinstance(replacements, dict):
-            for word in cautioned:
-                opts = replacements.get(word, [])
-                if not opts:
-                    raise ValueError(f"慎用词 '{word}' 无替换建议")
+        replacements = self.fatigue_words.replacements
+        for word in self.fatigue_words.caution:
+            if not replacements.get(word, []):
+                raise ValueError(f"慎用词 '{word}' 无替换建议")
         return self
 
     @model_validator(mode="after")

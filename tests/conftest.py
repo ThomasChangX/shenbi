@@ -84,7 +84,7 @@ def sample_worldbuilding_output(tmp_project_dir: Path) -> Path:
     """Minimal worldbuilding output for testing downstream skills."""
     base = tmp_project_dir
     (base / "novel.json").write_text(
-        '{"title": "Test", "genre": ["test"], "language": "zh", "target_words": 100000}'
+        '{"title": "Test", "genre": ["test"], "language": "zh", "target_word_count": 100000}'
     )
     (base / "world").mkdir()
     (base / "world" / "story_bible.md").write_text("# Bible\n## A\nx\n## B\nx\n## C\nx\n## D\nx\n")

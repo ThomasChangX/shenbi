@@ -7,6 +7,8 @@ from enum import StrEnum
 from typing import Any, Literal
 
 Severity = Literal["BLOCKING", "CRITICAL", "MINOR"]
+# decisions sidecar severity domain (selections[].severity / adjustments[].severity)
+SeverityLevel = Literal["low", "medium", "high"]
 Verdict = Literal["通过", "有瑕疵", "不通过"]
 CPZone = Literal["GREEN", "ORANGE", "RED"]
 ActorRole = Literal["GENERATOR", "SCORER", "GATE", "SKILL", "HUMAN", "SYSTEM"]
@@ -16,10 +18,8 @@ TriggerFailureStage = Literal["dispatch", "g4", "g3", "governance"]
 ScoredBy = Literal["file", "interactive", "subagent"]
 # spec #34 T902: resonance 判定词表（原 g4/review_resonance._VERDICTS 裸 tuple 收编）
 ResonanceVerdict = Literal["通过", "阻断", "待人机复核"]
-# spec #34 T903: revision-decisions severity 生产域（与 decisions.SeverityLevel 单源同义）
-from shenbi.contracts.schemas.decisions import SeverityLevel as _DecisionsSeverityLevel
-
-RevisionSeverity = _DecisionsSeverityLevel
+# spec #34 T903: revision-decisions severity 生产域（与 SeverityLevel 单源同义）
+RevisionSeverity = SeverityLevel
 # 弧兑现审核裁决词表（收编 g4/review_arc_payoff._VERDICTS 裸 tuple）
 ArcPayoffVerdict = Literal["放行", "阻断", "暂缓"]
 # 跨卷桥状态词表（truth/bridge_tracker.md）
@@ -113,6 +113,7 @@ ALL_ENUMS: dict[str, Any] = {
     "TriggerFailureStage": TriggerFailureStage,
     "ScoredBy": ScoredBy,
     "ResonanceVerdict": ResonanceVerdict,
+    "SeverityLevel": SeverityLevel,
     "RevisionSeverity": RevisionSeverity,
     "ArcPayoffVerdict": ArcPayoffVerdict,
     "BridgeStatus": BridgeStatus,

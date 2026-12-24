@@ -34,7 +34,7 @@ def parse_avoided_terms(glossary_text: str) -> list[str]:
         for match in _AVOID_RE.finditer(line):
             raw = match.group(1).strip()
             for part in _SPLIT_RE.split(raw):
-                tok = part.strip().strip("`\"'「」.")
+                tok = part.strip().strip("`\"'「」.\uff08\uff09() ")
                 if not tok or len(tok) < _MIN_TERM_LEN or tok in _SKIP_TERMS:
                     continue
                 if tok not in seen:

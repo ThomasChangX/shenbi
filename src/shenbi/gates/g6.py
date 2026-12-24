@@ -51,14 +51,20 @@ def gate_G6(
     pd = Path(project_dir) if project_dir else PROJECT
 
     # G6.1: chapter count >= ceil(expected * min_ratio)
-    # D26: producer (seed_parser) writes target_word_count; unify on it as
-    # authoritative, falling back to the legacy target_words key so existing
-    # projects/fixtures still compute expected chapter counts. Mirrors the
-    # tolerance already in g4/worldbuilding.py.
+    # D26: producer (seed_parser) writes the canonical target_word_count key
+    # (legacy target_words retired per ADR-0010). Missing / null / non-positive
+    # values fall back to the historical 100000 default.
     nj = pd / "novel.json"
     if nj.exists():
         _nj = jload(str(nj))
-        target_words = _nj.get("target_word_count", 100000)
+        raw_target = _nj.get("target_word_count")
+        target_words = (
+            int(raw_target)
+            if isinstance(raw_target, (int, float))
+            and not isinstance(raw_target, bool)
+            and raw_target > 0
+            else 100000
+        )
     else:
         target_words = 100000
     gc = pd / "genre-config.json"

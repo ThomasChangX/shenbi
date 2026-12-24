@@ -36,7 +36,9 @@ class TestUpdateGenreConfig:
     def test_critical_dim_requires_long_rationale(self, tmp_path):
         _seed_genre_config(tmp_path)
         with pytest.raises(ConfigError) as exc:
-            update_genre_config(tmp_path, {"audit_dimensions.texture": False}, rationale="too short")
+            update_genre_config(
+                tmp_path, {"audit_dimensions.texture": False}, rationale="too short"
+            )
         assert "texture" in str(exc.value)
         assert ">= 50 char" in str(exc.value)
 
@@ -151,7 +153,9 @@ class TestDeltaSemantics:
         """audit-T1 C1: omission-shape whole-key overwrite drops critical dims."""
         _real_config(tmp_path)
         with pytest.raises(ConfigError):
-            update_genre_config(tmp_path, {"audit_dimensions": {"dialogue": True}}, rationale="none")
+            update_genre_config(
+                tmp_path, {"audit_dimensions": {"dialogue": True}}, rationale="none"
+            )
 
     def test_benign_change_with_preexisting_disabled_critical_ok(self, tmp_path):
         """audit-T1 I1: pre-existing texture=false must not block dialogue change."""

@@ -340,8 +340,6 @@ def dispatch_escalation(
             artifact=str(artifact),
         )
         try:
-            from datetime import UTC, datetime
-
             from shenbi.safe_write import safe_write
 
             artifact.parent.mkdir(parents=True, exist_ok=True)

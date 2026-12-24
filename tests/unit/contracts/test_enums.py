@@ -9,6 +9,12 @@ def test_severity_members() -> None:
     assert set(get_args(Severity)) == {"BLOCKING", "CRITICAL", "MINOR"}
 
 
+def test_severity_level_members() -> None:
+    from shenbi.contracts.enums import SeverityLevel
+
+    assert set(get_args(SeverityLevel)) == {"low", "medium", "high"}
+
+
 def test_verdict_members() -> None:
     assert set(get_args(Verdict)) == {"通过", "有瑕疵", "不通过"}
 
@@ -24,6 +30,7 @@ def test_actor_role_members() -> None:
 def test_all_enums_complete() -> None:
     assert set(ALL_ENUMS.keys()) == {
         "Severity",
+        "SeverityLevel",
         "Verdict",
         "CPZone",
         "ActorRole",

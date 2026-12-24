@@ -101,36 +101,36 @@
   },
   "chapter_types": {
     "战斗": {
-      "maxConsecutive": 2,
-      "warningThreshold": 3
+      "max_consecutive": 2,
+      "warning_threshold": 3
     },
     "对话": {
-      "maxConsecutive": 3,
-      "warningThreshold": 4
+      "max_consecutive": 3,
+      "warning_threshold": 4
     },
     "谋略": {
-      "maxConsecutive": 2,
-      "warningThreshold": 3
+      "max_consecutive": 2,
+      "warning_threshold": 3
     },
     "人物": {
-      "maxConsecutive": 3,
-      "warningThreshold": 4
+      "max_consecutive": 3,
+      "warning_threshold": 4
     },
     "世界观": {
-      "maxConsecutive": 2,
-      "warningThreshold": 3
+      "max_consecutive": 2,
+      "warning_threshold": 3
     },
     "过渡": {
-      "maxConsecutive": 1,
-      "warningThreshold": 2
+      "max_consecutive": 1,
+      "warning_threshold": 2
     },
     "高潮": {
-      "maxConsecutive": 1,
-      "warningThreshold": 2
+      "max_consecutive": 1,
+      "warning_threshold": 2
     },
     "反思": {
-      "maxConsecutive": 2,
-      "warningThreshold": 3
+      "max_consecutive": 2,
+      "warning_threshold": 3
     }
   },
   "audit_dimensions": {

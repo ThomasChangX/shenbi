@@ -1036,12 +1036,12 @@ def _check_transitions(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
 def _fatigue_word_list(gc: dict[str, Any]) -> list[str]:
     """Fatigue word list from genre-config's contract shape (spec #93 T6).
 
-    The skill contract writes a camelCase nested object
-    ``fatigue_words: {禁用: [...], 慎用: [...], 替换建议: {...}}``
-    (contracts/skills/genre_config.py alias; read_genre_config returns the
-    raw JSON). The gate counts the 禁用∪慎用 union — the config replaces
-    FATIGUE_BASE entirely when present; missing/malformed shapes fall back
-    to FATIGUE_BASE (never crash the gate).
+    The skill contract writes ``fatigue_words: {forbidden: [...], caution:
+    [...], replacements: {...}}`` (contracts/skills/genre_config.py;
+    read_genre_config returns the raw JSON). The gate counts the
+    forbidden∪caution union — the config replaces FATIGUE_BASE entirely when
+    present; missing/malformed shapes fall back to FATIGUE_BASE (never crash
+    the gate).
     """
     fw = gc.get("fatigue_words")
     if isinstance(fw, dict):

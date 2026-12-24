@@ -74,14 +74,14 @@
     "max_chapters_per_cycle": 15
   },
   "chapter_types": {
-    "battle": { "maxConsecutive": 2, "warningThreshold": 3 },
-    "dialogue": { "maxConsecutive": 3, "warningThreshold": 4 },
-    "political_intrigue": { "maxConsecutive": 3, "warningThreshold": 4 },
-    "training": { "maxConsecutive": 2, "warningThreshold": 3 },
-    "exploration": { "maxConsecutive": 3, "warningThreshold": 4 },
-    "aftermath": { "maxConsecutive": 2, "warningThreshold": 3 },
-    "transition": { "maxConsecutive": 3, "warningThreshold": 4 },
-    "climax": { "maxConsecutive": 1, "warningThreshold": 2 }
+    "battle": { "max_consecutive": 2, "warning_threshold": 3 },
+    "dialogue": { "max_consecutive": 3, "warning_threshold": 4 },
+    "political_intrigue": { "max_consecutive": 3, "warning_threshold": 4 },
+    "training": { "max_consecutive": 2, "warning_threshold": 3 },
+    "exploration": { "max_consecutive": 3, "warning_threshold": 4 },
+    "aftermath": { "max_consecutive": 2, "warning_threshold": 3 },
+    "transition": { "max_consecutive": 3, "warning_threshold": 4 },
+    "climax": { "max_consecutive": 1, "warning_threshold": 2 }
   },
   "audit_dimensions": {
     "antiAi": true,

@@ -9,7 +9,6 @@ from shenbi.safe_write import now_iso
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from collections.abc import Iterator

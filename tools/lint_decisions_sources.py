@@ -33,6 +33,7 @@ SKILLS = REPO / "skills"
 TRUTH_FILES = REPO / "docs" / "framework" / "truth-files.yaml"
 SCHEMA_DOC = REPO / "docs" / "framework" / "decisions-schema.md"
 DECISIONS_PY = REPO / "src" / "shenbi" / "contracts" / "schemas" / "decisions.py"
+ENUMS_PY = REPO / "src" / "shenbi" / "contracts" / "enums.py"
 GENERIC_PY = REPO / "src" / "shenbi" / "gates" / "g4" / "generic.py"
 
 
@@ -115,7 +116,6 @@ def _value_set_face() -> list[str]:
     """Spec #90 T3: decisions-schema.md enums == contracts/schemas/decisions.py Literals."""
     import re as _re  # noqa: PLC0415 — lint_registry_reconcile precedent
 
-    schema_src = DECISIONS_PY.read_text(encoding="utf-8")
     doc_src = SCHEMA_DOC.read_text(encoding="utf-8")
     errs: list[str] = []
     for lit_name, section in [
@@ -124,6 +124,8 @@ def _value_set_face() -> list[str]:
         ("Basis", "selections[].basis"),
         ("Trim", "budget.trim_applied"),
     ]:
+        src_file = ENUMS_PY if lit_name == "SeverityLevel" else DECISIONS_PY
+        schema_src = src_file.read_text(encoding="utf-8")
         m = _re.search(rf"^{lit_name} = Literal\[(.*?)\]", schema_src, _re.MULTILINE | _re.DOTALL)
         code_vals = set(_re.findall(r'"([\w]+)"', m.group(1))) if m else set()
         # Section headers contain [] — re.escape is mandatory. Boundary must stop

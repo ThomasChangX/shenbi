@@ -22,7 +22,6 @@ from __future__ import annotations
 from shenbi.safe_write import now_iso
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 

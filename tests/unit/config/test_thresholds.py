@@ -155,7 +155,8 @@ class TestResolveAuditDimensions:
         dims, malformed = resolve_audit_dimensions({"audit_dimensions": False})
         assert dims == {} and malformed is True
 
-    def test_valid_camel_plus_scalar_snake_is_malformed(self):
-        cfg = {"audit_dimensions": {"texture": True}, "audit_dimensions": 0}
+    def test_retired_camel_key_is_ignored(self):
+        """After ADR-0010 only canonical audit_dimensions is read; camelCase is ignored."""
+        cfg = {"auditDimensions": {"texture": True}}
         dims, malformed = resolve_audit_dimensions(cfg)
-        assert dims == {} and malformed is True
+        assert dims == {} and malformed is False

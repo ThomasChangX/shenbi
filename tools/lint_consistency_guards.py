@@ -31,6 +31,8 @@ _RETIRED_GENRE_KEYS = frozenset(
         "minChaptersPerCycle",
         "maxChaptersPerCycle",
         "styleFingerprint",
+        "maxConsecutive",
+        "warningThreshold",
     }
 )
 _CJK_RANGE_RE = re.compile(r"\\u4e00-\\u9f(?:a5|ff)")

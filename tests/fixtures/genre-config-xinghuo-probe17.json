@@ -133,15 +133,15 @@
     ]
   },
   "chapter_types": {
-    "battle": {"maxConsecutive": 2, "warningThreshold": 3},
-    "dialogue": {"maxConsecutive": 3, "warningThreshold": 4},
-    "intrigue": {"maxConsecutive": 3, "warningThreshold": 4},
-    "exploration": {"maxConsecutive": 2, "warningThreshold": 3},
-    "training": {"maxConsecutive": 2, "warningThreshold": 3},
-    "transition": {"maxConsecutive": 2, "warningThreshold": 3},
-    "flashback": {"maxConsecutive": 1, "warningThreshold": 2},
-    "daily": {"maxConsecutive": 2, "warningThreshold": 3},
-    "climax": {"maxConsecutive": 1, "warningThreshold": 2}
+    "battle": {"max_consecutive": 2, "warning_threshold": 3},
+    "dialogue": {"max_consecutive": 3, "warning_threshold": 4},
+    "intrigue": {"max_consecutive": 3, "warning_threshold": 4},
+    "exploration": {"max_consecutive": 2, "warning_threshold": 3},
+    "training": {"max_consecutive": 2, "warning_threshold": 3},
+    "transition": {"max_consecutive": 2, "warning_threshold": 3},
+    "flashback": {"max_consecutive": 1, "warning_threshold": 2},
+    "daily": {"max_consecutive": 2, "warning_threshold": 3},
+    "climax": {"max_consecutive": 1, "warning_threshold": 2}
   },
   "audit_dimensions": {
     "antiAi": true,
