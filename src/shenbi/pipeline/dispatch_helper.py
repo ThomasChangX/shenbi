@@ -3531,7 +3531,8 @@ class _DispatchOutcome:
     Owns the usage accumulator shared with the streaming retries, the archive
     frame inputs, and the single exit path that writes the dispatch archive
     before emitting the DISPATCH trace event so the trace carries the archive
-    pointer.
+    pointer. Every exit of one dispatch goes through :meth:`record` or
+    :meth:`fail`, so each one leaves exactly one trace event.
     """
 
     project_dir: Path
@@ -3626,6 +3627,23 @@ class _DispatchOutcome:
             loop_id=self.loop_id,
             feedback_ref=self.feedback_ref,
             archive_path=archive_path,
+        )
+
+    def fail(
+        self,
+        finish_reason: str | None,
+        response_text: str | None,
+        usage: Any,
+        failure_class: FailureClass | None = None,
+    ) -> None:
+        """Record one failed exit; the usage is an estimate when none arrived."""
+        self.record(
+            success=False,
+            finish_reason=finish_reason,
+            response_text=response_text,
+            usage=usage,
+            estimated=usage is None,
+            failure_class=failure_class,
         )
 
 
@@ -4080,7 +4098,9 @@ def dispatch_via_api(
             )
         except Exception as exc:
             log.error("api_call_failed", skill=skill, error=str(exc))
-            outcome.archive(None, None, outcome.usage_acc.get("usage"))
+            outcome.fail(
+                None, None, outcome.usage_acc.get("usage"), classify_dispatch_failure(exc=exc)
+            )
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
         if usage is not None:
             _log_token_usage(
@@ -4117,7 +4137,7 @@ def dispatch_via_api(
                 cap=original_cap,
                 ceiling=_MODEL_OUTPUT_CEILING,
             )
-            outcome.archive(finish_reason, output_text, usage)
+            outcome.fail(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4143,6 +4163,8 @@ def dispatch_via_api(
                 temperature=_get_skill_temperature(skill),
                 max_tokens=raised_cap,
                 timeout=api_timeout,
+                usage_acc=outcome.usage_acc,
+                **_thinking_kwargs(_get_skill_thinking(skill)),
             )
         except Exception as exc:
             # Only treat as timeout if it actually is — cap-raise may 400
@@ -4150,7 +4172,9 @@ def dispatch_via_api(
             if "timeout" in str(exc).lower() or "timed out" in str(exc).lower():
                 _handle_timeout_gracefully(skill, chapter)
             log.error("api_call_failed", skill=skill, error=str(exc))
-            outcome.archive(None, None, outcome.usage_acc.get("usage"))
+            outcome.fail(
+                None, None, outcome.usage_acc.get("usage"), classify_dispatch_failure(exc=exc)
+            )
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
 
         # Log cap-raised usage.
@@ -4164,7 +4188,7 @@ def dispatch_via_api(
                 skill=skill,
                 raised_cap=raised_cap,
             )
-            outcome.archive(finish_reason, output_text, usage)
+            outcome.fail(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4174,7 +4198,7 @@ def dispatch_via_api(
             )
         if finish_reason == "content_filter":
             log.error("content_filter_blocked_after_cap_raise", skill=skill)
-            outcome.archive(finish_reason, output_text, usage)
+            outcome.fail(finish_reason, output_text, usage, FailureClass.DETERMINISTIC_CONTENT)
             return DispatchResult(
                 False,
                 -1,
@@ -4206,7 +4230,7 @@ def dispatch_via_api(
         _persist_failed_write_output(
             project_dir, skill, output_text, f"write_failure:{exc.signature}"
         )
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(False, -1, "", build_retry_feedback(exc))
     except IncrementShapeError as exc:
         # Whole-file scaffold in an append_dedup increment — rejected BEFORE
@@ -4217,7 +4241,7 @@ def dispatch_via_api(
         # report to reconstruct facts from rejection records alone.
         log.error("increment_shape_rejected", skill=skill, detail=str(exc)[:300])
         _persist_failed_write_output(project_dir, skill, output_text, "increment_shape")
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(False, -1, "", str(exc))
     except TruthFileParseError as exc:
         # Corrupt existing truth file met an append_dedup upsert: fail loud at
@@ -4226,13 +4250,13 @@ def dispatch_via_api(
         # loop's failure handling (retry budget -> checkpoint for human repair).
         log.error("truth_upsert_parse_failed", skill=skill, error=str(exc))
         _persist_failed_write_output(project_dir, skill, output_text, f"truth_parse:{exc}")
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(
             False, -1, "", f"truth file upsert aborted (existing file corrupt): {exc}"
         )
     if not written:
         _persist_failed_write_output(project_dir, skill, output_text, "no_files_parsed")
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(
             False, -1, "", _no_files_stderr(output_paths, parsed_dict, ctx.outputs_override)
         )

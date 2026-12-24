@@ -597,6 +597,95 @@ def update_total_chapters(project_dir: Path) -> int:
     return update_total_chapters(project_dir)
 
 
+def _closed_bundle_chapters(project_dir: Path, last: int) -> list[int]:
+    """Chapters, lowest first, of the drafting bundle that ends at *last*.
+
+    ``bundle_chapters`` only answers forward from a leader, so replay the
+    cursor walk the chapter loop itself performs, from the volume's first
+    chapter.
+    """
+    from shenbi.pipeline._shared import VOLUME_MAP_PATH, parse_volume_spans
+    from shenbi.pipeline.chapter_loop import bundle_chapters
+
+    volume_map = project_dir / VOLUME_MAP_PATH
+    spans = (
+        parse_volume_spans(volume_map.read_text(encoding="utf-8")) if volume_map.is_file() else []
+    )
+    span = next((s for s in spans if s.start <= last <= s.end), None)
+    if span is None:
+        return [last]
+    leader = span.start
+    members = bundle_chapters(project_dir, leader)
+    while last not in members:
+        leader += len(members)
+        members = bundle_chapters(project_dir, leader)
+    return [chapter for chapter in members if chapter <= last]
+
+
+def _run_closed_bundle_triggers(state: PipelineState, project_dir: Path, total: int) -> bool:
+    """Run the trigger pass over the bundle that just closed; True = return.
+
+    The cursor sits on the next bundle's leader. Every chapter of the closed
+    bundle gets its own check, lowest first: after an odd-length volume the
+    leaders are even chapters, and a check of ``current_chapter - 1`` alone
+    never saw the 12/36-multiples that land on them.
+
+    A fan-out that passed without raising a checkpoint is marked in
+    ``trigger_steps_done`` (:func:`~shenbi.pipeline.triggers.fanout_done_key`),
+    so re-entering the pass after a later member failed does not dispatch it
+    again. Marks outside the closed bundle are stale and dropped.
+    """
+    from shenbi.pipeline.transitions import transition_chapter_to_closure
+    from shenbi.pipeline.triggers import (
+        check_triggers,
+        fanout_done_key,
+        is_fanout_done_key,
+        run_triggered_skills,
+    )
+
+    chapters = _closed_bundle_chapters(project_dir, state.chapter_loop.current_chapter - 1)
+    closed = {fanout_done_key(chapter) for chapter in chapters}
+    state.trigger_steps_done = [
+        entry
+        for entry in state.trigger_steps_done
+        if not is_fanout_done_key(entry) or entry in closed
+    ]
+
+    for prev_ch in chapters:
+        if fanout_done_key(prev_ch) in state.trigger_steps_done:
+            continue
+        result = check_triggers(state, prev_ch, total)
+        closing = result.book_closure
+        result.book_closure = False
+        if result.any_triggered():
+            if not run_triggered_skills(state, project_dir, prev_ch, result):
+                log.warning(
+                    "triggered_skill_failed_before_closure"
+                    if closing
+                    else "triggered_skill_failed",
+                    chapter=prev_ch,
+                )
+                suffix = " before book closure" if closing else ""
+                set_checkpoint(
+                    state,
+                    CheckpointType.ESCALATION,
+                    chapter=prev_ch,
+                    context=f"Triggered skill failed for chapter {prev_ch}{suffix}",
+                )
+                save_state(project_dir, state)
+                return True
+            if is_at_checkpoint(state):
+                state.chapter_loop.step_index = 1  # C1: prevent re-fire
+                save_state(project_dir, state)
+                return True
+            if not closing:
+                state.trigger_steps_done.append(fanout_done_key(prev_ch))
+        if closing:
+            transition_chapter_to_closure(state)
+            return False
+    return False
+
+
 def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
     """Run pipeline steps until a checkpoint is reached or the pipeline completes.
 
@@ -619,11 +708,7 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
         )
         from shenbi.pipeline.closure import run_closure_step
         from shenbi.pipeline.genesis import run_genesis_step
-        from shenbi.pipeline.transitions import (
-            transition_chapter_to_closure,
-            transition_closure_to_completed,
-        )
-        from shenbi.pipeline.triggers import check_triggers, run_triggered_skills
+        from shenbi.pipeline.transitions import transition_closure_to_completed
 
         # Clean residual staging at pipeline resume to prevent stale file accumulation.
         _cleanup_residual_staging(project_dir, has_pending_staging=_has_pending_staging_step(state))
@@ -660,54 +745,10 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
                         from shenbi.pipeline._shared import update_total_chapters
 
                         total = update_total_chapters(project_dir)
-                    if total > 0:
-                        prev_ch = cl.current_chapter - 1
-                        result = check_triggers(state, prev_ch, total)
-                        if result.book_closure:
-                            result.book_closure = False
-                            if result.any_triggered():
-                                ok = run_triggered_skills(state, project_dir, prev_ch, result)
-                                if not ok:
-                                    log.warning(
-                                        "triggered_skill_failed_before_closure",
-                                        chapter=prev_ch,
-                                    )
-                                    set_checkpoint(
-                                        state,
-                                        CheckpointType.ESCALATION,
-                                        chapter=prev_ch,
-                                        context=(
-                                            f"Triggered skill failed for chapter "
-                                            f"{prev_ch} before book closure"
-                                        ),
-                                    )
-                                    save_state(project_dir, state)
-                                    return
-                                if is_at_checkpoint(state):
-                                    cl.step_index = 1  # C1: prevent re-fire
-                                    save_state(project_dir, state)
-                                    return
-                            transition_chapter_to_closure(state)
-                            continue
-                        if result.any_triggered():
-                            ok = run_triggered_skills(state, project_dir, prev_ch, result)
-                            if not ok:
-                                log.warning(
-                                    "triggered_skill_failed",
-                                    chapter=prev_ch,
-                                )
-                                set_checkpoint(
-                                    state,
-                                    CheckpointType.ESCALATION,
-                                    chapter=prev_ch,
-                                    context=(f"Triggered skill failed for chapter {prev_ch}"),
-                                )
-                                save_state(project_dir, state)
-                                return
-                            if is_at_checkpoint(state):
-                                cl.step_index = 1  # C1: prevent re-fire
-                                save_state(project_dir, state)
-                                return
+                    if total > 0 and _run_closed_bundle_triggers(state, project_dir, total):
+                        return
+                    if state.phase != PipelinePhase.CHAPTER_LOOP:
+                        continue
 
                 if run_chapter_step(state, project_dir):
                     return
@@ -1145,6 +1186,20 @@ def init_project(
         )
 
 
+_READ_LOCK_TIMEOUT_MESSAGE = (
+    "pipeline is busy — another process holds the pipeline-state lock, "
+    "so the read timed out; retry shortly"
+)
+
+
+def _read_lock_timeout() -> CommandResult:
+    """The read commands' answer when the state lock stays taken past its timeout."""
+    return CommandResult(
+        {"status": CommandStatus.ERROR, "message": _READ_LOCK_TIMEOUT_MESSAGE},
+        1,
+    )
+
+
 def read_status(project_dir: Path) -> CommandResult:
     """Query current pipeline state as a JSON payload."""
     try:
@@ -1158,6 +1213,8 @@ def read_status(project_dir: Path) -> CommandResult:
             },
             1,
         )
+    except TimeoutError:
+        return _read_lock_timeout()
 
     cp = state.pending_checkpoint
     return CommandResult(
@@ -1582,16 +1639,16 @@ def review_checkpoint(
                 trig = state.last_trigger_failure or {}
                 if trig.get("chapter") == cp.chapter and trig.get("skill"):
                     from shenbi.pipeline.chapter_loop import accumulate_retry_feedback
+                    from shenbi.pipeline.triggers import trigger_feedback_key
 
+                    feedback_key = trigger_feedback_key(
+                        cp.chapter, trig["skill"], trig.get("mode") or ""
+                    )
                     # enrich=False：人审自由文本逐字透传（G4 模板头会污染裁决
                     # 语义）；族仍入累积史——后续机器败轮以防回退令持存人审约束
                     state.set_retry_feedback(
-                        f"ch{cp.chapter}-{trig['skill']}",
-                        (
-                            accumulate_retry_feedback(
-                                state, f"ch{cp.chapter}-{trig['skill']}", [feedback], enrich=False
-                            )
-                        ),
+                        feedback_key,
+                        (accumulate_retry_feedback(state, feedback_key, [feedback], enrich=False)),
                     )
                 else:
                     idx = state.chapter_loop.step_index
@@ -1894,6 +1951,8 @@ def list_chapters(project_dir: Path) -> CommandResult:
             state = load_state(project_dir)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
+    except TimeoutError:
+        return _read_lock_timeout()
 
     chapters = [
         {
