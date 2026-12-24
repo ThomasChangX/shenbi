@@ -35,7 +35,7 @@ def _no_contracts(monkeypatch):  # z11 产品契约/汇总面在最小工程上�
     monkeypatch.setattr(cl, "_print_timing_summary", lambda st: None)
     import shenbi.cost.report as cr
 
-    monkeypatch.setattr(cr, "write_report", lambda pd: None)
+    monkeypatch.setattr(cr, "write_report", lambda *a, **k: None)
 
 
 def test_bundle_completion_writes_all_member_status(tmp_path, _no_contracts) -> None:
