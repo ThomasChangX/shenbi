@@ -63,9 +63,18 @@ def _merge_staged_rows_keyed(staged_text: str, live_text: str, key_field: str) -
     in either direction. This is the commit-side half of the SDD #21 R3
     fix: a plain whole-file replace here re-introduced last-writer-wins
     between the staging window and the commit.
+
+    Each live row is judged against the set of keys already in the merged
+    table, collected once. The per-row ``has_markdown_row`` scan this
+    replaces re-read the whole table for every live row. The output is
+    byte-identical to that per-row form: ``_key_columns`` reads only the
+    first two table lines of the merged text, and an appended row can become
+    one of them only while the table holds fewer than two, which is exactly
+    when the key set is rebuilt.
     """
+    from shenbi.pipeline.truth_io import _key_columns  # pyright: ignore[reportPrivateUsage]
+    from shenbi.pipeline.truth_io import _norm_key  # pyright: ignore[reportPrivateUsage]
     from shenbi.pipeline.truth_io import (
-        has_markdown_row,
         is_separator_row,
         split_table_cells,
         upsert_markdown_row,
@@ -83,12 +92,47 @@ def _merge_staged_rows_keyed(staged_text: str, live_text: str, key_field: str) -
         staged_text = live_fm.rstrip("\n") + "\n\n" + staged_text.lstrip("\n")
 
     merged = staged_text
+    table_lines = [line for line in merged.split("\n") if split_table_cells(line) is not None]
+    head: list[str] = table_lines[:2]
+    key_cols = _key_columns("\n".join(head), key_field)
+
+    def _raw_key(cells: list[str]) -> str | None:
+        """A row's key cells joined; None when the row lacks a key column."""
+        if any(c >= len(cells) for c in key_cols):
+            return None
+        return "×".join(cells[c] for c in key_cols)
+
+    def _present_keys() -> set[str]:
+        keys: set[str] = set()
+        for line_cells in map(split_table_cells, merged.split("\n")):
+            if line_cells is None or is_separator_row(line_cells):
+                continue
+            raw = _raw_key(line_cells)
+            if raw is not None:
+                keys.add(_norm_key(raw))
+        return keys
+
+    present = _present_keys()
     for line in live_text.split("\n"):
         cells = split_table_cells(line)
         if cells is None or is_separator_row(cells):
             continue
-        if not has_markdown_row(merged, line, key_field):
-            merged = upsert_markdown_row(merged, line, key_field)
+        raw = _raw_key(cells)
+        if raw is not None and raw.strip("× ") and _norm_key(raw) in present:
+            continue  # a row with this key is already in the merged table
+        before = merged
+        merged = upsert_markdown_row(merged, line, key_field)
+        if merged == before:
+            continue  # header-shaped row: the upsert left the table untouched
+        if len(head) < 2:
+            head.append(line)
+            new_cols = _key_columns("\n".join(head), key_field)
+            if new_cols != key_cols:
+                key_cols = new_cols
+                present = _present_keys()
+        raw = _raw_key(cells)
+        if raw is not None:
+            present.add(_norm_key(raw))
     return merged
 
 

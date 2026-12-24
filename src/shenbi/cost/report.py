@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 from shenbi.cli_utils import echo
 
@@ -21,9 +22,11 @@ log = get_logger(__name__)
 
 def _try_avg_g3_score(project_dir: Path) -> float | None:
     """Best-effort average G3 score from scoring files; None if unavailable."""
-    # Look for a common scoring output; tolerate any layout. This is a
-    # best-effort metric — never fail the report over it.
-    candidates = list(project_dir.glob("**/*score*.json"))
+    # Look in the project root and its immediate subdirectories (cost/,
+    # audits/, ...). The old recursive walk crossed every chapter, trace and
+    # quarantine file of a long book for a metric the report tolerates
+    # losing. This is a best-effort metric — never fail the report over it.
+    candidates = [*project_dir.glob("*score*.json"), *project_dir.glob("*/*score*.json")]
     scores: list[float] = []
     # F511 (spec #27 T5): only explicit contract keys count — the old scan
     # averaged every numeric 0-100 value in the file (noise: weights,
@@ -45,9 +48,14 @@ def _try_avg_g3_score(project_dir: Path) -> float | None:
     return sum(scores) / len(scores)
 
 
-def render_report(project_dir: Path | str) -> str:
-    """Render the cost report as a markdown string."""
-    summary = TokenLedger(project_dir).summarize()
+def render_report(project_dir: Path | str, summary: dict[str, Any] | None = None) -> str:
+    """Render the cost report as a markdown string.
+
+    *summary* is an already-parsed :meth:`TokenLedger.summarize` result; the
+    ledger is parsed here only when none is passed.
+    """
+    if summary is None:
+        summary = TokenLedger(project_dir).summarize()
     total = summary["total"]
     by_skill = summary["by_skill"]
 
@@ -106,19 +114,20 @@ def render_report(project_dir: Path | str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_report(project_dir: Path | str) -> Path | None:
+def write_report(project_dir: Path | str, summary: dict[str, Any] | None = None) -> Path | None:
     """Render + persist cost/report.md. Node-level automation (spec #36 T4):
 
     chapter completion and closure call this so a zero-metering incident is
     visible at node granularity instead of via manual CLI. Fail-safe — a
-    report error must never break the chapter loop.
+    report error must never break the chapter loop. *summary* is passed by
+    callers that already parsed the ledger (see :func:`render_report`).
     """
     project_dir = Path(project_dir)
     out = project_dir / "cost" / "report.md"
     try:
         from shenbi.safe_write import safe_write
 
-        safe_write(out, render_report(project_dir))
+        safe_write(out, render_report(project_dir, summary=summary))
         return out
     except Exception:
         log.warning("cost_report_write_failed", project_dir=str(project_dir), exc_info=True)

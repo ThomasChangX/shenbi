@@ -188,7 +188,7 @@ TruthWriteMode = Literal["replace", "upsert_yaml", "upsert_markdown_row", "inser
 def write_truth_file(
     project_dir: Path,
     filename: str,
-    new_data: str | dict[str, Any] | list[dict[str, Any]],
+    new_data: str | dict[str, Any] | list[Any],
     *,
     mode: TruthWriteMode = "replace",
     key_field: str | None = None,
@@ -200,7 +200,10 @@ def write_truth_file(
         filename: Relative filename within ``truth/`` (e.g. ``resonance_trend.md``).
         new_data: Content to write. ``str`` for table-row format,
             ``dict[str, Any]`` for bullet-row format (key/value pairs),
-            ``list[dict]`` for YAML records.
+            ``list[dict]`` for YAML records. In ``upsert_markdown_row`` mode
+            a ``list[str]`` is several row units merged in ONE locked
+            read-modify-write; it lands the same bytes as one call per unit
+            (the element type is checked at runtime — the mode decides it).
         mode: ``"replace"`` for atomic overwrite, ``"upsert_yaml"`` for
             structured-record key dedup, ``"upsert_markdown_row"`` for
             table/bullet-row key-column dedup, ``"insert_markdown_row"`` for
@@ -245,15 +248,25 @@ def write_truth_file(
         if mode == "upsert_markdown_row":
             if isinstance(new_data, dict):
                 _upsert_markdown_bullet(path, filename, new_data, key_field)
-            elif isinstance(new_data, str):
-                existing = ensure_table_header(
-                    filename, path.read_text(encoding="utf-8") if path.exists() else ""
-                )
-                merged = upsert_markdown_row(existing, new_data, key_field or "chapter")
-                safe_write(path, merged)
-                log.info("truth_file_markdown_row_upserted", file=filename)
-            else:
+                return
+            units: list[Any] = [new_data] if isinstance(new_data, str) else list(new_data)
+            if not all(isinstance(unit, str) for unit in units):
                 raise ValueError("upsert_markdown_row requires str or dict new_data")
+            if not units:
+                return
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+            for index, unit in enumerate(units):
+                if index:
+                    # One call per unit read the file back between writes,
+                    # where universal newlines turned CR line endings into
+                    # LF. Units merged in memory get the same turn so both
+                    # forms land the same bytes.
+                    text = text.replace("\r\n", "\n").replace("\r", "\n")
+                text = upsert_markdown_row(
+                    ensure_table_header(filename, text), unit, key_field or "chapter"
+                )
+            safe_write(path, text)
+            log.info("truth_file_markdown_row_upserted", file=filename)
             return
 
         if mode == "insert_markdown_row":
