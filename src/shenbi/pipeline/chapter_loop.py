@@ -1459,21 +1459,35 @@ def _append_feedback_injections(
     return prompt
 
 
+#: 不计入正文的节（与 ``gates.shared.strip_narrative_body`` 同一份清单）：到行首的
+#: 下一个 H2、H1、META 标记或文末为止。
+_META_SECTION_RE = re.compile(
+    r"^## (?:PRE_WRITE_CHECK|POST_WRITE_SELF_CHECK|润色说明|改写报告|归一化报告)"
+    r".*?(?=^## |^# |^<!--META|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+#: META 形的围栏代码块：起始行以 ```META 开头，到它之后第一处收尾围栏为止；别的围栏不碰。
+_META_FENCE_RE = re.compile(r"^```META[^\n]*\n.*?```", re.MULTILINE | re.DOTALL)
 #: 孤立的 META 标记行（只有 END 没有 BEGIN 的章形）：成对 META 块的正则够不着它。
 _ORPHAN_META_LINE_RE = re.compile(r"^<!--META-(?:BEGIN|END)-->[ \t]*\n?", re.MULTILINE)
 
 
 def _strip_meta_from_exemplar(text: str) -> str:
-    """Reduce an exemplar chapter to the narrative body the drafter should see.
+    """Reduce an exemplar chapter to what the drafter should see.
 
-    Single-source stripping (``strip_narrative_body``: YAML frontmatter, fenced
-    blocks including the leading ```META form, PRE/POST self-check sections,
-    ``<!--META-BEGIN-->`` blocks, SCENE marker lines), plus what that helper
-    leaves: an orphan META marker line and every H1 line but the last.
+    Strips YAML frontmatter, the non-narrative self-check and report
+    sections, ``<!--META-BEGIN-->`` blocks, orphan META marker lines and
+    META-form fenced blocks. Everything else keeps its place, ``<!--SCENE-->``
+    marker lines and other fenced blocks included.
     """
-    from shenbi.gates.shared import strip_narrative_body
+    from shenbi.gates.shared import META_BLOCK_RE
+    from shenbi.truth_format import split_frontmatter
 
-    return _keep_last_h1(_ORPHAN_META_LINE_RE.sub("", strip_narrative_body(text))).strip()
+    _, body = split_frontmatter(text)
+    body = _META_FENCE_RE.sub("", body)
+    body = _META_SECTION_RE.sub("", body)
+    body = META_BLOCK_RE.sub("", body)
+    return _keep_last_h1(_ORPHAN_META_LINE_RE.sub("", body)).strip()
 
 
 def _keep_last_h1(body: str) -> str:
