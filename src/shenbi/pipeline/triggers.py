@@ -53,7 +53,7 @@ from shenbi.logging import get_logger
 from shenbi.config.config_coherence import rollback_genre_config
 from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill, run_gate_g4
 from shenbi.pipeline.machine import set_checkpoint
-from shenbi.pipeline.state import CheckpointType, PipelineState
+from shenbi.pipeline.state import CheckpointType, PipelineState, retry_key
 from shenbi.safe_write import now_iso
 from shenbi.status import gate_passed
 
@@ -494,6 +494,35 @@ def get_trigger_steps(result: TriggerResult) -> list[TriggerStep]:
     return [step for step in TRIGGER_STEPS if step.category in active_flags]
 
 
+# Step identity in persisted state
+# ---------------------------------------------------------------------------
+
+#: Suffix of the ``trigger_steps_done`` entry that marks a whole fan-out as
+#: passed; a passed step is recorded as ``"<chapter>:<skill>[:<mode>]"``.
+FANOUT_DONE_SUFFIX = ":@fanout-done"
+
+
+def fanout_done_key(chapter: int) -> str:
+    """``trigger_steps_done`` entry: the trigger fan-out of *chapter* passed."""
+    return f"{chapter}{FANOUT_DONE_SUFFIX}"
+
+
+def is_fanout_done_key(entry: str) -> bool:
+    """True when *entry* is a whole-fan-out mark (see :func:`fanout_done_key`)."""
+    return entry.endswith(FANOUT_DONE_SUFFIX)
+
+
+def trigger_feedback_key(chapter: int, skill: str, mode: str = "") -> str:
+    """``retry_feedback`` slot of one triggered step; a mode owns its own slot."""
+    return f"ch{chapter}-{skill}:{mode}" if mode else retry_key(chapter, skill)
+
+
+def _step_keys(chapter: int, step: TriggerStep) -> tuple[str, str]:
+    """(progress entry, feedback slot) of *step* at *chapter*."""
+    done = f"{chapter}:{step.skill}" + (f":{step.mode}" if step.mode else "")
+    return done, trigger_feedback_key(chapter, step.skill, step.mode)
+
+
 # Gate result helper
 # ---------------------------------------------------------------------------
 
@@ -574,19 +603,34 @@ def run_triggered_skills(
     ctx = build_trigger_context(chapter, boundaries)
     ctx_line = format_path_context(ctx)
 
+    # A progress entry or feedback slot written before modes owned a slot
+    # names the skill alone. A fan-out then only ever ran a skill's first step
+    # (the entry blocked the later ones), so such a legacy key belongs to the
+    # first step of its skill in this fan-out.
+    seen_skills: set[str] = set()
     for step in steps:
         # Phase3 fan-out resume memory (adjudication 191): steps that already
         # passed in this fan-out are skipped on re-entry — a mid-fanout
         # failure used to re-dispatch every earlier step (L2 waste). Queued
         # reviewer feedback overrides the memory: feedback on a step means
         # the human wants it redone.
-        done_key = f"{chapter}:{step.skill}"
-        prior_feedback = state.get_retry_feedback(f"ch{chapter}-{step.skill}")
-        if done_key in state.trigger_steps_done and not prior_feedback:
+        done_key, feedback_key = _step_keys(chapter, step)
+        first_of_skill = step.skill not in seen_skills
+        seen_skills.add(step.skill)
+        legacy_done = f"{chapter}:{step.skill}"
+        legacy_feedback = retry_key(chapter, step.skill)
+        step_done = done_key in state.trigger_steps_done or (
+            first_of_skill and legacy_done in state.trigger_steps_done
+        )
+        prior_feedback = state.get_retry_feedback(feedback_key)
+        if prior_feedback is None and first_of_skill:
+            prior_feedback = state.get_retry_feedback(legacy_feedback)
+        if step_done and not prior_feedback:
             log.info(
                 "trigger_step_skipped_done",
                 chapter=chapter,
                 skill=step.skill,
+                mode=step.mode,
             )
             continue
         is_gc_update = step.category == "genre_config_update"
@@ -728,12 +772,14 @@ def run_triggered_skills(
                 }
                 return False
 
-        if done_key not in state.trigger_steps_done:
+        if not step_done:
             state.trigger_steps_done.append(done_key)
         if prior_feedback:
             # Feedback consumed by a passing re-dispatch — a later re-entry
             # must not re-inject stale instructions.
-            state.pop_retry_feedback(f"ch{chapter}-{step.skill}")
+            state.pop_retry_feedback(feedback_key)
+            if first_of_skill:
+                state.pop_retry_feedback(legacy_feedback)
         log.info(
             "trigger_step_done",
             chapter=chapter,

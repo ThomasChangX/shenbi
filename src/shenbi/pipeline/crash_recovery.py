@@ -1,8 +1,9 @@
 """Crash recovery: signal handlers, emergency snapshots, graceful shutdown.
 
-Handles SIGTERM, SIGINT, and atexit to preserve pipeline state and create
-emergency snapshots before exit. The chapter loop checks is_shutdown_requested()
-at step boundaries to avoid interrupting an active LLM call.
+Handles SIGTERM, SIGINT, and atexit to preserve pipeline state before exit;
+the step marker and emergency snapshot belong to shutdown-signal exits only.
+The chapter loop checks is_shutdown_requested() at step boundaries to avoid
+interrupting an active LLM call.
 """
 
 from __future__ import annotations
@@ -71,7 +72,7 @@ def register_emergency_handlers(
 
     signal.signal(signal.SIGTERM, _handle_emergency_signal)
     signal.signal(signal.SIGINT, _handle_emergency_signal)
-    atexit.register(_emergency_cleanup)
+    atexit.register(_atexit_cleanup)
 
 
 def _handle_emergency_signal(signum: int, frame: object) -> None:
@@ -118,15 +119,25 @@ def _atexit_safe_log(level: str, event: str, **kw: object) -> None:
         pass
 
 
+def _atexit_cleanup() -> None:
+    """Interpreter exit: the emergency cleanup only after a shutdown signal."""
+    _emergency_cleanup(emergency=is_shutdown_requested())
+
+
 def _emergency_cleanup(
     project_dir: Path | None = None,
     state: PipelineState | None = None,
+    *,
+    emergency: bool = True,
 ) -> None:
-    """Best-effort emergency cleanup: save state, create snapshot, clear staging.
+    """Exit-time cleanup, best effort: save state, and on an emergency also
+    mark the step, snapshot the chapter and clear staging.
 
-    Called by both check_emergency_flag and atexit (for normal exits with
-    unsaved data). All operations wrapped in try/except -- failure must not
-    prevent process exit.
+    ``check_emergency_flag`` runs it at a step boundary after a shutdown
+    signal. The atexit hook runs it with ``emergency`` false when the process
+    ends without one: the step name stays as it was, no ``emergency`` snapshot
+    is written and staging is left alone. All operations wrapped in
+    try/except -- failure must not prevent process exit.
     """
     if project_dir is None:
         project_dir = _emergency_state.get("project_dir")
@@ -141,17 +152,19 @@ def _emergency_cleanup(
     if not project_dir or not state:
         return
 
-    _atexit_safe_log("info", "emergency_cleanup_started")
+    if emergency:
+        _atexit_safe_log("info", "emergency_cleanup_started")
 
     # 1. Mark current step
-    try:
-        if hasattr(state, "chapter_loop") and state.chapter_loop:
-            cl = state.chapter_loop
-            current_skill = getattr(cl, "current_step", "") or "unknown"
-            cl.current_step = f"EMERGENCY_SHUTDOWN_AT_{current_skill}"
-    except Exception:
-        # Best-effort annotation only; must not abort the cleanup sequence.
-        pass
+    if emergency:
+        try:
+            if hasattr(state, "chapter_loop") and state.chapter_loop:
+                cl = state.chapter_loop
+                current_skill = getattr(cl, "current_step", "") or "unknown"
+                cl.current_step = f"EMERGENCY_SHUTDOWN_AT_{current_skill}"
+        except Exception:
+            # Best-effort annotation only; must not abort the cleanup sequence.
+            pass
 
     # 2. Save pipeline state — under L1 unless this thread already holds it
     # (flock conflicts across fds even in-process; a blind WriteLock here
@@ -188,28 +201,30 @@ def _emergency_cleanup(
         _atexit_safe_log("error", "pipeline_state_save_failed", error=str(e))
 
     # 3. Create emergency snapshot
-    try:
-        chapter = (
-            getattr(state.chapter_loop, "current_chapter", 0)
-            if hasattr(state, "chapter_loop")
-            else 0
-        )
-        _snapshot_chapter_files(project_dir, chapter, label="emergency")
-        _atexit_safe_log("info", "emergency_snapshot_created")
-    except Exception as e:
-        _atexit_safe_log("error", "emergency_snapshot_failed", error=str(e))
+    if emergency:
+        try:
+            chapter = (
+                getattr(state.chapter_loop, "current_chapter", 0)
+                if hasattr(state, "chapter_loop")
+                else 0
+            )
+            _snapshot_chapter_files(project_dir, chapter, label="emergency")
+            _atexit_safe_log("info", "emergency_snapshot_created")
+        except Exception as e:
+            _atexit_safe_log("error", "emergency_snapshot_failed", error=str(e))
 
     # 4. Clear staging — C30 R1 (F318): preserve products that already
     # entered a checkpoint (pending an explicit review decision); only
     # never-checkpointed temporaries are destroyed here.
-    try:
-        from shenbi.pipeline.checkpoint import clear_staging
+    if emergency:
+        try:
+            from shenbi.pipeline.checkpoint import clear_staging
 
-        clear_staging(project_dir, preserve_checkpointed=True)
-        _atexit_safe_log("info", "staging_cleared_preserving_checkpointed")
-    except Exception as e:
-        # Best-effort staging wipe; failures here must not block process exit.
-        _atexit_safe_log("warning", "emergency_staging_clear_failed", error=str(e))
+            clear_staging(project_dir, preserve_checkpointed=True)
+            _atexit_safe_log("info", "staging_cleared_preserving_checkpointed")
+        except Exception as e:
+            # Best-effort staging wipe; failures here must not block process exit.
+            _atexit_safe_log("warning", "emergency_staging_clear_failed", error=str(e))
 
 
 def _snapshot_chapter_files(
