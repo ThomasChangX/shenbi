@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -833,3 +834,135 @@ class TestTriggerFanoutResumeMemory:
         run_triggered_skills(state, tmp_path, 12, result)
         prompt = mock_disp.call_args_list[0].args[2]
         assert "断链修复指引" in prompt
+
+
+def _distill_prompts_by_mode(mock_disp) -> dict[str, list[str]]:
+    """memory-distill dispatch prompts of one fan-out, keyed by their ``Mode:`` hint."""
+    by_mode: dict[str, list[str]] = {}
+    for call in mock_disp.call_args_list:
+        if call.args[0] != "shenbi-memory-distill":
+            continue
+        mode = re.search(r"Mode: (\S+)\.", call.args[2])
+        assert mode is not None, "a memory-distill trigger prompt always carries its Mode hint"
+        by_mode.setdefault(mode.group(1), []).append(call.args[2])
+    return by_mode
+
+
+class TestTriggerModeKeys:
+    """A skill's modes are separate trigger steps: each one is dispatched in
+    the same fan-out, and each one reads only the feedback left for it.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _progress_for_g3(self, tmp_path):
+        (tmp_path / "progress.json").write_text(
+            json.dumps(
+                {
+                    "current_scorer_agent": "fixture-scorer",
+                    "agent_trace": {"shenbi-score-arc": "fixture-generator"},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    @patch("shenbi.pipeline.triggers.dispatch_skill")
+    @patch("shenbi.pipeline.triggers.run_gate_g4")
+    def test_ch36_dispatches_l2_and_l4_distill(self, mock_g4, mock_disp, tmp_path):
+        mock_disp.return_value = DispatchResult(True, 0, "{}", "")
+        mock_g4.return_value = {"status": "PASS"}
+        state = PipelineState.default(str(tmp_path))
+        result = check_triggers(state, 36, total_chapters=73)
+        assert result.l2_distill and result.l4_distill
+
+        assert run_triggered_skills(state, tmp_path, 36, result) is True
+
+        assert sorted(_distill_prompts_by_mode(mock_disp)) == ["L2", "L4"]
+
+    @patch("shenbi.pipeline.triggers.dispatch_skill")
+    @patch("shenbi.pipeline.triggers.run_gate_g4")
+    def test_volume_boundary_on_multiple_of_12_dispatches_l2_and_l5(
+        self, mock_g4, mock_disp, tmp_path
+    ):
+        _make_volume_map(tmp_path, [24, 48, 73])
+        mock_disp.return_value = DispatchResult(True, 0, "{}", "")
+        mock_g4.return_value = {"status": "PASS"}
+        state = PipelineState.default(str(tmp_path))
+        result = check_triggers(state, 24, total_chapters=73)
+        assert result.l2_distill and result.volume_boundary
+
+        assert run_triggered_skills(state, tmp_path, 24, result) is True
+
+        assert sorted(_distill_prompts_by_mode(mock_disp)) == ["L2", "L5"]
+
+    @patch("shenbi.pipeline.triggers.dispatch_skill")
+    @patch("shenbi.pipeline.triggers.run_gate_g4")
+    def test_feedback_left_for_one_mode_reaches_only_that_mode(self, mock_g4, mock_disp, tmp_path):
+        feedback = "L4 专属：第四层蒸馏补上中期弧线的收束"
+        mock_disp.return_value = DispatchResult(True, 0, "{}", "")
+        mock_g4.return_value = {"status": "PASS"}
+        state = PipelineState.default(str(tmp_path))
+        state.set_retry_feedback("ch36-shenbi-memory-distill:L4", feedback)
+
+        run_triggered_skills(state, tmp_path, 36, TriggerResult(l2_distill=True, l4_distill=True))
+
+        prompts = _distill_prompts_by_mode(mock_disp)
+        assert len(prompts.get("L4", [])) == 1, "L4 was not dispatched"
+        assert len(prompts.get("L2", [])) == 1, "L2 was not dispatched"
+        assert feedback not in prompts["L2"][0]
+        assert feedback in prompts["L4"][0]
+        assert state.chapter_loop.retry_feedback == {}
+
+    @patch("shenbi.pipeline.triggers.dispatch_skill")
+    @patch("shenbi.pipeline.triggers.run_gate_g4")
+    def test_legacy_mode_less_feedback_reaches_the_first_distill_step(
+        self, mock_g4, mock_disp, tmp_path
+    ):
+        """A key written before modes had their own slot still reaches the one
+        distill step an older fan-out could have failed, and is consumed.
+        """
+        feedback = "升级前留下的人审反馈：重跑蒸馏"
+        mock_disp.return_value = DispatchResult(True, 0, "{}", "")
+        mock_g4.return_value = {"status": "PASS"}
+        state = PipelineState.default(str(tmp_path))
+        state.set_retry_feedback("ch36-shenbi-memory-distill", feedback)
+
+        run_triggered_skills(state, tmp_path, 36, TriggerResult(l2_distill=True, l4_distill=True))
+
+        prompts = _distill_prompts_by_mode(mock_disp)
+        assert len(prompts.get("L2", [])) == 1, "L2 was not dispatched"
+        assert len(prompts.get("L4", [])) == 1, "L4 was not dispatched"
+        assert feedback in prompts["L2"][0]
+        assert feedback not in prompts["L4"][0]
+        assert state.chapter_loop.retry_feedback == {}
+
+
+class TestTriggerModeKeysLegacyDoneKey:
+    """A done entry written before modes had their own slot records that the
+    first distill step of the fan-out passed; the later modes still run.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _progress_for_g3(self, tmp_path):
+        (tmp_path / "progress.json").write_text(
+            json.dumps(
+                {
+                    "current_scorer_agent": "fixture-scorer",
+                    "agent_trace": {"shenbi-score-arc": "fixture-generator"},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    @patch("shenbi.pipeline.triggers.dispatch_skill")
+    @patch("shenbi.pipeline.triggers.run_gate_g4")
+    def test_legacy_done_entry_skips_only_the_first_distill_step(
+        self, mock_g4, mock_disp, tmp_path
+    ):
+        mock_disp.return_value = DispatchResult(True, 0, "{}", "")
+        mock_g4.return_value = {"status": "PASS"}
+        state = PipelineState.default(str(tmp_path))
+        state.trigger_steps_done = ["36:shenbi-memory-distill"]
+
+        run_triggered_skills(state, tmp_path, 36, TriggerResult(l2_distill=True, l4_distill=True))
+
+        assert sorted(_distill_prompts_by_mode(mock_disp)) == ["L4"]
