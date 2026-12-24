@@ -116,7 +116,7 @@ def test_h1_inside_kept_fence_is_not_a_title(closing: str) -> None:
     out = _strip_meta_from_exemplar(text)
     before_fence, _, fence = out.partition("```markdown")
     assert [ln for ln in before_fence.split("\n") if ln.startswith("# ")] == ["# 夜行"]
-    assert fence.rstrip("\n") == "\n# 不是标题\n围栏里的示例" + closing.rstrip("\n")
+    assert fence.rstrip("\n") == "\n# 不是标题\n围栏里的示例" + ("\n```" if closing else "")
     assert out.startswith("# 夜行\n")
 
 
