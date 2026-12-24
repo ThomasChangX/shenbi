@@ -11,6 +11,13 @@ from shenbi.pipeline.confidence_calibration import (
     record_anchor_outcome,
 )
 from shenbi.pipeline.revision_router import MAX_AUTO_REVISIONS, revision_cap_exceeded
+from shenbi.pipeline.state import PipelineState
+
+
+def _anchor_text(project_dir: Path) -> str:
+    """The anchors table's text (``""`` when nothing ever wrote it)."""
+    path = project_dir / "truth" / "resonance_anchors.md"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
 def test_parse_reported_confidence(tmp_path: Path) -> None:
@@ -42,6 +49,15 @@ def test_hit_rate_from_accumulated_rows(tmp_path: Path) -> None:
 def test_hit_rate_cold_start_fail_open(tmp_path: Path) -> None:
     record_anchor_outcome(tmp_path, 1, 2, 1)  # denominator 2 < 3
     assert compute_anchor_hit_rate(tmp_path) is None
+
+
+def test_record_anchor_outcome_updates_same_key_row(tmp_path: Path) -> None:
+    """A chapter's later outcome replaces its earlier row (keyed upsert)."""
+    record_anchor_outcome(tmp_path, 1, 0, 0)
+    record_anchor_outcome(tmp_path, 1, 4, 3)
+    text = _anchor_text(tmp_path)
+    assert "| 1 | 4 | 3 |" in text and "| 1 | 0 | 0 |" not in text
+    assert sum(ln.startswith("| 1 |") for ln in text.splitlines()) == 1
 
 
 def test_calibrate_and_patch_trend_downgrades(tmp_path: Path) -> None:
@@ -158,8 +174,7 @@ def test_anchor_outcome_unverifiable_without_backup(tmp_path: Path) -> None:
     report = tmp_path / "r.md"
     report.write_text("anchors: high=3 | 情感落地=10\n", encoding="utf-8")
     record_anchor_outcome_from_report(tmp_path, 5, report, high_anchors=3)
-    text = (tmp_path / "truth" / "resonance_anchors.md").read_text(encoding="utf-8")
-    assert "| 5 | 0 | 0 |" in text  # excluded from numerator AND denominator
+    assert "| 5 |" not in _anchor_text(tmp_path)  # 不可核：不写行
 
 
 def test_anchor_parse_shortfall_denominator_is_parsed_lines(tmp_path: Path) -> None:
@@ -182,15 +197,65 @@ def test_anchor_zero_dim_lines_unverifiable(tmp_path: Path) -> None:
     report = tmp_path / "r.md"
     report.write_text("anchors: high=2\n", encoding="utf-8")  # no dim lines
     record_anchor_outcome_from_report(tmp_path, 5, report, high_anchors=2)
-    assert "| 5 | 0 | 0 |" in (tmp_path / "truth" / "resonance_anchors.md").read_text(
-        encoding="utf-8"
-    )
+    assert "| 5 |" not in _anchor_text(tmp_path)  # 不可核：不写行
 
 
 def test_no_report_unverifiable(tmp_path: Path) -> None:
     from shenbi.pipeline.confidence_calibration import record_anchor_outcome_from_report
 
     record_anchor_outcome_from_report(tmp_path, 9, tmp_path / "missing.md", high_anchors=2)
-    assert "| 9 | 0 | 0 |" in (tmp_path / "truth" / "resonance_anchors.md").read_text(
-        encoding="utf-8"
-    )
+    assert "| 9 |" not in _anchor_text(tmp_path)  # 不可核：不写行
+
+
+def test_unverifiable_pass_keeps_recorded_outcome(tmp_path: Path) -> None:
+    """A later unverifiable pass must not clobber a real outcome."""
+    from shenbi.pipeline.confidence_calibration import record_anchor_outcome_from_report
+
+    (tmp_path / "chapters").mkdir()
+    record_anchor_outcome(tmp_path, 5, 4, 3)
+    report = tmp_path / "r.md"
+    report.write_text("anchors: high=3 | 情感落地=10\n", encoding="utf-8")
+    record_anchor_outcome_from_report(tmp_path, 5, report, high_anchors=3)  # no backup
+    assert "| 5 | 4 | 3 |" in _anchor_text(tmp_path)
+
+
+def test_hit_rate_engages_after_post_revision_reevaluation(tmp_path: Path, monkeypatch) -> None:
+    """Three chapters through the real resonance parse. The first parse runs
+    before the ``-pre-rev.md`` backup exists (unverifiable, no row); the
+    post-revision re-parse records the real outcome, so the accumulated rows
+    yield a hit rate instead of a cold start.
+    """
+    from shenbi.pipeline import chapter_loop as cl
+
+    monkeypatch.setattr(cl, "collect_audit_issues", lambda pd, ch: ([], False))
+    chapters = tmp_path / "chapters"
+    audits = tmp_path / "audits"
+    chapters.mkdir()
+    audits.mkdir()
+    state = PipelineState.default(project_dir=str(tmp_path))
+    body = [f"第{i}行" for i in range(1, 21)]
+    for n in (1, 2, 3):
+        (chapters / f"chapter-{n}.md").write_text("\n".join(body) + "\n", encoding="utf-8")
+        (audits / f"chapter-{n}-resonance.md").write_text(
+            "# 共鸣评估\n\n```verdict\n"
+            f"**章节**: 第 {n} 章 | **判定**: 通过 (82/100)\n共振: 82/100\n```\n"
+            "calibration: reported=high\n"
+            "anchors: high=4 | 情感落地=2 | 场景临场感=5 | 文笔质感=9 | 读者回报=18\n",
+            encoding="utf-8",
+        )
+        cl._parse_and_persist_resonance(state, tmp_path, n, source="serial_step")  # 首轮
+        assert not (chapters / f"chapter-{n}-pre-rev.md").exists()  # 首轮尚无备份
+        cl.route_revision_after_resonance(state, tmp_path, n)  # 路由时才建备份
+        revised = list(body)
+        revised[1] = "第二行改写"  # 修订只动第 2 行：锚 2、5 命中，9、18 未中
+        (chapters / f"chapter-{n}.md").write_text("\n".join(revised) + "\n", encoding="utf-8")
+        cl._parse_and_persist_resonance(state, tmp_path, n, source="serial_step")  # 修订后重评
+
+    rows = [
+        ln
+        for ln in _anchor_text(tmp_path).splitlines()
+        if ln.startswith("| ") and ln.split("|")[1].strip().isdigit()
+    ]
+    assert rows == ["| 1 | 4 | 2 |", "| 2 | 4 | 2 |", "| 3 | 4 | 2 |"]
+    hr = compute_anchor_hit_rate(tmp_path)
+    assert hr is not None and hr.high_confidence == 0.5

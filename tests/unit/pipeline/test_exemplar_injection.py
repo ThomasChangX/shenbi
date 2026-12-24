@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from shenbi.pipeline.chapter_loop import (
@@ -39,6 +40,43 @@ def test_prev_passed_chapter_injected_for_drafting(tmp_path: Path) -> None:
     assert "<exemplar_chapter>" in out
     assert "上一通过章正文。" in out
     assert "chapter_role" not in out  # META 剥离（R1 再教学面）
+
+
+#: 生产形的章文件：YAML frontmatter、首尾两个 META 块（各包一节自检）、三行 H1。
+PRODUCTION_FORM_CHAPTER = (
+    "---\nprovenance: real-output\nsource: novel-x/chapters/chapter-8.md\n---\n"
+    "<!--META-BEGIN-->\n## PRE_WRITE_CHECK\n\n- 本章核心任务: 上一章的任务\n<!--META-END-->\n"
+    "\n# Chapter 8:\n\n# 第8章\n# 夜行\n\n上一通过章正文。\n"
+    "\n<!--META-BEGIN-->\n## POST_WRITE_SELF_CHECK\n\n- [ ] 转折词密度: 0\n<!--META-END-->\n"
+)
+
+
+def _exemplar_text(prompt: str) -> str:
+    return prompt.split("<exemplar_chapter>\n", 1)[1].split("\n</exemplar_chapter>", 1)[0]
+
+
+def test_production_form_stripped_to_narrative_body() -> None:
+    assert _strip_meta_from_exemplar(PRODUCTION_FORM_CHAPTER) == "# 夜行\n\n上一通过章正文。"
+
+
+def test_orphan_meta_marker_line_stripped() -> None:
+    # 裸 PRE 节 + 孤立的 META-END 行（真实章里出现过）：成对 META 块的正则够不着它
+    text = "## PRE_WRITE_CHECK\n\n- x\n<!--META-END-->\n\n# 第8章\n# 夜行\n\n正文。"
+    assert _strip_meta_from_exemplar(text) == "# 夜行\n\n正文。"
+
+
+def test_injected_exemplar_is_narrative_body_only(tmp_path: Path) -> None:
+    (tmp_path / "chapters").mkdir()
+    (tmp_path / "chapters" / "chapter-8.md").write_text(PRODUCTION_FORM_CHAPTER, encoding="utf-8")
+    out = _append_feedback_injections(
+        "基础 prompt", _state(), 9, "shenbi-chapter-drafting", tmp_path
+    )
+    exemplar = _exemplar_text(out)
+    assert "META" not in exemplar
+    assert "PRE_WRITE_CHECK" not in exemplar and "POST_WRITE_SELF_CHECK" not in exemplar
+    assert not exemplar.startswith("---") and "provenance: real-output" not in exemplar
+    assert len(re.findall(r"^# ", exemplar, re.M)) <= 1  # H1 标题行至多一条
+    assert "上一通过章正文。" in exemplar  # 正文保留
 
 
 def test_first_chapter_skips_injection(tmp_path: Path) -> None:
