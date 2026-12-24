@@ -24,7 +24,8 @@ just type
 # 4b. Security audit (security workflow; not in just check)
 echo "--- pip-audit (uv.lock full set, mirroring CI security.yml — spec #41 R1) ---"
 uv export --frozen --all-groups --all-extras --no-emit-project -o /tmp/req-audit.txt
-uv run pip-audit -r /tmp/req-audit.txt --no-deps --disable-pip
+# Temporary exceptions (2026-12-24 advisories; registered in tools/supply_chain_exceptions.json)
+uv run pip-audit -r /tmp/req-audit.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808
 
 # 4c. mkdocs link check (only when docs changes)
 # 触发：检测待 push 的 docs 变更。pre-push 阶段已 commit，--cached 和 HEAD diff 都恒空，
