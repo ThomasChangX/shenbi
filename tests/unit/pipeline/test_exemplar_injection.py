@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from shenbi.pipeline.chapter_loop import (
     _append_feedback_injections,
     _strip_meta_from_exemplar,
@@ -102,6 +104,20 @@ def test_scene_markers_and_other_fenced_blocks_stay_in_place() -> None:
     assert first_marker < fence < kept.index("<!--SCENE-->", fence + 1)  # 相对位置不变
     assert "META" not in out and "provenance: real-output" not in out
     assert sum(ln.startswith("# ") for ln in kept) <= 1  # H1 标题行至多一条
+
+
+@pytest.mark.parametrize("closing", ["```\n", ""])
+def test_h1_inside_kept_fence_is_not_a_title(closing: str) -> None:
+    # 两行 H1 之后的围栏里有一行 `# 不是标题`：它不是标题，也不被抹；围栏没闭合时一样
+    text = (
+        "# Chapter 8:\n\n# 夜行\n\n上一章正文。\n"
+        f"\n```markdown\n# 不是标题\n围栏里的示例\n{closing}"
+    )
+    out = _strip_meta_from_exemplar(text)
+    before_fence, _, fence = out.partition("```markdown")
+    assert [ln for ln in before_fence.split("\n") if ln.startswith("# ")] == ["# 夜行"]
+    assert fence.rstrip("\n") == "\n# 不是标题\n围栏里的示例" + closing.rstrip("\n")
+    assert out.startswith("# 夜行\n")
 
 
 def test_first_chapter_skips_injection(tmp_path: Path) -> None:
