@@ -52,7 +52,11 @@ from shenbi.logging import get_logger
 from shenbi.gates.g4.shadow import check_id, demote_must_fix, emit_shadow_warn_trace
 from shenbi.safe_write import safe_write
 from shenbi.pipeline.audit_aggregate import write_audit_aggregate
-from shenbi.pipeline.audit_layer import GENRE_ACTIVATION_MATRIX, run_audit_layer
+from shenbi.pipeline.audit_layer import (
+    GENRE_ACTIVATION_MATRIX,
+    chapter_output_paths,
+    run_audit_layer,
+)
 from shenbi.pipeline.dispatch_helper import (
     DispatchContext,
     DispatchResult,
@@ -416,89 +420,14 @@ def _filter_completed_audit_tasks(tasks: list[ReviewTask], project_dir: Path) ->
     return out
 
 
-def _run_audit_close_for_chapter(
-    state: PipelineState, project_dir: Path, n: int, gc: dict[str, object], step: ChapterStep
-) -> bool:
-    """Audit close for ONE n (blocking detection -> revision loop).
+def _record_drift_warnings(state: PipelineState, project_dir: Path, n: int) -> bool:
+    """Chapter-close drift sensors: WARN rows into ``truth/audit_drift.md``, then the cold-run breaker.
 
-    Extracted from the _LAST_AUDIT_IDX site (spec #72 T9): the cursor
-    jumps over follower chapters, so the leader closes EVERY bundle
-    n. Returns True when a checkpoint/escalation was raised.
+    Runs once per chapter at the audit-wave close. The rows are append-only
+    (structurally excluded from count_drift_alerts) and WARN-only, with one
+    exception: five adjacent cold chapters raise an ESCALATION checkpoint.
+    Returns True when that checkpoint was raised.
     """
-    cs = _get_chapter_state(state, n)
-    while cs.audit_retry_count < 100:
-        audit_result = run_audit_layer(project_dir, n, gc)
-        cs.audit_results["blocking_found"] = audit_result.blocking_found
-        cs.audit_results["issues"] = audit_result.issues
-        cs.audit_results["audit_reports"] = audit_result.audit_reports
-
-        if not audit_result.blocking_found:
-            log.info("audit_layer_passed", n=n)
-            break
-
-        cs.audit_retry_count += 1
-        from shenbi.pipeline.error_handler import handle_audit_blocking
-
-        if not handle_audit_blocking(state, n, cs.audit_retry_count):
-            log.error(
-                "audit_blocking_escalation",
-                chapter=n,
-                retries=cs.audit_retry_count,
-            )
-            set_checkpoint(
-                state,
-                CheckpointType.ESCALATION,
-                chapter=n,
-                context=(
-                    f"Audit BLOCKING persists after {cs.audit_retry_count} "
-                    f"revision attempts for n {n}"
-                ),
-            )
-            return True  # checkpoint raised, pause for human
-
-        log.info(
-            "audit_blocking_revision",
-            chapter=n,
-            retry=cs.audit_retry_count,
-        )
-        # F10: re-audit changed the audit set — regenerate the aggregate
-        # so revision never consumes a stale one (correctness, not just
-        # efficiency).
-        write_audit_aggregate(project_dir, n)
-        rev = dispatch_skill(
-            "shenbi-chapter-revision",
-            project_dir,
-            f"Revise chapter {n} to fix audit BLOCKING issues.",
-            ctx=DispatchContext(state=state),
-        )
-        if not rev.success:
-            return _handle_failure(
-                state,
-                step,
-                n,
-                "audit-revision",
-                project_dir,
-                failure_class=classify_dispatch_failure(
-                    returncode=rev.returncode, stderr=rev.stderr
-                ),
-            )
-
-    if cs.audit_retry_count >= 100:
-        log.error(
-            "audit_hard_cap_reached",
-            chapter=n,
-            retries=cs.audit_retry_count,
-        )
-        set_checkpoint(
-            state,
-            CheckpointType.ESCALATION,
-            chapter=n,
-            context=(f"Audit revision hard cap (100) reached for n {n}. Manual review required."),
-        )
-        return True
-    # spec #77/#78: fingerprints + recall/emotion WARN rows — retry-loop EXIT
-    # point (once per chapter; append-only rows structurally excluded from
-    # count_drift_alerts). WARN-only — except #78's 5-cold circuit breaker.
     from shenbi.text.recall_weight import (
         emotion_band_warnings as _ebw,
         escalation_action as _esc,
@@ -514,7 +443,10 @@ def _run_audit_close_for_chapter(
     try:
         for _row in _rw(project_dir, n) + _ebw(project_dir, n):
             _append_style_warn(project_dir, _row)
-        if _esc(project_dir, n) == "CHECKPOINT":
+        # A checkpoint raised earlier in this close (the resonance hard gate
+        # awaiting adjudication) keeps its place: the breaker does not
+        # overwrite it.
+        if _esc(project_dir, n) == "CHECKPOINT" and not is_at_checkpoint(state):
             set_checkpoint(
                 state,
                 CheckpointType.ESCALATION,
@@ -649,34 +581,32 @@ _LAST_AUDIT_IDX = max(i for i, s in enumerate(CHAPTER_STEPS) if s.is_audit)
 # Audit Cascading (Spec 8 Fix 8)
 # ---------------------------------------------------------------------------
 
-# Core 4 pass, skip 8 (NOT "skip 9").
-# memo-compliance and resonance ALWAYS run (scoring requires them) — they are
-# excluded from CASCADABLE_AUDITS and are never cascade-skipped. There is no
-# "confidence >90%" signal available; instead we use an N=3 chapter streak with
-# zero HARD failures as the cascade trigger.
+# The fixed audit steps of CHAPTER_STEPS are never cascade-skipped: the four
+# review groups absorbed the pre-merge core circle (continuity, character,
+# world-rules, pacing, memo-compliance, ...), sensitivity is a core-circle
+# dimension of its own, and resonance is the scoring input. Only
+# CASCADABLE_AUDITS cascade — the genre-circle dimensions. There is no
+# "confidence >90%" signal available; instead we use an N=3 chapter streak
+# with zero HARD failures as the cascade trigger.
 
-CORE_AUDITS = ["continuity", "character", "world-rules", "pacing"]
+CORE_AUDITS = ["group-factual", "group-character", "group-craft", "group-plan", "sensitivity"]
 
-ALWAYS_RUN = {"memo-compliance", "resonance"}
+ALWAYS_RUN = {"resonance"}
 
 CASCADABLE_AUDITS = [
     "dialogue",
     "motivation",
-    "sensitivity",
     "foreshadowing",
     "pov",
     "anti-ai",
     "texture",
     "reader-pull",
-    # F341 (spec #27 T5): genre-activated dimensions and grouped reviews
-    # join the cascade universe — they have producers and history entries.
+    # F341 (spec #27 T5): genre-activated dimensions join the cascade
+    # universe — they have producers and history entries. The grouped reviews
+    # that entry added with them are fixed core steps (CORE_AUDITS).
     "era",
     "fanfic",
     "highpoint",
-    "group-factual",
-    "group-character",
-    "group-craft",
-    "group-plan",
 ]
 
 CASCADE_STREAK_LENGTH = 3  # N=3
@@ -722,7 +652,7 @@ def should_skip_audit(
          a stale streak (probe: frozen at ch3 forever) forces one real run.
 
     Args:
-        skill: audit skill short-name (e.g. "dialogue", "continuity").
+        skill: audit skill short-name (e.g. "dialogue", "group-factual").
         audit_history: flat per-skill records from _get_audit_history,
             most-recent-last: {"skill": str, "chapter": int, "passed": bool,
             "hard_failures": int}.
@@ -736,7 +666,11 @@ def should_skip_audit(
     if skill in CORE_AUDITS or skill in ALWAYS_RUN:
         return False
     if skill not in CASCADABLE_AUDITS:
-        return False  # Unknown skill → run normally
+        # Unknown skill → run normally. Said out loud: a name in none of the
+        # three tables is how a stale table hides a live audit (the pre-merge
+        # names sat in CORE_AUDITS while the live groups were skipped).
+        log.warning("audit_cascade_unknown_skill", skill=skill)
+        return False
 
     # History is the flat per-chapter records produced by _get_audit_history
     # ({skill, chapter, passed, hard_failures}) — filter to this skill
@@ -3025,22 +2959,20 @@ def any_audit_has_findings(state: PipelineState) -> bool:
     project_dir = Path(state.project_dir)
     chapter = state.chapter_loop.current_chapter
 
-    # Scan list derives from the step table (single source) via
-    # audit_relative_path — group-* and genre-activated dimensions are
-    # covered instead of the old hardcoded 13-type list that missed them
-    # (F340/F369, spec #27 T5).
-    from shenbi.pipeline.audit_layer import audit_relative_path
+    # Scan list derives from the step table (single source): each fixed audit
+    # skill's convention path plus the reports its contract declares for this
+    # chapter (group-* skills write several per-dimension reports — the
+    # convention single path is a phantom for them, F340/F369, spec #27 T5).
+    from shenbi.pipeline.audit_layer import audit_relative_path, audit_report_paths
 
-    names = {
-        audit_relative_path(chapter, step.skill)
-        for step in CHAPTER_STEPS
-        if getattr(step, "is_audit", False)
+    fixed = [step for step in CHAPTER_STEPS if getattr(step, "is_audit", False)]
+    names = {audit_relative_path(chapter, step.skill) for step in fixed}
+    names |= {
+        rel
+        for step in fixed
+        for rel in audit_report_paths(chapter, step.skill)
+        if f"chapter-{chapter}-" in rel
     }
-    # Core-circle + cascadable + always-run families dispatch through the
-    # parallel-wave path, not the fixed step table — take them from the same
-    # vocab constants the wave dispatcher uses (single source).
-    for short in (*CORE_AUDITS, *ALWAYS_RUN, *CASCADABLE_AUDITS):
-        names.add(f"audits/chapter-{chapter}-{short}.md")
     # genre-activated audits (era/fanfic/highpoint/...) dispatch through the
     # activation matrix — include their families too
     for skill in GENRE_ACTIVATION_MATRIX.values():
@@ -3240,15 +3172,15 @@ def _wave_close_for_n(
     results: list[DispatchResult],
     skills: list[str],
     cascade_skipped: list[str],
-) -> None:
+) -> bool:
     """Per-n audit close for the wave path (spec #109 T3).
 
-    The serial loop's ``_run_audit_close_for_chapter`` is unreachable under
-    the wave interception (``_run_audit_wave_step`` advances past
-    ``_LAST_AUDIT_IDX``); this is its wave equivalent minus the genre
-    re-dispatch — ``run_audit_layer`` would re-dispatch wave-2 skills
-    (spec #109 d1/d2), so the close reuses the wave's own file surface:
-    per-n consolidation glob + the single-source sensors (the literal
+    Returns True when the cold-run breaker raised an ESCALATION checkpoint.
+
+    The boundary circle runs first, so its reports join everything below
+    (wave 2 already dispatched the genre circle — the audit layer runs with
+    an empty genre config). The close then reuses the wave's own file
+    surface: per-n consolidation glob + the single-source sensors (the literal
     ``"## BLOCKING Issues"`` H2 probe over DIMENSION reports was dead —
     588 vol1 reports carry zero such H2, spec #109 f).
     """
@@ -3256,6 +3188,8 @@ def _wave_close_for_n(
         build_consolidator_sensors,
         consolidate_review_results,
     )
+
+    run_audit_layer(project_dir, n, {})
 
     reports = [
         p
@@ -3297,6 +3231,7 @@ def _wave_close_for_n(
     # F304 per-n: the trend row must exist before the floor check routes.
     _parse_and_persist_resonance(state, project_dir, n, source="parallel_wave")
     route_revision_after_resonance(state, project_dir, n)
+    return _record_drift_warnings(state, project_dir, n)
 
 
 def _wave_audit_entry(
@@ -4482,7 +4417,31 @@ def _run_audit_wave_step(
         if not gate_passed(rec["g3"]):
             log.warning("parallel_wave_g3_failed", chapter=chapter, skill=rec["skill"])
 
-    # Record review steps as done and advance past them — EXCEPT those
+    # G4: every core and genre report, over the files the skill owes for this
+    # chapter (the wave ran no gate — only the serial step loop did). A
+    # bundle skill writes its follower reports only when the bundle has one.
+    # chapter/phase record each verdict in the gate manifest.
+    _g4_failed_skills: set[str] = set()
+    for task in core_tasks + genre_tasks:
+        _files = (
+            list(task.all_output_paths())
+            if chapter + 1 in wave_chapters
+            else chapter_output_paths(chapter, task.skill)
+        )
+        _g4 = run_gate_g4(task.skill, _files, project_dir, chapter=chapter, phase="chapter_loop")
+        if gate_passed(_g4):
+            continue
+        log.warning(
+            "parallel_wave_g4_failed",
+            chapter=chapter,
+            skill=task.skill,
+            status=_g4.get("status"),
+            must_fix=_g4.get("must_fix", []),
+        )
+        if _g4.get("status") == GateStatus.FAIL and task.skill in core_skills:
+            _g4_failed_skills.add(task.skill)
+
+    # Record review steps as done — EXCEPT those
     # whose dispatch failed (fixcheck ch2: the character group failed on
     # persistent length truncation, was marked done anyway, and resume
     # never re-dispatched it — a whole audit dimension vanished silently
@@ -4511,14 +4470,11 @@ def _run_audit_wave_step(
         if step.is_audit
         and _fail_findings_for_reports(audit_report_paths(chapter, step.skill), project_dir)
     }
+    _not_done = _failed_audit_skills | _invalid_audit_skills | _g4_failed_skills
     for i in range(_FIRST_AUDIT_IDX, _LAST_AUDIT_IDX + 1):
-        if i < len(CHAPTER_STEPS) and CHAPTER_STEPS[i].skill not in (
-            _failed_audit_skills | _invalid_audit_skills
-        ):
+        if i < len(CHAPTER_STEPS) and CHAPTER_STEPS[i].skill not in _not_done:
             state.add_step_done(chapter, CHAPTER_STEPS[i].skill)
 
-    state.chapter_loop.step_index = _LAST_AUDIT_IDX + 1
-    state.chapter_loop.current_step = ""
     # Per-skill history entries (F341/F726, spec #27 T5): the cascade
     # (should_skip_audit/_get_audit_history) consumes exactly this shape.
     # hard_failures counts BLOCKING/CRITICAL markers in the audit report
@@ -4556,22 +4512,67 @@ def _run_audit_wave_step(
             bool(result.success), hard, list(task.all_output_paths()), project_dir
         )
 
+    # A core audit that failed to dispatch, left an invalid product or failed
+    # its gate holds the cursor on the wave: no per-n close, no revision step.
+    # The retry/escalation path is the serial step's. Genre-circle audits are
+    # not fixed steps — a failure there stays disclosed in the consolidation.
+    _blocked = next((s for s in CHAPTER_STEPS if s.is_audit and s.skill in _not_done), None)
+    if _blocked is not None:
+        _dispatch_failed = _blocked.skill in _failed_audit_skills
+        _failed_result = (
+            next(
+                (
+                    r
+                    for t, r in zip(core_wave + core_serial, core_results, strict=True)
+                    if t.skill == _blocked.skill
+                ),
+                None,
+            )
+            if _dispatch_failed
+            else None
+        )
+        return _handle_failure(
+            state,
+            _blocked,
+            chapter,
+            "dispatch" if _dispatch_failed else "g4",
+            project_dir,
+            failure_class=(
+                classify_dispatch_failure(
+                    returncode=_failed_result.returncode, stderr=_failed_result.stderr
+                )
+                if _failed_result is not None
+                else None
+            ),
+        )
+
+    state.chapter_loop.step_index = _LAST_AUDIT_IDX + 1
+    state.chapter_loop.current_step = ""
+
     # spec #109 T3: per-n close for EVERY bundle member — consolidation
     # summary, blocking detection (single-source sensors over the per-n
     # dimension reports), per-n state attribution, and revision routing
-    # (the serial close loop's wave equivalent; see _wave_close_for_n).
+    # (see _wave_close_for_n). The cold-run breaker may raise ESCALATION per
+    # n; every bundle member still gets its close, and the cursor is past
+    # the wave either way.
     _close_skills = [t.skill for t in core_tasks + genre_tasks]
-    for n in wave_chapters:
+    _escalated = [
         _wave_close_for_n(state, project_dir, n, all_results, _close_skills, cascade_skipped)
+        for n in wave_chapters
+    ]
 
-    _reset_retries(state, step, chapter)
+    # Retry counters of every audit step — the block above may have charged
+    # any of them, not only the entry step's.
+    for _audit_step in CHAPTER_STEPS:
+        if _audit_step.is_audit:
+            _reset_retries(state, _audit_step, chapter)
     return _advance(
         state,
         _LAST_AUDIT_IDX,
         CHAPTER_STEPS[_LAST_AUDIT_IDX],
         chapter,
         project_dir=project_dir,
-    )
+    ) or any(_escalated)
 
 
 def _run_post_draft_pair_step(
@@ -5171,20 +5172,6 @@ def _run_serial_dispatch_step(
                 skill=step.skill,
             )
             return _handle_failure(state, step, chapter, "gate", project_dir)
-
-    # After last core-circle audit: genre circle + boundary circle via audit_layer.
-    if step.is_audit and step_idx == _LAST_AUDIT_IDX:
-        gc_path = project_dir / "genre-config.json"
-        gc: dict[str, object] = {}
-        if gc_path.exists():
-            gc = json.loads(gc_path.read_text(encoding="utf-8"))
-
-        # spec #72 T9: the audit close (blocking detection -> revision
-        # routing) runs for EVERY bundle chapter — the cursor jumps over
-        # the follower, so this leader-side loop is its only close.
-        for _bc_n in bundle_chapters(project_dir, chapter):
-            if _run_audit_close_for_chapter(state, project_dir, _bc_n, gc, step):
-                return True
 
     _on_resonance_success(step, state, project_dir, chapter)  # after-resonance tail
 
