@@ -1491,16 +1491,24 @@ def _strip_meta_from_exemplar(text: str) -> str:
 
 
 def _keep_last_h1(body: str) -> str:
-    """Blank every H1 line but the last.
+    """Blank every H1 title line but the last.
 
     The last H1 is the chapter title; the earlier ones are the chapter-number
-    line the write path inserts itself, or a book title.
+    line the write path inserts itself, or a book title. A line inside a
+    fenced code block is neither a title nor touched: a line starting with
+    three backticks opens a fence, the next such line closes it, and an
+    unclosed fence runs to the end.
     """
     lines = body.split("\n")
-    last = max((i for i, ln in enumerate(lines) if ln.startswith("# ")), default=None)
+    titles: list[int] = []
+    fenced = False
     for i, ln in enumerate(lines):
-        if i != last and ln.startswith("# "):
-            lines[i] = ""  # 空行留在原位：段落边界不并
+        if ln.startswith("```"):
+            fenced = not fenced
+        elif not fenced and ln.startswith("# "):
+            titles.append(i)
+    for i in titles[:-1]:
+        lines[i] = ""  # 空行留在原位：段落边界不并
     return "\n".join(lines)
 
 
