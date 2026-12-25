@@ -407,6 +407,26 @@ def _wave_owed_paths(task: ReviewTask, chapter: int, wave_chapters: list[int]) -
     return chapter_output_paths(chapter, task.skill)
 
 
+def audit_products_complete(project_dir: Path, paths: list[str]) -> bool:
+    """True when every audit product in *paths* is on disk and valid.
+
+    One judgement for three consumers: the audit wave's completion filter
+    (``_filter_completed_audit_tasks``, also behind the wave's read
+    pre-check) and the boundary circle's re-dispatch check in
+    ``audit_layer.run_audit_layer``. A product is invalid when the integrity
+    journal holds a FAIL finding for it that still reproduces, or when its
+    verdict line carries a starvation marker.
+    """
+    from shenbi.pipeline.llm_output_integrity import check_audit_starve_verdict
+
+    files = [project_dir / p for p in paths]
+    if not all(p.exists() for p in files):
+        return False
+    if _fail_findings_for_reports(paths, project_dir):
+        return False
+    return not any(check_audit_starve_verdict(p) for p in files)
+
+
 def _filter_completed_audit_tasks(
     tasks: list[ReviewTask], project_dir: Path, wave_chapters: list[int] | None = None
 ) -> list[ReviewTask]:
@@ -425,7 +445,6 @@ def _filter_completed_audit_tasks(
     re-check of the on-disk file (the journal may be absent/torn after a
     crash — the re-check is the deterministic bottom line).
     """
-    from shenbi.pipeline.llm_output_integrity import check_audit_starve_verdict
     from shenbi.pipeline.parallel_dispatch import task_path_context
 
     out: list[ReviewTask] = []
@@ -438,16 +457,31 @@ def _filter_completed_audit_tasks(
         bundle = (
             wave_chapters if wave_chapters is not None else bundle_chapters(project_dir, chapter)
         )
-        owed = _wave_owed_paths(t, chapter, bundle)
-        paths = [project_dir / p for p in owed]
-        if not all(p.exists() for p in paths):
-            out.append(t)
-            continue
-        if _fail_findings_for_reports(owed, project_dir) or any(
-            check_audit_starve_verdict(p) for p in paths
-        ):
-            out.append(t)  # invalid product → re-dispatch with full inputs
+        if not audit_products_complete(project_dir, _wave_owed_paths(t, chapter, bundle)):
+            out.append(t)  # missing or invalid product → re-dispatch with full inputs
     return out
+
+
+def _wave_dispatches_skill(
+    project_dir: Path, skill: str, chapter: int, wave_chapters: list[int]
+) -> bool:
+    """Whether an audit wave entered at *chapter* dispatches *skill*.
+
+    The completion filter judged by skill name. The wave builds one task per
+    skill from the skill's declared report paths led by its convention path;
+    the filter is asked about that task.
+    """
+    from shenbi.pipeline.audit_layer import audit_report_paths, audit_suffix
+    from shenbi.pipeline.parallel_dispatch import ReviewTask
+
+    task = ReviewTask(
+        skill=skill,
+        project_dir=project_dir,
+        prompt="",
+        output_path=f"audits/chapter-{chapter}-{audit_suffix(skill)}.md",
+        output_paths=audit_report_paths(chapter, skill),
+    )
+    return bool(_filter_completed_audit_tasks([task], project_dir, wave_chapters))
 
 
 def _record_drift_warnings(state: PipelineState, project_dir: Path, n: int) -> bool:
@@ -3204,6 +3238,7 @@ def _wave_close_for_n(
     results: list[DispatchResult],
     skills: list[str],
     cascade_skipped: list[str],
+    dispatched_skills: list[str] | None = None,
 ) -> bool:
     """Per-n audit close for the wave path (spec #109 T3).
 
@@ -3215,6 +3250,11 @@ def _wave_close_for_n(
     surface: per-n consolidation glob + the single-source sensors (the literal
     ``"## BLOCKING Issues"`` H2 probe over DIMENSION reports was dead —
     588 vol1 reports carry zero such H2, spec #109 f).
+
+    *skills* is the wave's roster: on-disk reports are attributed to it by
+    file name. *dispatched_skills* is aligned with *results* — the skills the
+    wave actually dispatched, fewer than the roster on a re-entry — and
+    labels each result's stdout lines; it defaults to *skills*.
     """
     from shenbi.pipeline.parallel_dispatch import (
         build_consolidator_sensors,
@@ -3240,6 +3280,7 @@ def _wave_close_for_n(
         project_dir=project_dir,
         cascade_skipped=sorted(set(cascade_skipped)) or None,
         invalid_reports=invalid_reports,
+        dispatched_skills=dispatched_skills,
     )
     safe_write(project_dir / "audits" / f"chapter-{n}-review-summary.md", consolidated)
     blocking_re, _critical_re = build_consolidator_sensors()
@@ -4355,10 +4396,9 @@ def _run_audit_wave_step(
         # audit-T5 M1: cascade 跳过的技能不会派发——其缺读不拦整波。
         if should_skip_audit(_audit_short_name(_skill), audit_history, current_chapter=chapter):
             continue
-        # audit-S8 M-2: 产物已全部在盘的技能不会再派发（完成过滤语义），
-        # 其缺读同样不拦整波（复用 audit_report_paths 判据）。
-        _expected = audit_report_paths(chapter, _skill)
-        if _expected and all((project_dir / rel).exists() for rel in _expected):
+        # 这一波不会派发的技能（束里该有的产物齐全且有效——完成过滤的同一判法），
+        # 其缺读同样不拦整波；产物缺失或无效的技能照旧逐章查缺读。
+        if not _wave_dispatches_skill(project_dir, _skill, chapter, wave_chapters):
             continue
         _gaps = {
             gap
@@ -4616,8 +4656,13 @@ def _run_audit_wave_step(
     # n; every bundle member still gets its close, and the cursor is past
     # the wave either way.
     _close_skills = [t.skill for t in core_tasks + genre_tasks]
+    # Results pair one-to-one with the dispatched lists, not with the roster
+    # above: a re-entry dispatches fewer tasks than it lists.
+    _dispatched_skills = [t.skill for t in core_wave + core_serial + genre_wave + genre_serial]
     _escalated = [
-        _wave_close_for_n(state, project_dir, n, all_results, _close_skills, cascade_skipped)
+        _wave_close_for_n(
+            state, project_dir, n, all_results, _close_skills, cascade_skipped, _dispatched_skills
+        )
         for n in wave_chapters
     ]
 

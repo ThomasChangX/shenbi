@@ -237,14 +237,20 @@ def run_audit_layer(
 ) -> AuditResult:
     """Run genre + boundary audits after the core circle passes.
 
-    Dispatches each active audit skill via the dispatcher, validates the
-    products its contract declares for the chapter with G4 (recorded in the
+    For each active audit skill, dispatches it — unless the products its
+    contract declares for the chapter are all on disk and valid, which is the
+    judgement the audit wave's completion filter makes; then only the
+    dispatch is skipped. Validates those products with G4 (recorded in the
     gate manifest), and scans the report — the declared markdown product —
     for ``BLOCKING`` / ``CRITICAL`` severity markers.
 
     Returns an :class:`AuditResult` with the per-report findings.
     """
     project_dir = Path(project_dir)
+    # Late import: chapter_loop imports this module, so the completion
+    # judgement it owns cannot be bound at module load time.
+    from shenbi.pipeline.chapter_loop import audit_products_complete
+
     result = AuditResult()
     active = get_active_genre_audits(genre_config) + get_active_boundary_audits(chapter)
 
@@ -253,20 +259,32 @@ def run_audit_layer(
         rel_path = next(
             (p for p in outputs if p.endswith(".md")), audit_relative_path(chapter, skill)
         )
-        log.info("audit_dispatch", skill=skill, chapter=chapter)
+        try:
+            complete = audit_products_complete(project_dir, outputs)
+        except (OSError, UnicodeDecodeError):
+            # A product that cannot be read as text is not a valid one. The
+            # skill stays owed its dispatch; the check must not raise here,
+            # where a dispatch used to overwrite the damaged file.
+            complete = False
+        if complete:
+            log.info("audit_dispatch_skipped", skill=skill, chapter=chapter)
+        else:
+            log.info("audit_dispatch", skill=skill, chapter=chapter)
 
-        disp = dispatch_skill(
-            skill,
-            project_dir,
-            f"Execute {skill} audit for chapter {chapter}.",
-            ctx=DispatchContext(),
-        )
-        if not disp.success:
-            log.error("audit_dispatch_failed", skill=skill, chapter=chapter)
-            result.blocking_found = True
-            result.issues.append(_issue(skill, chapter, "BLOCKING", "dispatch", rel_path))
-            continue
+            disp = dispatch_skill(
+                skill,
+                project_dir,
+                f"Execute {skill} audit for chapter {chapter}.",
+                ctx=DispatchContext(),
+            )
+            if not disp.success:
+                log.error("audit_dispatch_failed", skill=skill, chapter=chapter)
+                result.blocking_found = True
+                result.issues.append(_issue(skill, chapter, "BLOCKING", "dispatch", rel_path))
+                continue
 
+        # Keyed by chapter: a dispatch that wrote its products and was
+        # interrupted before this point is completed by a later entry.
         if skill == "shenbi-chapter-pattern":
             _accumulate_pattern_input(project_dir, chapter)
 
