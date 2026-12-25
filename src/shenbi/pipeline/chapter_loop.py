@@ -4637,7 +4637,8 @@ def _run_audit_wave_step(
     # task stays undone and the cursor stays on the wave, so the next entry
     # re-dispatches it with that feedback, charged to the step's durable
     # retry budget. A FAIL of that re-dispatch escalates instead, and the
-    # audit is never dispatched again for the chapter.
+    # audit is never dispatched again for the chapter. A WARN on the report of
+    # that re-dispatch accepts the report and settles the re-dispatch.
     _g4_held: list[tuple[ChapterStep, list[str]]] = []
     _g4_escalate: ChapterStep | None = None
     for task in core_tasks + genre_tasks:
@@ -4665,11 +4666,18 @@ def _run_audit_wave_step(
             status=_g4.get("status"),
             must_fix=_g4.get("must_fix", []),
         )
-        if not _core or _g4.get("status") != GateStatus.FAIL or task.skill in _undone_by_dispatch:
-            # A genre audit's FAIL is disclosed only and a WARN holds nothing;
-            # a dispatch that failed or a product the journal holds invalid
-            # is held by its own failure path below — this verdict read no
-            # report of this entry.
+        if not _core or task.skill in _undone_by_dispatch:
+            # A genre audit's FAIL is disclosed only; a dispatch that failed or
+            # a product the journal holds invalid is held by its own failure
+            # path below — this verdict read no report of this entry.
+            continue
+        if _g4.get("status") != GateStatus.FAIL:
+            # A WARN discloses the report and holds nothing. On the report of
+            # the corrective re-dispatch it accepts that report: the re-dispatch
+            # is settled, so a later entry judges the audit by its products and
+            # dispatches it no more.
+            if _g4_redispatch_phase(state, chapter, task.skill) == "owed":
+                _mark_g4_redispatch(state, chapter, task.skill, None)
             continue
         _must_fix = list(
             _shadow_remaining if _shadow_remaining is not None else _g4.get("must_fix", [])
