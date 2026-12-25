@@ -1,0 +1,726 @@
+"""Core-audit G4 FAIL in the audit wave: one corrective re-dispatch, then escalate.
+
+A core audit whose report fails its gate owes exactly one re-dispatch for the
+chapter. The wave holds its cursor, the re-dispatch prompt carries the report's
+``must_fix``, and the attempt is charged to the audit step's durable retry
+budget. A FAIL of that re-dispatch escalates through the serial step's path;
+after the escalation the audit is never dispatched again. PASS, WARN, the genre
+circle and the boundary circle keep their behaviour: a verdict other than PASS
+is disclosed and the cursor moves on.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from structlog.testing import capture_logs
+
+import shenbi.pipeline.chapter_loop as cl
+import shenbi.pipeline.parallel_dispatch as pd
+from shenbi.pipeline import dispatch_helper
+from shenbi.pipeline.audit_layer import chapter_output_paths
+from shenbi.pipeline.crash_recovery import reset_emergency_state
+from shenbi.pipeline.dispatch_helper import DispatchResult
+from shenbi.pipeline.machine import clear_checkpoint
+from shenbi.pipeline.state import CheckpointType, PipelineState, ReviewDecision
+
+LEADER = 7
+FOLLOWER = LEADER + 1
+#: A chapter-pattern milestone: the skill fires every 6th chapter.
+MILESTONE = 12
+PATTERN = "shenbi-chapter-pattern"
+ERA = "shenbi-review-era"
+CRAFT = "shenbi-review-group-craft"
+CHARACTER = "shenbi-review-group-character"
+SENSITIVITY = "shenbi-review-sensitivity"
+RESONANCE = "shenbi-review-resonance"
+#: The core circle's six fixed audits, in step order.
+CORE_SKILLS = tuple(s.skill for s in cl.CHAPTER_STEPS if s.is_audit)
+FIRST_AUDIT = next(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
+LAST_AUDIT = max(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
+
+#: Valid products for a wave whose gate is stubbed.
+CLEAN_REPORT = "## 判定: 通过\n"
+#: Products the real gate passes: long enough, no starved verdict.
+GATE_CLEAN_REPORT = (
+    "# 审计报告\n\n## 判定\n\n通过。逐项核对如下：设定一致、人物动机成立、"
+    "对白自然、节奏在带内、与章备忘相符，未发现需要修订的问题。\n"
+)
+GATE_CLEAN_RESONANCE = """# 第7章 共鸣评审
+
+## 评分明细
+
+| 维度 | 得分 | 满分 | 置信度 | 证据 | 裁判理由 |
+|------|------|------|--------|------|----------|
+| 情感落地 | 22 | 25 | 高 | chapters/chapter-7.md L12 | 代入充分 |
+
+## 校准门判定
+
+```verdict
+判定: 通过
+共振: 88/100
+```
+"""
+#: The real generic gate FAILs it: too short.
+SHORT_REPORT = "略。\n"
+PATTERN_REPORT = "## 判定: 通过\n\n既有报告，未被重写。\n"
+PATTERN_INPUT = '[{"num": 12, "pattern": "决战"}]'
+
+_PASS: dict[str, object] = {"status": "PASS", "checks": [], "must_fix": []}
+_WARN: dict[str, object] = {"status": "WARN", "checks": [], "must_fix": []}
+_CRAFT_ITEM = "G4.gen.too_short:audits/chapter-7-texture.md: 去空白后 9 字符，少于 50"
+_SENSITIVITY_ITEM = "G4.gen.too_short:audits/chapter-7-sensitivity.md: 去空白后 2 字符，少于 50"
+_RESONANCE_ITEM = "G4.rr.verdict:audits/chapter-7-resonance.md: 缺少 verdict 围栏"
+
+
+def _fail(*must_fix: str) -> dict[str, object]:
+    return {"status": "FAIL", "checks": [], "must_fix": list(must_fix)}
+
+
+@pytest.fixture(autouse=True)
+def _reset_crash_state() -> None:
+    """A shutdown flag leaked from another file returns before the wave runs."""
+    reset_emergency_state()
+
+
+def _project(tmp_path: Path, *, two_chapter_bundle: bool = False) -> Path:
+    """An empty project. Without a volume map every chapter is a singleton
+    wave; with one spanning both bundle chapters, the leader and its follower
+    share a wave.
+    """
+    if two_chapter_bundle:
+        (tmp_path / "outline").mkdir()
+        (tmp_path / "outline" / "volume_map.md").write_text(
+            "## 第一卷：甲（第 1-36 章）\n", encoding="utf-8"
+        )
+    return tmp_path
+
+
+def _land(project: Path, chapter: int, skill: str, text: str = CLEAN_REPORT) -> None:
+    """Write the products *skill* owes for *chapter* on its own."""
+    for rel in chapter_output_paths(chapter, skill):
+        path = project / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def _land_core_circle(project: Path, *chapters: int, gate_clean: bool = False) -> None:
+    for chapter in chapters:
+        for skill in CORE_SKILLS:
+            if not gate_clean:
+                _land(project, chapter, skill)
+            elif skill == RESONANCE:
+                _land(project, chapter, skill, GATE_CLEAN_RESONANCE)
+            else:
+                _land(project, chapter, skill, GATE_CLEAN_REPORT)
+
+
+def _land_pattern_products(project: Path, chapter: int) -> None:
+    """Write what one chapter-pattern dispatch owes for *chapter*."""
+    products = {
+        "outline/chapter_patterns.md": PATTERN_REPORT,
+        f"context/chapter-pattern-input-{chapter}.json": PATTERN_INPUT,
+    }
+    for rel, text in products.items():
+        path = project / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def _seed_trace(project: Path) -> None:
+    from shenbi.trace.writer import TraceWriter
+
+    TraceWriter(project).append(actor="test", actor_role="SYSTEM", action="INIT", target="t")
+
+
+def _events(project: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in (project / "trace.jsonl").read_text().splitlines()]
+
+
+def _no_gap(*_args: object, **_kwargs: object) -> list[str]:
+    return []
+
+
+@dataclass
+class _FakeDispatch:
+    """Stands in for ``dispatch_skill`` under one name.
+
+    Accepts the keyword form the concurrent wave and the serial dispatcher call
+    it in and the positional form the boundary circle calls it in, and records
+    every call's skill and prompt. A dispatch lands what a real one writes for
+    the bundle — each chapter's own report, a follower's only when the bundle
+    has one — with the text *reports* gives the skill. A skill in *failures*
+    lands nothing and fails like an API outage.
+    """
+
+    chapters: tuple[int, ...]
+    reports: dict[str, str] = field(default_factory=dict)
+    failures: frozenset[str] = frozenset()
+    calls: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def skills(self) -> list[str]:
+        return [skill for skill, _ in self.calls]
+
+    def prompt(self, skill: str) -> str:
+        return next(text for called, text in self.calls if called == skill)
+
+    def __call__(self, *args: object, **kwargs: object) -> DispatchResult:
+        skill = str(args[0] if args else kwargs["skill"])
+        project_dir = Path(str(args[1] if len(args) > 1 else kwargs["project_dir"]))
+        self.calls.append((skill, str(kwargs.get("prompt", ""))))
+        if skill in self.failures:
+            return DispatchResult(False, -1, "", "api down")
+        if skill == PATTERN:
+            _land_pattern_products(project_dir, self.chapters[0])
+        else:
+            for chapter in self.chapters:
+                _land(project_dir, chapter, skill, self.reports.get(skill, CLEAN_REPORT))
+        return DispatchResult(True, 0, "", "")
+
+
+@dataclass
+class _Gate:
+    """Stands in for ``run_gate_g4``.
+
+    Hands each skill its scripted verdicts in order and PASS once its script is
+    spent; with *real* set it asks the real gate instead. Records every call.
+    """
+
+    script: dict[str, list[dict[str, object]]] = field(default_factory=dict)
+    real: Callable[..., dict[str, Any]] | None = None
+    calls: list[tuple[str, list[str]]] = field(default_factory=list)
+    _seen: dict[str, int] = field(default_factory=dict)
+
+    def judged(self, skill: str) -> list[list[str]]:
+        return [files for called, files in self.calls if called == skill]
+
+    def __call__(
+        self,
+        skill: str,
+        files: list[str],
+        project_dir: Path,
+        chapter: int | None = None,
+        phase: str | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append((skill, list(files)))
+        if self.real is not None:
+            return self.real(skill, files, project_dir, chapter=chapter, phase=phase)
+        seen = self._seen.get(skill, 0)
+        self._seen[skill] = seen + 1
+        verdicts = self.script.get(skill, [])
+        return dict(verdicts[seen]) if seen < len(verdicts) else dict(_PASS)
+
+
+@dataclass
+class _Escalations:
+    """Stands in for ``dispatch_escalation`` under both of its names."""
+
+    calls: list[dict[str, object]] = field(default_factory=list)
+
+    def __call__(
+        self,
+        project_dir: Path,
+        chapter: int | None,
+        context: str = "",
+        details: str | None = None,
+        failing_skill: str | None = None,
+    ) -> bool:
+        self.calls.append(
+            {
+                "chapter": chapter,
+                "context": context,
+                "details": details,
+                "failing_skill": failing_skill,
+            }
+        )
+        return True
+
+
+@dataclass
+class _Wave:
+    """What one audit-wave entry handed to the world outside the chapter loop."""
+
+    state: PipelineState
+    reached: bool
+    wave: _FakeDispatch
+    boundary: _FakeDispatch
+    gate: _Gate
+    escalations: _Escalations
+    logs: Sequence[Mapping[str, Any]]
+
+    @property
+    def checkpoint(self) -> CheckpointType:
+        return self.state.pending_checkpoint.type
+
+    @property
+    def context(self) -> str:
+        return self.state.pending_checkpoint.context or ""
+
+    def g4_log(self, skill: str) -> list[str]:
+        return [
+            e["log_level"]
+            for e in self.logs
+            if e["event"] == "parallel_wave_g4_failed" and e.get("skill") == skill
+        ]
+
+
+def _enter_wave(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    chapter: int = LEADER,
+    state: PipelineState | None = None,
+    gate: _Gate | None = None,
+    real_gate: bool = False,
+    reports: dict[str, str] | None = None,
+    failures: frozenset[str] = frozenset(),
+    boundary_gate: _Gate | None = None,
+    missing_reads: Callable[..., list[str]] | None = _no_gap,
+) -> _Wave:
+    """Enter the audit wave through the public entry with every boundary that
+    leaves the process stubbed.
+
+    The concurrent wave, the serial dispatcher and the retry wrapper run for
+    real; the two dispatch names (the wave's and the boundary circle's) are
+    replaced by recorders, and so are the two G4 names — the wave's by *gate*,
+    or by a recorder wrapping the real gate when *real_gate* is set. The read
+    pre-check reports what *missing_reads* returns for each skill it
+    interrogates; ``None`` leaves the real ``missing_audit_reads`` in place.
+    """
+    if state is None:
+        state = PipelineState.default(str(tmp_path))
+        state.chapter_loop.current_chapter = chapter
+        state.chapter_loop.step_index = FIRST_AUDIT
+    wave = _FakeDispatch(
+        chapters=tuple(cl.bundle_chapters(tmp_path, chapter)),
+        reports=reports or {},
+        failures=failures,
+    )
+    boundary = _FakeDispatch(chapters=(chapter,), reports=reports or {})
+    gate = gate or _Gate()
+    if real_gate:
+        gate.real = dispatch_helper.run_gate_g4
+    escalations = _Escalations()
+
+    monkeypatch.setattr(pd, "dispatch_skill", wave)
+    monkeypatch.setattr("shenbi.pipeline.audit_layer.dispatch_skill", boundary)
+    monkeypatch.setattr("shenbi.pipeline.parallel_dispatch.time.sleep", lambda _s: None)
+    monkeypatch.setattr("shenbi.pipeline.chapter_loop.time.sleep", lambda _s: None)
+    monkeypatch.setattr("shenbi.pipeline.audit_layer.run_gate_g4", boundary_gate or _Gate())
+    if missing_reads is not None:
+        monkeypatch.setattr("shenbi.pipeline.audit_layer.missing_audit_reads", missing_reads)
+    monkeypatch.setattr(cl, "_g3_parallel_wave", lambda *a, **kw: [])
+    monkeypatch.setattr(cl, "run_gate_g4", gate)
+    monkeypatch.setattr(cl, "dispatch_escalation", escalations)
+    monkeypatch.setattr("shenbi.pipeline.revision_router.dispatch_escalation", escalations)
+    with capture_logs() as logs:
+        reached = cl.run_chapter_step(state, tmp_path)
+    return _Wave(
+        state=state,
+        reached=reached,
+        wave=wave,
+        boundary=boundary,
+        gate=gate,
+        escalations=escalations,
+        logs=list(logs),
+    )
+
+
+def _reenter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, previous: _Wave, **kw: Any) -> _Wave:
+    """Enter the wave again on the same chapter, on the state *previous* left.
+
+    Both waves share that state: what the earlier entry left in it is read
+    before the next entry runs.
+    """
+    previous.state.chapter_loop.step_index = FIRST_AUDIT
+    return _enter_wave(
+        tmp_path,
+        monkeypatch,
+        chapter=previous.state.chapter_loop.current_chapter,
+        state=previous.state,
+        **kw,
+    )
+
+
+def _verdicts(project: Path, skill: str) -> list[dict[str, Any]]:
+    """Every G4 verdict the gate manifest holds for *skill* on the leader, oldest first."""
+    manifest = json.loads((project / "pipeline-manifest.json").read_text(encoding="utf-8"))
+    entries = manifest["gates"]["chapter_loop"][str(LEADER)][skill]["G4"]
+    return [entry["result"] for entry in (entries if isinstance(entries, list) else [entries])]
+
+
+# ---------------------------------------------------------------------------
+# A core report that fails its gate: the cursor stays, one re-dispatch follows
+# ---------------------------------------------------------------------------
+
+
+def test_core_report_g4_fail_holds_the_cursor_and_redispatches_once_with_the_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every report is on disk, so the first entry dispatches nothing: the FAIL
+    holds the cursor. The next entry re-dispatches the failing audit alone, its
+    prompt carrying the report's must_fix; the gate passes and the wave closes.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+
+    assert first.wave.skills == []
+    assert [skill for skill, _files in first.gate.calls] == list(CORE_SKILLS)
+    assert first.reached is False
+    assert first.state.chapter_loop.step_index == FIRST_AUDIT
+    assert first.checkpoint is CheckpointType.NONE
+    assert first.g4_log(CRAFT) == ["error"]
+    assert not (project / "audits" / f"chapter-{LEADER}-review-summary.md").exists()
+
+    second = _reenter(tmp_path, monkeypatch, previous=first)
+
+    assert second.wave.skills == [CRAFT]
+    assert "CORRECTIVE FEEDBACK" in second.wave.prompt(CRAFT)
+    assert _CRAFT_ITEM in second.wave.prompt(CRAFT)
+    assert second.state.chapter_loop.step_index > LAST_AUDIT
+    assert second.checkpoint is CheckpointType.NONE
+    assert set(CORE_SKILLS) <= set(second.state.chapter_loop.chapter_states[str(LEADER)].steps_done)
+    assert second.state.get_retry_feedback(f"ch{LEADER}-{CRAFT}") is None
+
+
+def test_the_redispatch_is_charged_to_the_audit_steps_durable_retry_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    key = f"ch{LEADER}-{CRAFT}"
+
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+
+    assert first.state.chapter_loop.retry_budget_consumed == {key: 1}
+    assert first.state.chapter_loop.retry_counts == {key: 1}
+
+    second = _reenter(tmp_path, monkeypatch, previous=first)
+
+    assert second.wave.skills == [CRAFT]
+    assert second.state.chapter_loop.retry_budget_consumed == {key: 1}
+    assert second.state.chapter_loop.retry_counts == {}
+
+
+def test_a_resonance_report_g4_fail_is_redispatched_with_the_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """review-resonance rides the serial dispatcher; its re-dispatch carries
+    the verdict-fence example the retry feedback holds for that check.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({RESONANCE: [_fail(_RESONANCE_ITEM)]}))
+
+    assert first.wave.skills == []
+    assert first.state.chapter_loop.step_index == FIRST_AUDIT
+
+    second = _reenter(tmp_path, monkeypatch, previous=first)
+
+    assert second.wave.skills == [RESONANCE]
+    assert _RESONANCE_ITEM in second.wave.prompt(RESONANCE)
+    assert "判定: 通过" in second.wave.prompt(RESONANCE)
+    assert second.state.chapter_loop.step_index > LAST_AUDIT
+
+
+def test_a_fail_without_must_fix_still_leaves_corrective_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail()]}))
+    assert first.reached is False
+    second = _reenter(tmp_path, monkeypatch, previous=first)
+
+    assert second.wave.skills == [CRAFT]
+    assert "CORRECTIVE FEEDBACK" in second.wave.prompt(CRAFT)
+
+
+def test_the_redispatch_leaves_a_retry_trace_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A loop-level re-dispatch is a RETRY event in the trace, keyed to the
+    budget unit the attempt consumed.
+    """
+    project = _project(tmp_path)
+    _seed_trace(project)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+
+    retries = [event for event in _events(project) if event["action"] == "RETRY"]
+    assert [
+        (event["skill"], event["payload"]["reason"]["kind"], event["payload"]["loop_id"])
+        for event in retries
+    ] == [(CRAFT, "g4_hard", 1)]
+    assert first.state.chapter_loop.step_index == FIRST_AUDIT
+
+
+# ---------------------------------------------------------------------------
+# The re-dispatch fails too: escalate, and never dispatch the audit again
+# ---------------------------------------------------------------------------
+
+
+def test_second_fail_escalates_and_the_manifest_keeps_both_verdicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real gate over a craft report too short for it, before and after
+    the re-dispatch: two FAIL verdicts in the gate manifest, an ESCALATION
+    checkpoint, one escalation review told what the gate objected to.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER, gate_clean=True)
+    short = chapter_output_paths(LEADER, CRAFT)[0]
+    (project / short).write_text(SHORT_REPORT, encoding="utf-8")
+    key = f"ch{LEADER}-{CRAFT}"
+
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True, reports={CRAFT: SHORT_REPORT})
+    assert first.reached is False
+    assert first.state.chapter_loop.step_index == FIRST_AUDIT
+    second = _reenter(
+        tmp_path, monkeypatch, previous=first, real_gate=True, reports={CRAFT: SHORT_REPORT}
+    )
+
+    assert second.wave.skills == [CRAFT]
+    assert "too_short" in second.wave.prompt(CRAFT)
+    assert second.reached is True
+    assert second.checkpoint is CheckpointType.ESCALATION
+    assert CRAFT in second.context
+    assert "failed after 2 g4 attempts" in second.context
+    assert len(second.escalations.calls) == 1
+    review = second.escalations.calls[0]
+    assert review["failing_skill"] == CRAFT
+    assert "too_short" in str(review["details"])
+    assert second.state.chapter_loop.retry_budget_consumed == {key: 1}
+    assert second.state.chapter_loop.step_index == FIRST_AUDIT
+    verdicts = _verdicts(project, CRAFT)
+    assert [verdict["status"] for verdict in verdicts] == ["FAIL", "FAIL"]
+
+
+def test_after_the_escalation_the_audit_is_never_dispatched_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The escalation is resolved and the report on disk is unchanged: the
+    next entry dispatches nothing, escalates again and keeps the cursor. Once
+    the report passes the gate, the wave closes on the reports on disk.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail()]}))
+    assert second.wave.skills == [CRAFT]
+
+    clear_checkpoint(second.state, ReviewDecision.APPROVE)
+    third = _reenter(tmp_path, monkeypatch, previous=second, gate=_Gate({CRAFT: [_fail()]}))
+
+    assert third.wave.skills == []
+    assert third.reached is True
+    assert third.checkpoint is CheckpointType.ESCALATION
+    assert third.state.chapter_loop.step_index == FIRST_AUDIT
+
+    clear_checkpoint(third.state, ReviewDecision.APPROVE)
+    _land(project, LEADER, CRAFT)
+    fourth = _reenter(tmp_path, monkeypatch, previous=third)
+
+    assert fourth.wave.skills == []
+    assert fourth.state.chapter_loop.step_index > LAST_AUDIT
+    assert fourth.checkpoint is CheckpointType.NONE
+
+
+def test_a_failed_redispatch_dispatch_stays_on_the_dispatch_failure_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The re-dispatch itself dies on an API outage. The stale report still on
+    disk fails the gate again, but that verdict is not a second attempt: the
+    dispatch failure holds the cursor its own way, nothing escalates, and the
+    corrective feedback survives for the next try.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    key = f"ch{LEADER}-{CRAFT}"
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    second = _reenter(
+        tmp_path,
+        monkeypatch,
+        previous=first,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}),
+        failures=frozenset({CRAFT}),
+    )
+
+    assert second.wave.skills == [CRAFT, CRAFT, CRAFT]
+    assert second.reached is False
+    assert second.checkpoint is CheckpointType.NONE
+    assert second.escalations.calls == []
+    assert second.state.chapter_loop.retry_counts == {key: 2}
+    assert _CRAFT_ITEM in (second.state.get_retry_feedback(key) or "")
+
+    third = _reenter(tmp_path, monkeypatch, previous=second)
+
+    assert third.wave.skills == [CRAFT]
+    assert _CRAFT_ITEM in third.wave.prompt(CRAFT)
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+
+
+# ---------------------------------------------------------------------------
+# Several audits, and a two-chapter bundle
+# ---------------------------------------------------------------------------
+
+
+def test_simultaneous_fails_each_owe_their_own_redispatch_and_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(
+        tmp_path,
+        monkeypatch,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
+    )
+    assert first.reached is False
+    assert first.state.chapter_loop.retry_budget_consumed == {
+        f"ch{LEADER}-{CRAFT}": 1,
+        f"ch{LEADER}-{SENSITIVITY}": 1,
+    }
+    second = _reenter(tmp_path, monkeypatch, previous=first)
+
+    assert sorted(second.wave.skills) == sorted([CRAFT, SENSITIVITY])
+    assert _CRAFT_ITEM in second.wave.prompt(CRAFT)
+    assert _SENSITIVITY_ITEM not in second.wave.prompt(CRAFT)
+    assert _SENSITIVITY_ITEM in second.wave.prompt(SENSITIVITY)
+    assert _CRAFT_ITEM not in second.wave.prompt(SENSITIVITY)
+    assert second.state.chapter_loop.step_index > LAST_AUDIT
+
+
+def test_in_a_two_chapter_bundle_one_chapters_fail_redispatches_the_whole_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gate judges both chapters' reports together. The follower's craft
+    report is the short one: one dispatch covers both chapters and rewrites
+    both chapters' reports.
+    """
+    project = _project(tmp_path, two_chapter_bundle=True)
+    _land_core_circle(project, LEADER, FOLLOWER, gate_clean=True)
+    (project / chapter_output_paths(FOLLOWER, CRAFT)[0]).write_text(SHORT_REPORT, encoding="utf-8")
+
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True)
+    judged = first.gate.judged(CRAFT)
+    assert len(judged) == 1
+    assert any(f"chapter-{LEADER}-" in path for path in judged[0])
+    assert any(f"chapter-{FOLLOWER}-" in path for path in judged[0])
+    assert first.wave.skills == []
+    assert first.reached is False
+    second = _reenter(
+        tmp_path,
+        monkeypatch,
+        previous=first,
+        real_gate=True,
+        reports={CRAFT: GATE_CLEAN_REPORT},
+    )
+
+    assert second.wave.skills == [CRAFT]
+    assert f"chapters {LEADER},{FOLLOWER}" in second.wave.prompt(CRAFT)
+    assert "CORRECTIVE FEEDBACK" in second.wave.prompt(CRAFT)
+    assert second.state.chapter_loop.step_index > LAST_AUDIT
+
+
+# ---------------------------------------------------------------------------
+# Unchanged verdicts and circles
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("verdict", [_PASS, _WARN], ids=["pass", "warn"])
+def test_pass_and_warn_neither_redispatch_nor_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: dict[str, object]
+) -> None:
+    """One audit owes a product and is dispatched as on any first entry: its
+    prompt is the plain one. The verdict under test adds no dispatch, no
+    feedback and no budget.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    (project / "audits" / f"chapter-{LEADER}-pov.md").unlink()
+
+    wave = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [verdict]}))
+
+    assert wave.wave.skills == [CHARACTER]
+    assert wave.wave.prompt(CHARACTER) == (
+        f"Execute {CHARACTER} for chapter {LEADER}. Project dir: {project}"
+    )
+    assert wave.state.chapter_loop.step_index > LAST_AUDIT
+    assert wave.checkpoint is CheckpointType.NONE
+    assert wave.g4_log(CRAFT) == (["warning"] if verdict is _WARN else [])
+    assert wave.state.chapter_loop.retry_budget_consumed == {}
+    assert wave.state.get_retry_feedback(f"ch{LEADER}-{CRAFT}") is None
+
+
+def test_genre_and_boundary_g4_fails_stay_disclosed_and_the_cursor_moves_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path)
+    (project / "genre-config.json").write_text(
+        '{"audit_dimensions": {"era": true}}', encoding="utf-8"
+    )
+    _land_core_circle(project, MILESTONE)
+    _land_pattern_products(project, MILESTONE)
+
+    wave = _enter_wave(
+        tmp_path,
+        monkeypatch,
+        chapter=MILESTONE,
+        gate=_Gate({ERA: [_fail("G4.gen.not_found:audits/chapter-12-era.md")]}),
+        boundary_gate=_Gate({PATTERN: [_fail("G4.gen.too_short:outline/chapter_patterns.md")]}),
+    )
+
+    assert wave.wave.skills == [ERA]
+    assert wave.g4_log(ERA) == ["error"]
+    assert [
+        e["log_level"]
+        for e in wave.logs
+        if e["event"] == "audit_g4_failed" and e.get("skill") == PATTERN
+    ] == ["error"]
+    assert wave.state.chapter_loop.step_index > LAST_AUDIT
+    assert wave.checkpoint is CheckpointType.NONE
+    assert wave.state.chapter_loop.retry_budget_consumed == {}
+    assert wave.escalations.calls == []
+
+
+# ---------------------------------------------------------------------------
+# Read pre-check: an audit that owes a re-dispatch will be dispatched
+# ---------------------------------------------------------------------------
+
+
+def test_precheck_interrogates_the_reads_of_an_audit_that_owes_a_redispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No chapter draft on disk, so the real pre-check holds the wave for any
+    audit it is about to dispatch. Nothing is dispatched while the reports are
+    merely on disk — also not once one of them failed its gate. The audit that
+    owes its re-dispatch is about to be dispatched, so its missing reads hold
+    the wave before it is.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(
+        tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}), missing_reads=None
+    )
+    assert first.checkpoint is CheckpointType.NONE
+    assert first.reached is False
+    second = _reenter(tmp_path, monkeypatch, previous=first, missing_reads=None)
+
+    assert second.checkpoint is CheckpointType.ESCALATION
+    assert CRAFT in second.context
+    assert f"chapters/chapter-{LEADER}.md" in second.context
+    assert second.wave.skills == []
+    assert second.state.chapter_loop.step_index == FIRST_AUDIT
