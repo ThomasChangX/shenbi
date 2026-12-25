@@ -4,9 +4,10 @@ A core audit whose report fails its gate owes exactly one re-dispatch for the
 chapter. The wave holds its cursor, the re-dispatch prompt carries the report's
 ``must_fix``, and the attempt is charged to the audit step's durable retry
 budget. A FAIL of that re-dispatch escalates through the serial step's path;
-after the escalation the audit is never dispatched again. PASS, WARN, the genre
-circle and the boundary circle keep their behaviour: a verdict other than PASS
-is disclosed and the cursor moves on.
+after the escalation the audit is never dispatched again. A WARN on it accepts
+the report and settles the re-dispatch. PASS, WARN, the genre circle and the
+boundary circle keep their behaviour: a verdict other than PASS is disclosed
+and the cursor moves on.
 """
 
 from __future__ import annotations
@@ -632,6 +633,40 @@ def test_in_a_two_chapter_bundle_one_chapters_fail_redispatches_the_whole_task(
     assert f"chapters {LEADER},{FOLLOWER}" in second.wave.prompt(CRAFT)
     assert "CORRECTIVE FEEDBACK" in second.wave.prompt(CRAFT)
     assert second.state.chapter_loop.step_index > LAST_AUDIT
+
+
+# ---------------------------------------------------------------------------
+# The re-dispatch draws a WARN: the report is accepted, nothing is owed any more
+# ---------------------------------------------------------------------------
+
+
+def test_a_warn_after_the_redispatch_settles_it_and_no_later_entry_redispatches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The re-dispatched report draws a WARN: it is disclosed, the wave closes
+    and the audit owes nothing any more. A later entry finds the report on disk
+    and dispatches nothing.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    assert first.state.chapter_loop.step_index == FIRST_AUDIT
+    second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_WARN]}))
+
+    assert second.wave.skills == [CRAFT]
+    assert second.g4_log(CRAFT) == ["warning"]
+    assert second.state.chapter_loop.step_index > LAST_AUDIT
+    assert second.checkpoint is CheckpointType.NONE
+
+    third = _reenter(tmp_path, monkeypatch, previous=second, gate=_Gate({CRAFT: [_WARN]}))
+
+    assert third.wave.skills == []
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+    assert third.checkpoint is CheckpointType.NONE
+    audit_results = third.state.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert CRAFT not in (audit_results.get("g4_redispatch_owed") or [])
+    assert CRAFT not in (audit_results.get("g4_redispatch_spent") or [])
 
 
 # ---------------------------------------------------------------------------
