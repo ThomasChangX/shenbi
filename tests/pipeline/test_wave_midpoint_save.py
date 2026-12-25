@@ -8,6 +8,7 @@ results mid-wave; a crash then only replays the unfinished segment.
 from pathlib import Path
 
 import shenbi.pipeline.parallel_dispatch as pd
+from shenbi.pipeline.audit_layer import audit_report_paths, chapter_output_paths
 from shenbi.pipeline.dispatch_helper import DispatchResult
 
 # Hermetic reference captured at import: if another test leaks a stub over
@@ -26,12 +27,14 @@ def _tasks(tmp_path: Path) -> list[pd.ReviewTask]:
             project_dir=tmp_path,
             prompt="audit ok",
             output_path="audits/chapter-1-factual.md",
+            output_paths=audit_report_paths(1, OK_SKILL),
         ),
         pd.ReviewTask(
             skill=FAILING_SKILL,
             project_dir=tmp_path,
             prompt="audit fail",
             output_path="audits/chapter-1-plan.md",
+            output_paths=audit_report_paths(1, FAILING_SKILL),
         ),
     ]
 
@@ -85,13 +88,15 @@ def test_callback_exception_does_not_break_wave(tmp_path: Path, monkeypatch) -> 
 
 def test_replay_scope_limited_to_unfinished(tmp_path: Path, monkeypatch) -> None:
     """Crash after task 0 completed: replay only dispatches the missing segment
-    (skills whose output file already exists are filtered out).
+    (skills whose owed products already exist are filtered out — a singleton
+    wave owes the chapter's own reports only).
     """
     from shenbi.pipeline.chapter_loop import _filter_completed_audit_tasks
 
-    audits = tmp_path / "audits"
-    audits.mkdir()
-    (audits / "chapter-1-factual.md").write_text("# done pre-crash\n", encoding="utf-8")
+    for rel in chapter_output_paths(1, OK_SKILL):
+        out = tmp_path / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("# done pre-crash\n", encoding="utf-8")
     remaining = _filter_completed_audit_tasks(_tasks(tmp_path), tmp_path)
     assert [t.skill for t in remaining] == [FAILING_SKILL]
 

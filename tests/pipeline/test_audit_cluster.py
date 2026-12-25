@@ -285,6 +285,12 @@ def test_resume_redispatches_invalid_follower_report(tmp_path: Path) -> None:
     (tmp_path / "chapters").mkdir()
     (tmp_path / "chapters" / "chapter-25.md").write_text("锚", encoding="utf-8")
     (tmp_path / "chapters" / "chapter-26.md").write_text("随", encoding="utf-8")
+    # chapters 25 and 26 are one bundle, so the follower's report IS owed
+    # (a singleton wave owes the leader's own reports only)
+    (tmp_path / "outline").mkdir()
+    (tmp_path / "outline" / "volume_map.md").write_text(
+        "## 第1卷（第 25-26 章）\n", encoding="utf-8"
+    )
     # ALL six declared products on disk (else the existence branch fires
     # first and the red test passes for the wrong reason); only the follower
     # texture report is a starvation product. No journal (crash before the
