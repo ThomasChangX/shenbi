@@ -342,12 +342,14 @@ def test_pwi_stale_line_ref_and_chapter_gone(tmp_path: Path) -> None:
 def test_wave_precheck_skips_skills_with_products_on_disk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """audit-S8 M-2: on-disk products make the precheck skip that skill.
+    """audit-S8 M-2: the precheck skips a skill the wave will not dispatch.
 
-    The real missing_audit_reads reports gaps for an empty project, so the
-    wave must NOT escalate when every report already exists. (Serial
-    WRITE_SHARED members still dispatch by design — only the precheck is
-    under test here.)
+    The skip is the completion filter's judgement: every product the wave
+    owes the skill for this bundle is on disk and valid (the full declared
+    set is here, so the singleton wave's own products are). The real
+    missing_audit_reads reports gaps for an empty project, so the wave must
+    NOT escalate for a skill it has nothing to dispatch — serial members
+    included; only the precheck is under test here.
     """
     from shenbi.pipeline import chapter_loop as cl
     from shenbi.pipeline.audit_layer import audit_report_paths

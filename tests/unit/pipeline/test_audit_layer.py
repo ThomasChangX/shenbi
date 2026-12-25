@@ -14,20 +14,29 @@ from unittest.mock import patch
 
 import pytest
 
+from shenbi.gates.gate_manifest import get_gate_result
 from shenbi.pipeline.audit_layer import (
     AUDIT_DIR,
     BOUNDARY_TRIGGERS,
     GENRE_ACTIVATION_MATRIX,
     AuditResult,
     audit_relative_path,
+    chapter_output_paths,
     get_active_boundary_audits,
     get_active_genre_audits,
     run_audit_layer,
 )
-from shenbi.pipeline.dispatch_helper import DispatchResult
+from shenbi.pipeline.dispatch_helper import DispatchResult, run_gate_g4
+from shenbi.status import gate_passed
 
 PATCH_DISPATCH = "shenbi.pipeline.audit_layer.dispatch_skill"
 PATCH_G4 = "shenbi.pipeline.audit_layer.run_gate_g4"
+PATTERN = "shenbi-chapter-pattern"
+PATTERN_MILESTONE = 12
+#: A chapter-pattern report the real G4 passes.
+PATTERN_CLEAN_REPORT = "# 章节模式分析\n\n" + "近十章模式分布健康，无连续超限。" * 4
+#: A report whose verdict line says the audit ran without its inputs.
+PATTERN_STARVED_REPORT = "**判定**: 待补（正文未提供）\n"
 
 
 # ---------------------------------------------------------------------------
@@ -347,6 +356,128 @@ class TestAuditLayerReportPaths:
         assert gated[0].args[1] == expected
         # chapter + phase are what record the verdict in the gate manifest
         assert gated[0].kwargs == {"chapter": chapter, "phase": "chapter_loop"}
+
+
+class TestBoundaryCircleCompletion:
+    """A boundary skill that owes the chapter nothing is not dispatched again.
+
+    Owed products are the contract writes ``chapter_output_paths`` names; they
+    are complete when every one is on disk and valid, judged the way the audit
+    wave's completion filter judges a task. A complete skill skips the
+    dispatch only: its products still go through G4 and the content scan.
+    """
+
+    @staticmethod
+    def _land_pattern_products(project: Path, report: str = PATTERN_CLEAN_REPORT) -> None:
+        (project / "outline").mkdir(exist_ok=True)
+        (project / "outline" / "chapter_patterns.md").write_text(report, encoding="utf-8")
+        (project / "context").mkdir(exist_ok=True)
+        (project / "context" / f"chapter-pattern-input-{PATTERN_MILESTONE}.json").write_text(
+            '[{"num": 12, "pattern": "决战"}]', encoding="utf-8"
+        )
+
+    def test_complete_products_are_not_dispatched_again(self, tmp_project: Path):
+        self._land_pattern_products(tmp_project)
+        with patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched:
+            result = run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        dispatched.assert_not_called()
+        assert result.audit_reports == ["outline/chapter_patterns.md"]
+        assert result.blocking_found is False
+        assert result.issues == []
+
+    @pytest.mark.parametrize("gap", ["missing-report", "missing-input", "starved-report"])
+    def test_an_owed_product_still_dispatches(self, tmp_project: Path, gap: str):
+        """One product missing, or a report on disk whose verdict is starved."""
+        self._land_pattern_products(
+            tmp_project,
+            report=PATTERN_STARVED_REPORT if gap == "starved-report" else PATTERN_CLEAN_REPORT,
+        )
+        if gap == "missing-report":
+            (tmp_project / "outline" / "chapter_patterns.md").unlink()
+        elif gap == "missing-input":
+            (tmp_project / "context" / f"chapter-pattern-input-{PATTERN_MILESTONE}.json").unlink()
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,
+            patch(PATCH_G4, return_value={"status": "PASS"}),
+        ):
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        assert dispatched.call_count == 1
+
+    def test_a_product_that_cannot_be_read_is_still_dispatched(self, tmp_project: Path):
+        """An input JSON cut off inside a multi-byte character (a crash during
+        the write) is not a valid product: the skill is owed its dispatch.
+        """
+        self._land_pattern_products(tmp_project)
+        (tmp_project / "context" / f"chapter-pattern-input-{PATTERN_MILESTONE}.json").write_bytes(
+            b'[{"num": 12, "pattern": "\xe5\x86'
+        )
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,
+            patch(PATCH_G4, return_value={"status": "PASS"}),
+        ):
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        assert dispatched.call_count == 1
+
+    def test_skipped_entry_gates_the_same_products_and_records_the_verdict(self, tmp_project: Path):
+        """Real gate: the entry that dispatches and the entry that skips hand
+        G4 the same arguments, and the skipped entry's verdict lands in the
+        gate manifest too.
+        """
+
+        def _dispatch(skill, project_dir, prompt, **_kw):
+            self._land_pattern_products(tmp_project)
+            return DispatchResult(True, 0, "ok", "")
+
+        with (
+            patch(PATCH_DISPATCH, side_effect=_dispatch) as dispatched,
+            patch(PATCH_G4, wraps=run_gate_g4) as g4,
+        ):
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})  # owes: dispatched
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})  # complete: skipped
+
+        assert dispatched.call_count == 1
+        assert g4.call_count == 2
+        owed = chapter_output_paths(PATTERN_MILESTONE, PATTERN)
+        for call in g4.call_args_list:
+            assert call.args == (PATTERN, owed, tmp_project)
+            assert call.kwargs == {"chapter": PATTERN_MILESTONE, "phase": "chapter_loop"}
+        recorded = get_gate_result(tmp_project, "chapter_loop", PATTERN_MILESTONE, PATTERN, "G4")
+        assert recorded is not None, "the skipped entry's G4 verdict never reached the manifest"
+        assert gate_passed(recorded), recorded
+
+    def test_skipped_entry_still_senses_a_blocking_report(self, tmp_project: Path):
+        self._land_pattern_products(
+            tmp_project,
+            report="# 章节模式分析\n\n- [BLOCKING] 第 3、9 章同为决战型，连用超限。\n",
+        )
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,
+            patch(PATCH_G4, return_value={"status": "PASS"}),
+        ):
+            result = run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        dispatched.assert_not_called()
+        assert result.blocking_found is True
+        assert result.issues == [
+            {
+                "skill": PATTERN,
+                "chapter": PATTERN_MILESTONE,
+                "severity": "BLOCKING",
+                "source": "content",
+                "file": "outline/chapter_patterns.md",
+            }
+        ]
+
+    def test_skipped_entry_still_accumulates_the_pattern_input(self, tmp_project: Path):
+        """The classification row is keyed by chapter, so a dispatch that
+        wrote its products and was interrupted before the accumulation is
+        completed by the entry that skips.
+        """
+        self._land_pattern_products(tmp_project)
+        with patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched:
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        dispatched.assert_not_called()
+        rows = (tmp_project / "truth" / "chapter_patterns.md").read_text(encoding="utf-8")
+        assert f"| {PATTERN_MILESTONE} | 决战 |" in rows
 
 
 class TestAuditResultDefaults:
