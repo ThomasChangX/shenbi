@@ -4190,9 +4190,17 @@ def dispatch_via_api(
             )
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
 
-        # Log cap-raised usage.
+        # Log cap-raised usage. The resend is this dispatch's next attempt
+        # (usage_acc counted it): the ledger row carries the same number as
+        # the trace event and archive below.
         if usage is not None:
-            _log_token_usage(usage, skill, chapter=chapter, project_dir=project_dir)
+            _log_token_usage(
+                usage,
+                skill,
+                chapter=chapter,
+                project_dir=project_dir,
+                attempt=outcome.attempt,
+            )
 
         # After cap-raise, if STILL length → fail-fast (spec §5.1: max 1 resend).
         if finish_reason == "length":

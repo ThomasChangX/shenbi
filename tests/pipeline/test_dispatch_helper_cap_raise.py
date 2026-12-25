@@ -12,6 +12,7 @@ import pytest
 
 from shenbi.pipeline import dispatch_helper as dh
 from shenbi.pipeline.dispatch_helper import DispatchResult, dispatch_via_api
+from tools.report_longitudinal import ledger_stats
 
 _SKILL = "shenbi-chapter-drafting"
 _OUT = "chapters/chapter-1.md"
@@ -38,8 +39,8 @@ def _usage_chunk(prompt_tokens: int, completion_tokens: int) -> SimpleNamespace:
     )
 
 
-def _stream(text: str, finish_reason: str) -> list[SimpleNamespace]:
-    return [_chunk(text, finish_reason), _usage_chunk(100, 50)]
+def _stream(text: str, finish_reason: str, completion_tokens: int = 50) -> list[SimpleNamespace]:
+    return [_chunk(text, finish_reason), _usage_chunk(100, completion_tokens)]
 
 
 def _trace_events(project_dir: Path) -> list[dict[str, Any]]:
@@ -47,8 +48,33 @@ def _trace_events(project_dir: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
+def _ledger_rows(project_dir: Path) -> list[dict[str, Any]]:
+    ledger = project_dir / "cost" / "token-ledger.jsonl"
+    return [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines() if line]
+
+
+def _dispatch_attempts(project_dir: Path) -> tuple[list[int], int, int]:
+    """Attempt numbers one dispatch left behind: its ledger rows in write
+    order, its DISPATCH trace event and its dispatch archive record.
+    """
+    rows = _ledger_rows(project_dir)
+    events = [e for e in _trace_events(project_dir) if e["action"] == "DISPATCH"]
+    assert len(events) == 1, "one dispatch leaves exactly one DISPATCH trace event"
+    archives = list((project_dir / "observability" / "dispatches").glob("*.json"))
+    assert len(archives) == 1, f"expected exactly 1 archive, got {len(archives)}"
+    archive = json.loads(archives[0].read_text(encoding="utf-8"))
+    return (
+        [int(row["attempt"]) for row in rows],
+        events[0]["payload"]["attempt"],
+        archive["attempt"],
+    )
+
+
 def _dispatch_with_streams(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, responses: list[Any]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    responses: list[Any],
+    prompt: str = "test prompt",
 ) -> tuple[DispatchResult, list[dict[str, Any]]]:
     """Run one API dispatch whose ``chat.completions.create`` answers with
     *responses* in order (a chunk list per call, or an exception to raise);
@@ -71,7 +97,7 @@ def _dispatch_with_streams(
 
     with patch("openai.OpenAI") as mock_openai:
         mock_openai.return_value.chat.completions.create.side_effect = create
-        result = dh.dispatch_via_api(_SKILL, tmp_path, "test prompt")
+        result = dh.dispatch_via_api(_SKILL, tmp_path, prompt)
     return result, api_calls
 
 
@@ -92,6 +118,79 @@ def test_cap_raise_resend_keeps_the_thinking_switch_and_counts_as_an_attempt(tmp
     assert api_calls[1].get("extra_body") == api_calls[0]["extra_body"]
     events = [e for e in _trace_events(tmp_path) if e["action"] == "DISPATCH"]
     assert [e["payload"]["attempt"] for e in events] == [2]
+
+
+def test_cap_raise_resend_ledger_row_carries_attempt_2(tmp_path, monkeypatch):
+    """The resend's ledger row is the dispatch's second attempt, not another first attempt.
+
+    Each API call lands one row in write order; the offline reports key on
+    ``attempt`` (observe_report reconciles the ``attempt == 1`` rows against
+    the archive, report_longitudinal takes the per-chapter max).
+    """
+    result, _ = _dispatch_with_streams(
+        tmp_path,
+        monkeypatch,
+        [_stream(_TRUNCATED, "length", 32768), _stream(_COMPLETE, "stop", 41000)],
+    )
+
+    assert result.success is True
+    rows = _ledger_rows(tmp_path)
+    assert [(row["completion_tokens"], row["attempt"]) for row in rows] == [(32768, 1), (41000, 2)]
+
+
+#: finish reason of the cap-raise resend → the exit it drives
+_RESEND_FINISH_REASONS = ["stop", "length", "content_filter"]
+
+
+@pytest.mark.parametrize("resend_finish_reason", _RESEND_FINISH_REASONS)
+def test_cap_raise_resend_attempt_agrees_across_ledger_trace_and_archive(
+    tmp_path, monkeypatch, resend_finish_reason
+):
+    """Ledger, trace event and archive record name the same attempt on every
+    exit that follows the resend.
+    """
+    resend_text = {
+        "stop": _COMPLETE,
+        "length": _TRUNCATED,
+        "content_filter": "被过滤的内容",
+    }[resend_finish_reason]
+    _dispatch_with_streams(
+        tmp_path,
+        monkeypatch,
+        [_stream(_TRUNCATED, "length"), _stream(resend_text, resend_finish_reason)],
+    )
+
+    ledger_attempts, trace_attempt, archive_attempt = _dispatch_attempts(tmp_path)
+    assert ledger_attempts == [1, 2]
+    assert trace_attempt == archive_attempt == ledger_attempts[-1] == 2
+
+
+def test_longitudinal_report_counts_the_cap_raise_resend_as_a_second_attempt(tmp_path, monkeypatch):
+    """report_longitudinal takes max(attempt) per chapter: a resent dispatch counts as 2."""
+    result, _ = _dispatch_with_streams(
+        tmp_path,
+        monkeypatch,
+        [_stream(_TRUNCATED, "length"), _stream(_COMPLETE, "stop")],
+        prompt="draft chapter 1",
+    )
+
+    assert result.success is True
+    stats = ledger_stats(tmp_path, [1], {})
+    assert [entry["attempts"] for entry in stats["per_chapter"]] == [2]
+
+
+def test_plain_dispatch_records_attempt_1_in_ledger_trace_and_archive(tmp_path, monkeypatch):
+    """Without a cap-raise nothing changes: one row, one event, one record, all attempt=1."""
+    result, api_calls = _dispatch_with_streams(
+        tmp_path, monkeypatch, [_stream(_COMPLETE, "stop")], prompt="draft chapter 1"
+    )
+
+    assert result.success is True and len(api_calls) == 1
+    ledger_attempts, trace_attempt, archive_attempt = _dispatch_attempts(tmp_path)
+    assert ledger_attempts == [1]
+    assert trace_attempt == archive_attempt == 1
+    stats = ledger_stats(tmp_path, [1], {})
+    assert [entry["attempts"] for entry in stats["per_chapter"]] == [1]
 
 
 #: failure exit name → attempt number its DISPATCH trace event must carry
