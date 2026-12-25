@@ -817,8 +817,9 @@ def build_skill_prompt(
         uses_staging: If True, prefix output paths with staging/.
         shared_context: Optional SharedAuditContext with pre-extracted fields
             (world_rules, character_list, style_profile, pending_hooks). When
-            provided, cached fields are injected into input_texts so auditors
-            skip re-reading those files from disk.
+            provided, a cached field is injected into input_texts so auditors
+            skip re-reading that file from disk — only for a skill whose
+            contract declares the file under reads.
         json_mode: If True, output format instructions request JSON
             (SkillOutput schema) instead of ### FILE: markers. Used by the
             API dispatch path with ``response_format={"type": "json_object"}``.
@@ -1008,7 +1009,9 @@ def build_skill_prompt(
                 _input_key(project_dir / "truth" / "pending_hooks.md", project_dir)
             ] = shared_context.pending_hooks
         for fname, cached in _INJECT_FROM_CACHE.items():
-            if cached and fname not in raw_inputs:
+            # Only a file the skill's contract declares under reads; the
+            # auditors that never declared it used to receive all four.
+            if cached and fname in reads and fname not in raw_inputs:
                 raw_inputs[fname] = cached
                 # spec #81 deviation ② (additive): cache-injected reads become
                 # manifest-visible with a cache source tag — they are reads the
@@ -2563,10 +2566,11 @@ def route_append_dedup_write(
 
     Routing:
 
-    - ``truth/<file>`` — each increment unit is upserted via
-      ``truth_io.write_truth_file`` (per-path lock, atomic safe_write; key
-      from the contract ``key:`` field, key VALUE from the unit's key cell —
-      whole-cell, key-column positioned per the T702/T713 fixes).
+    - ``truth/<file>`` — the increment's units are upserted together through
+      one ``truth_io.write_truth_file`` call: one per-path lock, one
+      whole-table read, one atomic safe_write (key from the contract
+      ``key:`` field, key VALUE from the unit's key cell — whole-cell,
+      key-column positioned per the T702/T713 fixes).
     - ``staging/truth/<file>`` (checkpoint-gated writers, e.g. state-settling)
       — the increment is merged against the LIVE ``truth/<file>`` as base and
       the merged snapshot is written to the staging path. The staging commit
@@ -2602,7 +2606,13 @@ def route_append_dedup_write(
         write_truth_file,
     )
 
-    if rel_path.startswith(_STAGING_TRUTH_PREFIX) or rel_path.startswith(_TRUTH_DIR_PREFIX):
+    # Only a whole-file form needs the base before the merge: on a SHELL base
+    # it is the sanctioned creation, on a FILLED base the rejected scaffold. A
+    # rows/field increment never trips the scaffold guard, so it skips this
+    # unlocked read and resolves its base under the per-path lock below.
+    if _is_creation_form(content, key_field=key_field) and (
+        rel_path.startswith(_STAGING_TRUTH_PREFIX) or rel_path.startswith(_TRUTH_DIR_PREFIX)
+    ):
         # Best-effort pre-guard read of the merge base (staging-chained,
         # unlocked — the locked merge below re-resolves; a stale read at
         # worst skips/keeps a ban whose target the merge re-checks by key).
@@ -2618,7 +2628,7 @@ def route_append_dedup_write(
         shell_base = base_is_shell(base_text)
         _validate_increment_package(content, key_field=key_field, base_text=base_text)
 
-        if shell_base and _is_creation_form(content, key_field=key_field):
+        if shell_base:
             # #44: SHELL base + whole-file form = sanctioned CREATION. Route
             # as a base-replacing creation write — NEVER into the keyed
             # upsert, whose section-replacement semantics is the probe15
@@ -2720,13 +2730,10 @@ def route_append_dedup_write(
 
     if rel_path.startswith(_TRUTH_DIR_PREFIX):
         filename = rel_path[len(_TRUTH_DIR_PREFIX) :]
-        for unit in units:
+        # All units of the increment merge in one locked read-modify-write.
+        if units:
             write_truth_file(
-                project_dir,
-                filename,
-                unit,
-                mode="upsert_markdown_row",
-                key_field=key_field,
+                project_dir, filename, units, mode="upsert_markdown_row", key_field=key_field
             )
         return
 
@@ -3647,7 +3654,7 @@ class _DispatchOutcome:
         )
 
 
-def print_token_summary(state: Any) -> None:
+def print_token_summary(state: Any, summary: dict[str, Any] | None = None) -> None:
     """Print token usage summary at end of pipeline.
 
     C10 spec T1 option B / T2 (T403/F530): the durable ledger
@@ -3656,12 +3663,18 @@ def print_token_summary(state: Any) -> None:
     to_dict/from_dict/checkpoint (resume reset it to zero) and missed every
     parallel-path dispatch (F301/F504), so this summary now reads the ledger
     via ``state.project_dir``.
+
+    *summary* is an already-parsed ``TokenLedger.summarize`` result; the
+    ledger is parsed here only when none is passed. Chapter completion
+    parses it once and hands the result to this summary and to the cost
+    report.
     """
     project_dir = getattr(state, "project_dir", None)
     if not project_dir:
         return
 
-    summary = TokenLedger(Path(project_dir)).summarize()
+    if summary is None:
+        summary = TokenLedger(Path(project_dir)).summarize()
     by_skill: dict[str, dict[str, int | float]] = summary.get("by_skill", {})
     if not by_skill:
         return

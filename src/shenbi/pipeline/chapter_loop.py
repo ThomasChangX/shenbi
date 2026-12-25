@@ -2509,13 +2509,15 @@ def _complete_chapter(state: PipelineState, chapter: int) -> bool:
     # 11a: Print per-step timing summary at chapter completion
     _print_timing_summary(state)
 
-    # Task 7: Print dispatch-level token usage summary at chapter completion
-    print_token_summary(state)
-
-    # C10 spec #36 T4 (T402/F1115): node-level cost report, fail-safe.
+    # Task 7 + C10 spec #36 T4 (T402/F1115): the token summary and the
+    # node-level cost report share ONE parse of the whole token ledger (each
+    # used to parse it here). The report itself is fail-safe.
+    from shenbi.cost.ledger import TokenLedger
     from shenbi.cost.report import write_report
 
-    write_report(project_dir)
+    token_summary = TokenLedger(project_dir).summarize()
+    print_token_summary(state, summary=token_summary)
+    write_report(project_dir, summary=token_summary)
 
     # spec #72 3b-②: bundle-atomic cursor advance — the leader's loop ran
     # planning/drafting/split for BOTH chapters; the follower must not re-run
@@ -3810,11 +3812,42 @@ def _extract_chapter_title(chapter_path: Path) -> str:
     return match.group(1).strip() if match else ""
 
 
+#: Chapter file -> ((mtime_ns, size), cleaned dedup title). One slot per file:
+#: ``_load_previous_titles`` reopens a chapter only after the file changed. A
+#: failed read is never cached.
+_TITLE_CACHE: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def _previous_chapter_title(ch_file: Path) -> str | None:
+    """Cleaned dedup title of *ch_file* ("" when it has none) or None when unreadable."""
+    try:
+        stat = ch_file.stat()
+    except OSError:
+        return None
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    cached = _TITLE_CACHE.get(str(ch_file))
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    try:
+        ch_text = _read_title_prefix(ch_file)
+    except (OSError, UnicodeDecodeError):
+        return None
+    ch_title_match = _H1_RE.search(ch_text)
+    ch_title = ""
+    if ch_title_match:
+        # Clean chapter number prefix for dedup key
+        ch_title = re.sub(r"^第\d+章[：:\s]*", "", ch_title_match.group(1).strip()).strip()
+    _TITLE_CACHE[str(ch_file)] = (stamp, ch_title)
+    return ch_title
+
+
 def _load_previous_titles(project_dir: Path, current_chapter: int) -> dict[str, int]:
     """Load all previous chapter titles for duplicate detection.
 
     Reads H1 headings from chapters/chapter-{1..current_chapter-1}.md.
-    Returns a dict mapping cleaned title -> chapter number.
+    Returns a dict mapping cleaned title -> chapter number. Within one
+    process a chapter file is reopened only when its (mtime_ns, size)
+    changed; a chapter that cannot be read is skipped and retried next time.
     """
     previous: dict[str, int] = {}
     chapters_dir = project_dir / "chapters"
@@ -3827,17 +3860,9 @@ def _load_previous_titles(project_dir: Path, current_chapter: int) -> dict[str, 
         ch_num = int(ch_match.group(1))
         if ch_num >= current_chapter:
             continue
-        try:
-            ch_text = _read_title_prefix(ch_file)
-        except (OSError, UnicodeDecodeError):
-            continue
-        ch_title_match = _H1_RE.search(ch_text)
-        if ch_title_match:
-            ch_raw = ch_title_match.group(1).strip()
-            # Clean chapter number prefix for dedup key
-            ch_title = re.sub(r"^第\d+章[：:\s]*", "", ch_raw).strip()
-            if ch_title:
-                previous[ch_title] = ch_num
+        ch_title = _previous_chapter_title(ch_file)
+        if ch_title:
+            previous[ch_title] = ch_num
     return previous
 
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from shenbi.contracts import ContractError, OutputKind, load_contract
+from shenbi.contracts import ContractError, OutputKind, load_contract, loader
 
 # A minimal registry the test paths resolve against. Tests monkeypatch
 # shenbi.contracts.loader.REGISTRY_PATH to this tmp file, so they are fully isolated
@@ -165,3 +167,106 @@ class TestDecisionsRegistryPaths:
         reg = bootstrap_registry()
         assert reg.get("context/chapter-N-context-decisions.json") == "decisions"
         assert reg.get("chapters/chapter-N-decisions.json") == "decisions"
+
+
+_VALID_BODY = (
+    "---\n"
+    "name: shenbi-x\ndescription: Use when x\n"
+    "contract:\n  kind: artifact\n  reads:\n    - plans/chapter-N-plan.md\n"
+    "  writes:\n    - chapters/chapter-N.md\n  updates: []\n"
+    "---\n\n# Body\n"
+)
+
+
+def _bump_mtime(path: Path) -> None:
+    """Move mtime_ns forward by 1 ms (the cache stamp must not depend on FS granularity)."""
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+
+class TestLoadContractCache:
+    """load_contract is cached per SKILL.md ``(path, mtime_ns, size)``, as load_registry is."""
+
+    @staticmethod
+    def _setup_counted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, int]:
+        skill_md = tmp_path / "shenbi-x" / "SKILL.md"
+        _setup(monkeypatch, tmp_path, "shenbi-x", _VALID_BODY)
+        counts = {"read": 0, "parse": 0}
+        real_read = Path.read_text
+
+        def counting_read(self: Path, *a: object, **k: object) -> str:
+            if self == skill_md:
+                counts["read"] += 1
+            return real_read(self, *a, **k)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", counting_read)
+        real_parse = loader.read_frontmatter_contract
+
+        def counting_parse(skill: str, path: Path) -> dict[str, Any]:
+            counts["parse"] += 1
+            return real_parse(skill, path)
+
+        monkeypatch.setattr(loader, "read_frontmatter_contract", counting_parse)
+        return counts
+
+    def test_unchanged_skill_md_is_read_and_parsed_once(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        counts = self._setup_counted(monkeypatch, tmp_path)
+
+        first = load_contract("shenbi-x")
+        second = load_contract("shenbi-x")
+        third = load_contract("shenbi-x")
+
+        assert counts == {"read": 1, "parse": 1}
+        assert first is second is third  # one shared instance; callers only read it
+
+    def test_changed_skill_md_is_reloaded(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        counts = self._setup_counted(monkeypatch, tmp_path)
+        before = load_contract("shenbi-x")
+
+        skill_md = tmp_path / "shenbi-x" / "SKILL.md"
+        skill_md.write_text(
+            _VALID_BODY.replace("  writes:\n", "    - chapters/chapter-N.md\n  writes:\n"),
+            encoding="utf-8",
+        )
+        _bump_mtime(skill_md)
+        after = load_contract("shenbi-x")
+
+        assert counts["parse"] == 2
+        assert after is not before
+        assert after["reads"] == ["plans/chapter-N-plan.md", "chapters/chapter-N.md"]
+
+    def test_registry_edit_revalidates_the_cached_contract(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._setup_counted(monkeypatch, tmp_path)
+        assert load_contract("shenbi-x")["reads"] == ["plans/chapter-N-plan.md"]
+
+        empty_registry = tmp_path / "empty-registry.yaml"
+        empty_registry.write_text("concepts: []\npatterns: []\nglobs: []\n", encoding="utf-8")
+        monkeypatch.setattr("shenbi.contracts.loader.REGISTRY_PATH", empty_registry)
+
+        with pytest.raises(ContractError):
+            load_contract("shenbi-x")
+
+    def test_failed_load_is_not_cached(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _setup(
+            monkeypatch,
+            tmp_path,
+            "shenbi-x",
+            "---\nname: shenbi-x\ndescription: x\n"
+            "contract:\n  kind: artifact\n  reads: chapters/chapter-N.md\n  writes: []\n  updates: []\n"
+            "---\n\n# Body\n",
+        )
+        with pytest.raises(ContractError):
+            load_contract("shenbi-x")
+
+        skill_md = tmp_path / "shenbi-x" / "SKILL.md"
+        skill_md.write_text(_VALID_BODY, encoding="utf-8")
+        _bump_mtime(skill_md)
+        assert load_contract("shenbi-x")["reads"] == ["plans/chapter-N-plan.md"]

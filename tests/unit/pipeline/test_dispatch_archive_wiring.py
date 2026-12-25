@@ -185,7 +185,13 @@ class TestCacheManifestWiring:
 
         mock_contract = {
             "kind": OutputKind.ARTIFACT,
-            "reads": [],
+            # A cached slice is injected only for a file the contract declares.
+            "reads": [
+                "world/rules.md",
+                "truth/character_matrix.md",
+                "style/style_profile.md",
+                "truth/pending_hooks.md",
+            ],
             "writes": [_OUT],
             "updates": [],
         }
@@ -205,7 +211,7 @@ class TestCacheManifestWiring:
             shared_context=shared,
         )
         cache_entries = [e for e in manifest if e.get("source") == "cache"]
-        assert len(cache_entries) >= 3  # rules/character/style 注入（hooks 同）
+        assert len(cache_entries) == 4  # rules/character/style/hooks 四个声明切片
         for e in cache_entries:
             assert e["mode"] == "full" and e["matched_all"] is True
             assert e["path"] in raw_reads  # raw 配对（缓存值）

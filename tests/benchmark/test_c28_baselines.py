@@ -1,4 +1,4 @@
-"""C28 防回归基线三条 (spec #42 簇级验收): registry 解析 / 门禁冷启动 / 标题有界读取.
+"""C28 防回归基线四条 (spec #42 簇级验收): registry 解析 / 门禁冷启动 / 标题有界读取(冷) / 标题缓存命中(暖).
 
 These are tracking baselines (no threshold assertions) — deterministic
 thresholds live in the T1/T5 unit tests; compare console stats across runs.
@@ -43,11 +43,33 @@ def test_gate_cold_start_baseline(benchmark: Any) -> None:
 
 
 def test_title_bounded_read_baseline(benchmark: Any, tmp_path: Path) -> None:
-    """T1609: previous-titles lookup on a 112-chapter corpus
+    """T1609: COLD previous-titles lookup on a 112-chapter corpus
     (was N-1 full-text reads, now bounded 4KB prefixes).
+
+    The per-file title cache is emptied before every round, so each round
+    pays the 111 prefix reads again; the cached path has its own baseline
+    right below.
+    """
+    from shenbi.pipeline import chapter_loop
+    from shenbi.pipeline.chapter_loop import _load_previous_titles
+    from tests.pipeline.helpers.c28_corpus import expand_chapter_corpus
+
+    expand_chapter_corpus(_FIX / "multi-chapter-example", tmp_path, n=112)
+
+    def _cold_lookup() -> dict[str, int]:
+        chapter_loop._TITLE_CACHE.clear()
+        return _load_previous_titles(tmp_path, 112)
+
+    benchmark(_cold_lookup)
+
+
+def test_title_cached_lookup_baseline(benchmark: Any, tmp_path: Path) -> None:
+    """WARM previous-titles lookup on the same corpus: every chapter file is
+    unchanged since the previous call, so each costs a stat and no open.
     """
     from shenbi.pipeline.chapter_loop import _load_previous_titles
     from tests.pipeline.helpers.c28_corpus import expand_chapter_corpus
 
     expand_chapter_corpus(_FIX / "multi-chapter-example", tmp_path, n=112)
+    _load_previous_titles(tmp_path, 112)
     benchmark(lambda: _load_previous_titles(tmp_path, 112))

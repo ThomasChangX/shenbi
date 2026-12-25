@@ -157,6 +157,15 @@ def _normalize_write_item(item: Any, field: str, skill: str) -> tuple[str, dict[
 _registry_cache: dict[str, tuple[tuple[str, int, int], TruthFilesRegistry]] = {}
 _REGISTRY_CACHE_LOCK = threading.Lock()
 
+#: One slot per SKILL.md path: ``{path: (stat_key, contract)}``. The stat key
+#: carries the SKILL.md ``(mtime_ns, size)`` and, because validation resolves
+#: every path against it, the registry's ``(path, mtime_ns, size)`` — an
+#: edited registry re-validates each skill on its next load, as before the
+#: cache. The Contract instance is shared: callers only read it (audited —
+#: every load_contract call site in src/ and tools/ iterates or indexes).
+_contract_cache: dict[str, tuple[tuple[str, int, int, str, int, int], Contract]] = {}
+_CONTRACT_CACHE_LOCK = threading.Lock()
+
 
 def load_registry() -> TruthFilesRegistry:
     """Load and return the canonical file registry as a typed model.
@@ -293,13 +302,36 @@ def _validate(raw: dict[str, Any], skill: str, registry: TruthFilesRegistry) -> 
 
 
 def load_contract(skill: str) -> Contract:
-    """Load and fully validate a skill's frontmatter contract."""
+    """Load and fully validate a skill's frontmatter contract.
+
+    Cached like :func:`load_registry`: while SKILL.md and the registry keep
+    their ``(mtime_ns, size)``, repeated loads neither read nor parse the
+    file again; a change to either reloads and re-validates. A failed load is
+    never cached. The returned ``Contract`` is the shared instance.
+    """
     path = _skill_path(skill)
     if not path.exists():
         raise ContractError("skill SKILL.md not found", skill=skill)
     registry = load_registry()
+    skill_stat = path.stat()
+    registry_stat = REGISTRY_PATH.stat()
+    key = (
+        str(path),
+        skill_stat.st_mtime_ns,
+        skill_stat.st_size,
+        str(REGISTRY_PATH),
+        registry_stat.st_mtime_ns,
+        registry_stat.st_size,
+    )
+    with _CONTRACT_CACHE_LOCK:
+        cached = _contract_cache.get(str(path))
+    if cached is not None and cached[0] == key:
+        return cached[1]
     raw = read_frontmatter_contract(skill, path)
-    return _validate(raw, skill, registry)
+    contract = _validate(raw, skill, registry)
+    with _CONTRACT_CACHE_LOCK:
+        _contract_cache[str(path)] = (key, contract)
+    return contract
 
 
 def requires_independent_agent(skill: str) -> bool:

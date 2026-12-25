@@ -7,6 +7,7 @@ Route A extracts named entities deterministically from truth files.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,10 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
+from shenbi.pipeline import truth_index
 from shenbi.pipeline.truth_index import (
     IndexEntry,
+    TruthIndex,
     build_index,
     extract_entities_from_plan,
     query_index,
@@ -433,3 +436,53 @@ def test_m2_plan_reference_filter_full_form(tmp_path: Path) -> None:
     idx = build_index(p)
     result = extract_entities_from_plan(idx, "回收 CP-004")
     assert result["hooks"] == ["CP-004"]
+
+
+def _bump_mtime(path: Path) -> None:
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+
+_CACHED_BUILDER = "build_index_cached"
+
+
+def _build_index_cached(project_dir: Path) -> TruthIndex:
+    """The cached builder, fetched by name so this file also type-checks before it exists."""
+    return getattr(truth_index, _CACHED_BUILDER)(project_dir)
+
+
+class TestBuildIndexCached:
+    """build_index_cached hands back the built index until an input file changes."""
+
+    def test_unchanged_inputs_reuse_the_index_object(self, project_with_truth: Path) -> None:
+        first = _build_index_cached(project_with_truth)
+        assert _build_index_cached(project_with_truth) is first
+        assert _build_index_cached(project_with_truth) is first
+
+    def test_changed_input_file_rebuilds(self, project_with_truth: Path) -> None:
+        first = _build_index_cached(project_with_truth)
+        hooks = project_with_truth / "truth" / "pending_hooks.md"
+        hooks.write_text(
+            "---\nhooks:\n  - id: H01\n    content: sword\n"
+            "  - id: H02\n    content: dragon\n---\n# Hooks\n",
+            encoding="utf-8",
+        )
+        _bump_mtime(hooks)
+        second = _build_index_cached(project_with_truth)
+        assert second is not first
+        assert set(second.hooks) == {"H01", "H02"}
+
+    def test_added_character_card_rebuilds(self, project_with_truth: Path) -> None:
+        first = _build_index_cached(project_with_truth)
+        _write_card(project_with_truth, "villain.md", "name: Villain\n")
+        second = _build_index_cached(project_with_truth)
+        assert second is not first
+        assert "Villain" in second.characters
+
+    def test_another_project_is_never_served_the_cached_index(
+        self, project_with_truth: Path, tmp_path: Path
+    ) -> None:
+        assert _build_index_cached(project_with_truth).characters
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        assert _build_index_cached(empty).characters == {}

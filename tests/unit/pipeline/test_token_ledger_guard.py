@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from shenbi.pipeline.dispatch_helper import dispatch_via_api, print_token_summary
@@ -197,3 +198,30 @@ class TestPrintTokenSummaryReadsLedger:
 
         # A state without project_dir is a no-op, not a crash.
         print_token_summary(SimpleNamespace())
+
+    def test_supplied_summary_skips_the_ledger_parse(self, tmp_path, monkeypatch):
+        """Chapter completion parses the ledger once and hands the result down."""
+        from shenbi.cost.ledger import TokenLedger
+
+        calls = {"n": 0}
+
+        def never(self):
+            calls["n"] += 1
+            raise AssertionError("a supplied summary must not be re-parsed from the ledger")
+
+        monkeypatch.setattr(TokenLedger, "summarize", never)
+        summary = {
+            "by_skill": {
+                "supplied": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 5,
+                    "calls": 2,
+                    "total_tokens": 15,
+                }
+            }
+        }
+        # The keyword travels in a typed mapping: the parameter does not exist on the
+        # base commit, where print_token_summary always parsed the ledger itself.
+        kwargs: dict[str, Any] = {"summary": summary}
+        print_token_summary(SimpleNamespace(project_dir=str(tmp_path)), **kwargs)
+        assert calls["n"] == 0

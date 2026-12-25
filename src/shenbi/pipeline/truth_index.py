@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -414,6 +415,61 @@ def _warn_if_empty(source_file: Path, bucket: dict[str, Any], kind: str) -> None
             msg=f"{source_file.name} exists with content but index extracted "
             f"zero {kind} — parser format mismatch likely",
         )
+
+
+def _index_signature(project_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    """``(relative path, mtime_ns, size)`` of every file :func:`build_index` reads.
+
+    The inputs are the character cards, ``truth/pending_hooks.md`` and
+    ``world/rules.md``; an input that is absent (build_index reads it as
+    empty) is left out, so a file appearing or vanishing changes the key.
+    """
+    chars_dir = project_dir / "characters"
+    cards = (
+        [card for card in sorted(chars_dir.rglob("*.md")) if is_character_card(card)]
+        if chars_dir.is_dir()
+        else []
+    )
+    inputs = [
+        *cards,
+        project_dir / "truth" / "pending_hooks.md",
+        project_dir / "world" / "rules.md",
+    ]
+    signature: list[tuple[str, int, int]] = []
+    for path in inputs:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        signature.append((path.relative_to(project_dir).as_posix(), stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)
+
+
+_INDEX_CACHE_LOCK = threading.Lock()
+#: Single-cell holder dict (avoids ``global``): the last project's
+#: ``((project_dir, input signature), TruthIndex)``.
+_INDEX_CACHE: dict[str, tuple[tuple[str, tuple[tuple[str, int, int], ...]], TruthIndex]] = {}
+
+
+def build_index_cached(project_dir: Path | str) -> TruthIndex:
+    """:func:`build_index`, rebuilt only when an input file changed.
+
+    The index is keyed on the ``(path, mtime_ns, size)`` of every input
+    :func:`build_index` reads, so within one process an unchanged project
+    reuses the index instead of re-reading and re-parsing its cards. One
+    project is remembered. The returned ``TruthIndex`` is the shared
+    instance; its callers only read it.
+    """
+    root = Path(project_dir)
+    key = (str(root), _index_signature(root))
+    with _INDEX_CACHE_LOCK:
+        cached = _INDEX_CACHE.get("entry")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    index = build_index(root)
+    with _INDEX_CACHE_LOCK:
+        _INDEX_CACHE["entry"] = (key, index)
+    return index
 
 
 def query_index(

@@ -15,6 +15,23 @@ log = get_logger(__name__)
 _SCORER_SHELL_KEYS = {"current_scorer_agent", "scoring_history"}
 
 
+def _ledger_has_content(ledger: Path) -> bool:
+    """Whether the token ledger holds a non-whitespace character.
+
+    The test is the old ``read_text().strip()`` one, but the file is read one
+    character at a time and abandoned at the first non-whitespace character:
+    however long a filled ledger is, this costs one character — the token
+    summary that follows this check still parses the whole ledger. Only an
+    empty or all-whitespace ledger is read to its end. A decode error
+    propagates as it did from ``read_text``.
+    """
+    with ledger.open("r", encoding="utf-8") as handle:
+        while char := handle.read(1):
+            if not char.isspace():
+                return True
+    return False
+
+
 def check_product_contracts(project_dir: Path) -> list[str]:
     """Detect product-contract violations (z11 F1309/F1313).
 
@@ -34,7 +51,7 @@ def check_product_contracts(project_dir: Path) -> list[str]:
                 violations.append("progress.json: scorer-only shell, no progress fields (F1309)")
         ledger = project_dir / "cost" / "token-ledger.jsonl"
         try:
-            ledger_empty = not ledger.exists() or not ledger.read_text(encoding="utf-8").strip()
+            ledger_empty = not _ledger_has_content(ledger)
         except OSError:
             ledger_empty = True
         if ledger_empty:
