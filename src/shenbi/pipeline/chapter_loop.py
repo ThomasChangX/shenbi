@@ -396,8 +396,28 @@ def committed_chapter_anchor(project_dir: Path) -> int:
     return anchor
 
 
-def _filter_completed_audit_tasks(tasks: list[ReviewTask], project_dir: Path) -> list[ReviewTask]:
-    """C30 F377 + spec #109 T5: drop audit tasks whose outputs all exist AND are valid.
+def _wave_owed_paths(task: ReviewTask, chapter: int, wave_chapters: list[int]) -> list[str]:
+    """Products one dispatch of *task* owes the wave (spec #72 T9).
+
+    A bundle skill writes its follower reports only when the bundle has a
+    follower; otherwise it owes the chapter's own reports only.
+    """
+    if chapter + 1 in wave_chapters:
+        return list(task.all_output_paths())
+    return chapter_output_paths(chapter, task.skill)
+
+
+def _filter_completed_audit_tasks(
+    tasks: list[ReviewTask], project_dir: Path, wave_chapters: list[int] | None = None
+) -> list[ReviewTask]:
+    """C30 F377 + spec #109 T5: drop audit tasks whose owed outputs all exist AND are valid.
+
+    Owed outputs are the products the task's bundle owes (``_wave_owed_paths``).
+    The full declared set carries the follower-chapter paths of a grouped
+    contract, which a singleton wave never lands: judged by those, every task
+    of a singleton wave went back to dispatch on each re-entry. *wave_chapters*
+    defaults to the task's bundle read from the project; a task carrying no
+    leader chapter cannot be judged and is kept.
 
     Existence alone marked starved/invalid follower products complete — the
     resume path never re-dispatched them (147/588 vol1 evidence). Validity =
@@ -406,14 +426,24 @@ def _filter_completed_audit_tasks(tasks: list[ReviewTask], project_dir: Path) ->
     crash — the re-check is the deterministic bottom line).
     """
     from shenbi.pipeline.llm_output_integrity import check_audit_starve_verdict
+    from shenbi.pipeline.parallel_dispatch import task_path_context
 
     out: list[ReviewTask] = []
     for t in tasks:
-        paths = [project_dir / p for p in t.all_output_paths()]
+        context = task_path_context(t)
+        if context is None or context.chapter is None:
+            out.append(t)
+            continue
+        chapter = context.chapter
+        bundle = (
+            wave_chapters if wave_chapters is not None else bundle_chapters(project_dir, chapter)
+        )
+        owed = _wave_owed_paths(t, chapter, bundle)
+        paths = [project_dir / p for p in owed]
         if not all(p.exists() for p in paths):
             out.append(t)
             continue
-        if _fail_findings_for_reports(list(t.all_output_paths()), project_dir) or any(
+        if _fail_findings_for_reports(owed, project_dir) or any(
             check_audit_starve_verdict(p) for p in paths
         ):
             out.append(t)  # invalid product → re-dispatch with full inputs
@@ -4103,6 +4133,11 @@ def dispatch_serial_reviews(
 ) -> list[DispatchResult]:
     """Dispatch WRITE_SHARED review skills one at a time (no concurrency).
 
+    A member whose owed products are all on disk and valid is not dispatched:
+    the concurrent wave's completion filter (``_filter_completed_audit_tasks``)
+    applies here too. Only dispatched members return a result, so a caller
+    that pairs results with tasks hands in the filtered list.
+
     Reuses parallel_dispatch.dispatch_with_retry so serial members get the
     SAME failure semantics as concurrent-wave members: every exception is
     caught and wrapped into a failed DispatchResult (never allowed to crash
@@ -4117,7 +4152,7 @@ def dispatch_serial_reviews(
     )
 
     results: list[DispatchResult] = []
-    for t in serial_tasks:
+    for t in _filter_completed_audit_tasks(serial_tasks, project_dir):
         log.info(
             "serial_review_dispatch",
             skill=t.skill,
@@ -4377,7 +4412,10 @@ def _run_audit_wave_step(
     core_tasks = [t for t in core_tasks if _keep_task(t)]
     core_wave, core_serial = _partition_review_wave(core_tasks)
 
-    core_wave = _filter_completed_audit_tasks(core_wave, project_dir)
+    core_wave = _filter_completed_audit_tasks(core_wave, project_dir, wave_chapters)
+    # The close pairs results with these lists one by one, and the serial
+    # dispatcher drops completed members itself: hand it the filtered list.
+    core_serial = _filter_completed_audit_tasks(core_serial, project_dir, wave_chapters)
     core_results: list[DispatchResult] = []
     if core_wave:
         log.info("parallel_review_wave1_start", chapter=chapter, count=len(core_wave))
@@ -4416,7 +4454,8 @@ def _run_audit_wave_step(
             state.add_audit_result(n, "cascade_skipped", sorted(set(cascade_skipped)))
     genre_wave, genre_serial = _partition_review_wave(genre_tasks)
 
-    genre_wave = _filter_completed_audit_tasks(genre_wave, project_dir)
+    genre_wave = _filter_completed_audit_tasks(genre_wave, project_dir, wave_chapters)
+    genre_serial = _filter_completed_audit_tasks(genre_serial, project_dir, wave_chapters)
     genre_results: list[DispatchResult] = []
     if genre_wave:
         log.info("parallel_review_wave2_start", chapter=chapter, count=len(genre_wave))
@@ -4443,18 +4482,13 @@ def _run_audit_wave_step(
             log.warning("parallel_wave_g3_failed", chapter=chapter, skill=rec["skill"])
 
     # G4: every core and genre report, over the files the skill owes for this
-    # chapter (the wave ran no gate — only the serial step loop did). A
-    # bundle skill writes its follower reports only when the bundle has one.
+    # chapter (the wave ran no gate — only the serial step loop did).
     # chapter/phase record each verdict in the gate manifest. A verdict other
     # than PASS is disclosed here and in the manifest only — it does not hold
     # the cursor: a G4-failed product is not re-dispatched on retry, so
     # holding would only spend the retry budget before escalating.
     for task in core_tasks + genre_tasks:
-        _files = (
-            list(task.all_output_paths())
-            if chapter + 1 in wave_chapters
-            else chapter_output_paths(chapter, task.skill)
-        )
+        _files = _wave_owed_paths(task, chapter, wave_chapters)
         _g4 = run_gate_g4(task.skill, _files, project_dir, chapter=chapter, phase="chapter_loop")
         if gate_passed(_g4):
             continue
