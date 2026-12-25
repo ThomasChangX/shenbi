@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 if TYPE_CHECKING:
     from shenbi.pipeline.dispatch_helper import DispatchResult
@@ -427,8 +427,53 @@ def audit_products_complete(project_dir: Path, paths: list[str]) -> bool:
     return not any(check_audit_starve_verdict(p) for p in files)
 
 
+# Where a core audit stands on the corrective re-dispatch its report owes after
+# failing G4 in the audit wave: ``owed`` until that re-dispatch is judged,
+# ``spent`` once it failed again and the wave escalated. The wave records the
+# phase, per chapter, under ``audit_results["g4_redispatch_<phase>"]`` as a
+# list of skill names (the shape ``cascade_skipped`` uses). Durable like the
+# rest of the chapter state; unlike the retry counters it survives an
+# escalation.
+_G4Redispatch = Literal["owed", "spent"]
+_G4_REDISPATCH_PHASES: tuple[_G4Redispatch, ...] = get_args(_G4Redispatch)
+
+
+def _g4_redispatch_phase(state: PipelineState, chapter: int, skill: str) -> _G4Redispatch | None:
+    """A core audit's gate-corrective re-dispatch phase for *chapter*, or None.
+
+    The one judgement of whether an audit owes a re-dispatch its products
+    cannot show: the completion filter and the wave's read pre-check both ask
+    here.
+    """
+    cs = state.chapter_loop.chapter_states.get(str(chapter))
+    results = cs.audit_results if cs is not None else {}
+    return next(
+        (p for p in _G4_REDISPATCH_PHASES if skill in (results.get(f"g4_redispatch_{p}") or [])),
+        None,
+    )
+
+
+def _mark_g4_redispatch(
+    state: PipelineState, chapter: int, skill: str, phase: _G4Redispatch | None
+) -> None:
+    """Move the core audit to *phase*; None clears it."""
+    results = _get_chapter_state(state, chapter).audit_results
+    for name in _G4_REDISPATCH_PHASES:
+        key = f"g4_redispatch_{name}"
+        skills = [s for s in (results.get(key) or []) if s != skill]
+        if name == phase:
+            skills.append(skill)
+        if skills:
+            results[key] = skills
+        else:
+            results.pop(key, None)
+
+
 def _filter_completed_audit_tasks(
-    tasks: list[ReviewTask], project_dir: Path, wave_chapters: list[int] | None = None
+    tasks: list[ReviewTask],
+    project_dir: Path,
+    wave_chapters: list[int] | None = None,
+    state: PipelineState | None = None,
 ) -> list[ReviewTask]:
     """C30 F377 + spec #109 T5: drop audit tasks whose owed outputs all exist AND are valid.
 
@@ -444,6 +489,10 @@ def _filter_completed_audit_tasks(
     journal-derived FAIL findings (revalidated) OR a fresh starve-verdict
     re-check of the on-disk file (the journal may be absent/torn after a
     crash — the re-check is the deterministic bottom line).
+
+    Given *state*, a core audit that owes its gate-corrective re-dispatch is
+    kept whatever its products say: the report on disk is the one that failed
+    (``_g4_redispatch_phase``).
     """
     from shenbi.pipeline.parallel_dispatch import task_path_context
 
@@ -454,6 +503,9 @@ def _filter_completed_audit_tasks(
             out.append(t)
             continue
         chapter = context.chapter
+        if state is not None and _g4_redispatch_phase(state, chapter, t.skill) == "owed":
+            out.append(t)  # the report on disk failed the gate: one corrective re-dispatch
+            continue
         bundle = (
             wave_chapters if wave_chapters is not None else bundle_chapters(project_dir, chapter)
         )
@@ -463,13 +515,18 @@ def _filter_completed_audit_tasks(
 
 
 def _wave_dispatches_skill(
-    project_dir: Path, skill: str, chapter: int, wave_chapters: list[int]
+    project_dir: Path,
+    skill: str,
+    chapter: int,
+    wave_chapters: list[int],
+    state: PipelineState | None = None,
 ) -> bool:
     """Whether an audit wave entered at *chapter* dispatches *skill*.
 
     The completion filter judged by skill name. The wave builds one task per
     skill from the skill's declared report paths led by its convention path;
-    the filter is asked about that task.
+    the filter is asked about that task. *state* lets the filter see a core
+    audit that owes its gate-corrective re-dispatch.
     """
     from shenbi.pipeline.audit_layer import audit_report_paths, audit_suffix
     from shenbi.pipeline.parallel_dispatch import ReviewTask
@@ -481,7 +538,7 @@ def _wave_dispatches_skill(
         output_path=f"audits/chapter-{chapter}-{audit_suffix(skill)}.md",
         output_paths=audit_report_paths(chapter, skill),
     )
-    return bool(_filter_completed_audit_tasks([task], project_dir, wave_chapters))
+    return bool(_filter_completed_audit_tasks([task], project_dir, wave_chapters, state))
 
 
 def _record_drift_warnings(state: PipelineState, project_dir: Path, n: int) -> bool:
@@ -656,6 +713,11 @@ _LAST_AUDIT_IDX = max(i for i, s in enumerate(CHAPTER_STEPS) if s.is_audit)
 CORE_AUDITS = ["group-factual", "group-character", "group-craft", "group-plan", "sensitivity"]
 
 ALWAYS_RUN = {"resonance"}
+
+#: The audits whose report owes one corrective re-dispatch when it fails G4 in
+#: the audit wave (short names, as ``_audit_short_name`` gives them). Every
+#: other audit's gate verdict is disclosed only.
+G4_REDISPATCH_AUDITS = frozenset(CORE_AUDITS) | ALWAYS_RUN
 
 CASCADABLE_AUDITS = [
     "dialogue",
@@ -4176,7 +4238,8 @@ def dispatch_serial_reviews(
 
     A member whose owed products are all on disk and valid is not dispatched:
     the concurrent wave's completion filter (``_filter_completed_audit_tasks``)
-    applies here too. Only dispatched members return a result, so a caller
+    applies here too, *state* included — a member that owes its gate-corrective
+    re-dispatch goes. Only dispatched members return a result, so a caller
     that pairs results with tasks hands in the filtered list.
 
     Reuses parallel_dispatch.dispatch_with_retry so serial members get the
@@ -4193,7 +4256,7 @@ def dispatch_serial_reviews(
     )
 
     results: list[DispatchResult] = []
-    for t in _filter_completed_audit_tasks(serial_tasks, project_dir):
+    for t in _filter_completed_audit_tasks(serial_tasks, project_dir, state=state):
         log.info(
             "serial_review_dispatch",
             skill=t.skill,
@@ -4396,9 +4459,9 @@ def _run_audit_wave_step(
         # audit-T5 M1: cascade 跳过的技能不会派发——其缺读不拦整波。
         if should_skip_audit(_audit_short_name(_skill), audit_history, current_chapter=chapter):
             continue
-        # 这一波不会派发的技能（束里该有的产物齐全且有效——完成过滤的同一判法），
-        # 其缺读同样不拦整波；产物缺失或无效的技能照旧逐章查缺读。
-        if not _wave_dispatches_skill(project_dir, _skill, chapter, wave_chapters):
+        # 这一波不会派发的技能（束里该有的产物齐全且有效、也不欠 G4 矫正重派——完成过滤
+        # 的同一判法），其缺读同样不拦整波；要重派的技能照旧逐章查缺读。
+        if not _wave_dispatches_skill(project_dir, _skill, chapter, wave_chapters, state=state):
             continue
         _gaps = {
             gap
@@ -4434,11 +4497,21 @@ def _run_audit_wave_step(
             )
         return f"Execute {skill} for chapter {chapter}. Project dir: {project_dir}"
 
+    def _core_prompt(skill: str) -> str:
+        # A skill that carries corrective feedback for this chapter — its
+        # report failed the gate — gets it through the serial dispatch path's
+        # one implementation; any other keeps the prompt as built. Built here,
+        # on the main thread: the injection mutates state.
+        prompt = _cluster_prompt(skill)
+        if state.get_retry_feedback(_retry_key(chapter, skill)):
+            return _append_feedback_injections(prompt, state, chapter, skill, project_dir)
+        return prompt
+
     core_tasks = [
         ReviewTask(
             skill=skill,
             project_dir=project_dir,
-            prompt=_cluster_prompt(skill),
+            prompt=_core_prompt(skill),
             output_path=f"audits/chapter-{chapter}-{audit_suffix(skill)}.md",
             # contract-derived writes (grouped skills produce several
             # per-dimension reports; the convention single path is a
@@ -4452,10 +4525,10 @@ def _run_audit_wave_step(
     core_tasks = [t for t in core_tasks if _keep_task(t)]
     core_wave, core_serial = _partition_review_wave(core_tasks)
 
-    core_wave = _filter_completed_audit_tasks(core_wave, project_dir, wave_chapters)
+    core_wave = _filter_completed_audit_tasks(core_wave, project_dir, wave_chapters, state)
     # The close pairs results with these lists one by one, and the serial
     # dispatcher drops completed members itself: hand it the filtered list.
-    core_serial = _filter_completed_audit_tasks(core_serial, project_dir, wave_chapters)
+    core_serial = _filter_completed_audit_tasks(core_serial, project_dir, wave_chapters, state)
     core_results: list[DispatchResult] = []
     if core_wave:
         log.info("parallel_review_wave1_start", chapter=chapter, count=len(core_wave))
@@ -4512,40 +4585,13 @@ def _run_audit_wave_step(
 
     # Consolidate all results
     all_results = core_results + genre_results
-    # F345: G3 scoring independence for audit skills riding the parallel
-    # wave / serial reviews (the step-loop G3 at review-resonance only covers the
-    # serial chapter-step path). Recorded per-skill into the gate manifest.
-    for rec in _g3_parallel_wave(
-        [t.skill for t in core_tasks + genre_tasks], project_dir, chapter=chapter
-    ):
-        if not gate_passed(rec["g3"]):
-            log.warning("parallel_wave_g3_failed", chapter=chapter, skill=rec["skill"])
 
-    # G4: every core and genre report, over the files the skill owes for this
-    # chapter (the wave ran no gate — only the serial step loop did).
-    # chapter/phase record each verdict in the gate manifest. A verdict other
-    # than PASS is disclosed here and in the manifest only — it does not hold
-    # the cursor: a G4-failed product is not re-dispatched on retry, so
-    # holding would only spend the retry budget before escalating.
-    for task in core_tasks + genre_tasks:
-        _files = _wave_owed_paths(task, chapter, wave_chapters)
-        _g4 = run_gate_g4(task.skill, _files, project_dir, chapter=chapter, phase="chapter_loop")
-        if gate_passed(_g4):
-            continue
-        _emit = log.error if _g4.get("status") == GateStatus.FAIL else log.warning
-        _emit(
-            "parallel_wave_g4_failed",
-            chapter=chapter,
-            skill=task.skill,
-            status=_g4.get("status"),
-            must_fix=_g4.get("must_fix", []),
-        )
-
-    # Record review steps as done — EXCEPT those
-    # whose dispatch failed (fixcheck ch2: the character group failed on
+    # A dispatch that failed (fixcheck ch2: the character group failed on
     # persistent length truncation, was marked done anyway, and resume
     # never re-dispatched it — a whole audit dimension vanished silently
-    # while the chapter proceeded to checkpoint).
+    # while the chapter proceeded to checkpoint) and an invalid product each
+    # hold the cursor through their own failure path below, so the step stays
+    # undone and no gate verdict of this entry is read over their products.
     _failed_audit_skills = {
         task.skill
         for task, result in zip(
@@ -4570,7 +4616,92 @@ def _run_audit_wave_step(
         if step.is_audit
         and _fail_findings_for_reports(audit_report_paths(chapter, step.skill), project_dir)
     }
-    _not_done = _failed_audit_skills | _invalid_audit_skills
+    _undone_by_dispatch = _failed_audit_skills | _invalid_audit_skills
+
+    # F345: G3 scoring independence for audit skills riding the parallel
+    # wave / serial reviews (the step-loop G3 at review-resonance only covers the
+    # serial chapter-step path). Recorded per-skill into the gate manifest.
+    for rec in _g3_parallel_wave(
+        [t.skill for t in core_tasks + genre_tasks], project_dir, chapter=chapter
+    ):
+        if not gate_passed(rec["g3"]):
+            log.warning("parallel_wave_g3_failed", chapter=chapter, skill=rec["skill"])
+
+    # G4: every core and genre report, over the files the skill owes for this
+    # chapter (the wave ran no gate — only the serial step loop did).
+    # chapter/phase record each verdict in the gate manifest.
+    #
+    # A verdict other than PASS is disclosed here and in the manifest. A FAIL
+    # of a core audit's report moreover owes that audit one corrective
+    # re-dispatch: the must_fix goes into the skill's retry feedback, the
+    # task stays undone and the cursor stays on the wave, so the next entry
+    # re-dispatches it with that feedback, charged to the step's durable
+    # retry budget. A FAIL of that re-dispatch escalates instead, and the
+    # audit is never dispatched again for the chapter. A WARN on the report of
+    # that re-dispatch accepts the report and settles the re-dispatch.
+    _g4_held: list[tuple[ChapterStep, list[str]]] = []
+    _g4_escalate: ChapterStep | None = None
+    for task in core_tasks + genre_tasks:
+        _files = _wave_owed_paths(task, chapter, wave_chapters)
+        _g4 = run_gate_g4(task.skill, _files, project_dir, chapter=chapter, phase="chapter_loop")
+        _rk = _retry_key(chapter, task.skill)
+        _core = _audit_short_name(task.skill) in G4_REDISPATCH_AUDITS
+        _shadow_remaining: list[str] | None = None
+        if _core:
+            # Shadow demotion before the verdict, as the serial step loop does.
+            _g4, _shadow_remaining = _shadow_route_g4(
+                state, project_dir, _g4, chapter=chapter, skill=task.skill, rk=_rk
+            )
+            if gate_passed(_g4):
+                _clear_retry_feedback(state, _rk)
+                _mark_g4_redispatch(state, chapter, task.skill, None)
+                continue
+        if gate_passed(_g4):
+            continue
+        _emit = log.error if _g4.get("status") == GateStatus.FAIL else log.warning
+        _emit(
+            "parallel_wave_g4_failed",
+            chapter=chapter,
+            skill=task.skill,
+            status=_g4.get("status"),
+            must_fix=_g4.get("must_fix", []),
+        )
+        if not _core or task.skill in _undone_by_dispatch:
+            # A genre audit's FAIL is disclosed only; a dispatch that failed or
+            # a product the journal holds invalid is held by its own failure
+            # path below — this verdict read no report of this entry.
+            continue
+        if _g4.get("status") != GateStatus.FAIL:
+            # A WARN discloses the report and holds nothing. On the report of
+            # the corrective re-dispatch it accepts that report: the re-dispatch
+            # is settled, so a later entry judges the audit by its products and
+            # dispatches it no more.
+            if _g4_redispatch_phase(state, chapter, task.skill) == "owed":
+                _mark_g4_redispatch(state, chapter, task.skill, None)
+            continue
+        _must_fix = list(
+            _shadow_remaining if _shadow_remaining is not None else _g4.get("must_fix", [])
+        )
+        _hard = _classify_g4_failures(_must_fix)[0] or ["G4.generic_failure: (no must_fix details)"]
+        _step = next(s for s in CHAPTER_STEPS if s.skill == task.skill)
+        if _g4_redispatch_phase(state, chapter, task.skill) is not None:
+            # The corrective re-dispatch failed too — or its escalation is
+            # resolved and the report on disk still fails: escalate, never
+            # re-dispatch.
+            _mark_g4_redispatch(state, chapter, task.skill, "spent")
+            _g4_escalate = _g4_escalate or _step
+            continue
+        state.set_retry_feedback(_rk, accumulate_retry_feedback(state, _rk, _hard))
+        _mark_g4_redispatch(state, chapter, task.skill, "owed")
+        _record_retry(state, chapter, task.skill)  # spec #83 T4 口径a
+        _g4_held.append((_step, _hard))
+
+    # Record review steps as done — EXCEPT those that stay undone: a failed
+    # dispatch, an invalid product, a gate FAIL that owes its corrective
+    # re-dispatch, or one that spent it.
+    _not_done = _undone_by_dispatch | {step.skill for step, _items in _g4_held}
+    if _g4_escalate is not None:
+        _not_done.add(_g4_escalate.skill)
     for i in range(_FIRST_AUDIT_IDX, _LAST_AUDIT_IDX + 1):
         if i < len(CHAPTER_STEPS) and CHAPTER_STEPS[i].skill not in _not_done:
             state.add_step_done(chapter, CHAPTER_STEPS[i].skill)
@@ -4612,11 +4743,40 @@ def _run_audit_wave_step(
             bool(result.success), hard, list(task.all_output_paths()), project_dir
         )
 
+    # A core audit whose gate FAIL owes its corrective re-dispatch is held
+    # through the serial step's failure path: the attempt is charged to the
+    # step's durable retry budget, and the next entry re-dispatches it with
+    # the feedback. One whose re-dispatch failed too escalates instead, the
+    # review handed the feedback as its failure details.
+    for _step, _hard in _g4_held:
+        if _handle_failure(state, _step, chapter, "g4", project_dir):
+            return True
+        _emit_retry_event(
+            project_dir,
+            chapter=chapter,
+            skill=_step.skill,
+            reason={"kind": "g4_hard", "check_ids": list(_hard)},
+            loop_id=state.chapter_loop.retry_budget_consumed.get(
+                _retry_key(chapter, _step.skill), 0
+            ),
+        )
+    if _g4_escalate is not None:
+        return _escalate_step_failure(
+            state,
+            _g4_escalate,
+            chapter,
+            "g4",
+            state.increment_retry(chapter, _g4_escalate.skill),
+            project_dir,
+        )
+
     # A core audit that failed to dispatch or left an invalid product holds
     # the cursor on the wave: no per-n close, no revision step. The
     # retry/escalation path is the serial step's. Genre-circle audits are
     # not fixed steps — a failure there stays disclosed in the consolidation.
-    _blocked = next((s for s in CHAPTER_STEPS if s.is_audit and s.skill in _not_done), None)
+    _blocked = next(
+        (s for s in CHAPTER_STEPS if s.is_audit and s.skill in _undone_by_dispatch), None
+    )
     if _blocked is not None:
         _dispatch_failed = _blocked.skill in _failed_audit_skills
         _failed_result = (
@@ -4645,6 +4805,8 @@ def _run_audit_wave_step(
                 else None
             ),
         )
+    if _g4_held:
+        return False  # the cursor stays on the wave until the gate passes
 
     state.chapter_loop.step_index = _LAST_AUDIT_IDX + 1
     state.chapter_loop.current_step = ""

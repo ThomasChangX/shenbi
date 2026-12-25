@@ -12,6 +12,7 @@ then escalate.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, NamedTuple
 from unittest.mock import patch
@@ -993,8 +994,8 @@ def test_serial_last_audit_step_no_longer_runs_the_audit_close(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Audit-wave gates: G4 on every core + genre report. A failed dispatch or an
-# invalid product keeps the cursor; a failed gate does not.
+# Audit-wave gates: G4 on every core + genre report. A failed dispatch, an
+# invalid product and a core report that fails its gate keep the cursor.
 # ---------------------------------------------------------------------------
 
 
@@ -1033,51 +1034,84 @@ def test_wave_g4_verdicts_land_in_the_gate_manifest(tmp_path):
 
 @pytest.mark.parametrize(
     ("verdict", "level"),
-    [("FAIL", "error"), ("WARN", "warning"), ("PASS", None)],
-    ids=["fail", "warn", "pass"],
+    [("WARN", "warning"), ("PASS", None)],
+    ids=["warn", "pass"],
 )
 def test_core_report_g4_verdict_is_recorded_and_the_cursor_advances(tmp_path, verdict, level):
-    """A core report's G4 verdict lands in the gate manifest and the log.
-
-    Only a failed dispatch or an invalid product holds the cursor: a report
-    that fails its gate is neither, so the wave moves on to the revision step.
+    """A core report's PASS or WARN G4 verdict lands in the gate manifest and
+    the log, and the wave moves on to the revision step.
     """
     from structlog.testing import capture_logs
 
     failing = "shenbi-review-group-craft"
     state = _wave_state(tmp_path, 1)
-    if verdict == "FAIL":
-        # the real gate over the six core audits' reports on disk, one
-        # dimension report too short for the generic check
-        (tmp_path / "audits").mkdir()
-        for skill in _CORE_AUDIT_SKILLS:
-            text = _RESONANCE_REPORT if skill == "shenbi-review-resonance" else _CLEAN_REPORT
-            for leader in (p for p in audit_report_paths(1, skill) if "chapter-1-" in p):
-                (tmp_path / leader).write_text(text, encoding="utf-8")
-        short = next(p for p in audit_report_paths(1, failing) if "chapter-1-" in p)
-        (tmp_path / short).write_text("略。\n", encoding="utf-8")
 
     def _warn(skill, files, pd, chapter=None, phase=None):
         return (
             {"status": "WARN", "checks": [], "must_fix": []} if skill == failing else dict(_G4_PASS)
         )
 
-    wave_g4: dict[str, Any] = {"FAIL": "real", "WARN": _warn, "PASS": None}
+    wave_g4: dict[str, Any] = {"WARN": _warn, "PASS": None}
     with capture_logs() as logs:
         run = _drive_audit_wave(state, tmp_path, wave_g4=wave_g4[verdict])
 
-    # the cursor is on the revision step whatever the gate said
     assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
     assert run.reached is False
     entries = [
         e for e in logs if e["event"] == "parallel_wave_g4_failed" and e.get("skill") == failing
     ]
     assert [e["log_level"] for e in entries] == ([level] if level else [])
-    if verdict == "FAIL":
-        recorded = get_gate_result(tmp_path, "chapter_loop", 1, failing, "G4")
-        assert recorded is not None, "the failing skill's report never reached G4"
-        assert gate_passed(recorded) is False
-        assert any("too_short" in str(item) for item in recorded.get("must_fix", [])), recorded
+
+
+def test_core_report_g4_fail_holds_the_cursor_and_escalates_after_the_redispatch(tmp_path):
+    """A core report that fails its gate is re-dispatched once, not disclosed and forgotten.
+
+    The real gate over the six core audits' reports on disk, one dimension
+    report too short for the generic check. Every report is on disk, so the
+    first entry dispatches nothing: the FAIL holds the cursor, the audit owes
+    one re-dispatch, and the attempt is charged to its durable retry budget.
+    The re-dispatch leaves the same short report on disk: the second FAIL
+    escalates, and the gate manifest holds both verdicts.
+    """
+    from structlog.testing import capture_logs
+
+    failing = "shenbi-review-group-craft"
+    state = _wave_state(tmp_path, 1)
+    (tmp_path / "audits").mkdir()
+    for skill in _CORE_AUDIT_SKILLS:
+        text = _RESONANCE_REPORT if skill == "shenbi-review-resonance" else _CLEAN_REPORT
+        for leader in (p for p in audit_report_paths(1, skill) if "chapter-1-" in p):
+            (tmp_path / leader).write_text(text, encoding="utf-8")
+    short = next(p for p in audit_report_paths(1, failing) if "chapter-1-" in p)
+    (tmp_path / short).write_text("略。\n", encoding="utf-8")
+
+    with capture_logs() as logs:
+        run = _drive_audit_wave(state, tmp_path, wave_g4="real")
+
+    assert run.wave_skills == []
+    assert state.chapter_loop.step_index == _FIRST_AUDIT_IDX
+    assert run.reached is False
+    assert state.pending_checkpoint.type is CheckpointType.NONE
+    key = "ch1-shenbi-review-group-craft"
+    assert state.chapter_loop.retry_budget_consumed == {key: 1}
+    entries = [
+        e for e in logs if e["event"] == "parallel_wave_g4_failed" and e.get("skill") == failing
+    ]
+    assert [e["log_level"] for e in entries] == ["error"]
+    recorded = get_gate_result(tmp_path, "chapter_loop", 1, failing, "G4")
+    assert recorded is not None, "the failing skill's report never reached G4"
+    assert gate_passed(recorded) is False
+    assert any("too_short" in str(item) for item in recorded.get("must_fix", [])), recorded
+
+    again = _drive_audit_wave(state, tmp_path, wave_g4="real")
+
+    assert again.wave_skills == [failing]
+    assert again.reached is True
+    assert state.pending_checkpoint.type is CheckpointType.ESCALATION
+    assert failing in (state.pending_checkpoint.context or "")
+    manifest = json.loads((tmp_path / "pipeline-manifest.json").read_text(encoding="utf-8"))
+    verdicts = manifest["gates"]["chapter_loop"]["1"][failing]["G4"]
+    assert [verdict["result"]["status"] for verdict in verdicts] == ["FAIL", "FAIL"]
 
 
 def test_failed_core_audit_keeps_the_cursor_on_the_wave_and_retries(tmp_path):
