@@ -85,7 +85,10 @@ class TestSuppliedSummary:
 
 
 class TestAvgG3ScoreLookup:
-    """The best-effort score lookup stays out of the project tree's deep directories."""
+    """The best-effort score lookup covers the project root, its immediate
+    subdirectories and ``<sub>/t1-reports/`` (the dispatcher's layout), and
+    never walks the project tree with ``**``.
+    """
 
     @staticmethod
     def _seed(tmp_path: Path) -> None:
@@ -101,11 +104,46 @@ class TestAvgG3ScoreLookup:
         out = render_report(tmp_path)
         assert "avg_g3_score=70.0" in out
 
-    def test_score_file_deeper_than_one_directory_is_not_walked(self, tmp_path: Path):
+    @pytest.mark.parametrize(
+        "round_dir",
+        [
+            pytest.param("", id="round_dir_is_the_project"),
+            pytest.param("round-1", id="round_dir_one_level_under_the_project"),
+        ],
+    )
+    def test_score_file_in_the_dispatcher_layout_is_found(self, tmp_path: Path, round_dir: str):
+        """The dispatcher writes score files under ``<round_dir>/t1-reports/``.
+
+        The round directory is the project or sits one level under it. The
+        latter is what a one-level scope dropped; the old recursive glob found
+        it.
+        """
         self._seed(tmp_path)
-        deep = tmp_path / "a" / "b" / "c"
-        deep.mkdir(parents=True)
-        (deep / "g3-score.json").write_text(json.dumps({"final_score": 80}), encoding="utf-8")
+        reports = tmp_path / round_dir / "t1-reports"
+        reports.mkdir(parents=True)
+        (reports / "shenbi-chapter-drafting-generative-scores-subagent.json").write_text(
+            json.dumps({"final_score": 80}), encoding="utf-8"
+        )
+        (reports / "shenbi-review-anti-ai-bug-hunt-scores-subagent.json").write_text(
+            json.dumps({"score": 60}), encoding="utf-8"
+        )
+        out = render_report(tmp_path)
+        assert "Cost per quality point" in out
+        assert "avg_g3_score=70.0" in out
+
+    @pytest.mark.parametrize(
+        "relative",
+        [
+            pytest.param("a/b/g3-score.json", id="three_directories_down"),
+            pytest.param("a/b/t1-reports/g3-score.json", id="dispatcher_layout_two_levels_down"),
+        ],
+    )
+    def test_score_file_beyond_the_bounded_scope_is_not_walked(self, tmp_path: Path, relative: str):
+        """One level deeper than the scope is not searched, dispatcher layout or not."""
+        self._seed(tmp_path)
+        deep = tmp_path / relative
+        deep.parent.mkdir(parents=True)
+        deep.write_text(json.dumps({"final_score": 80}), encoding="utf-8")
         out = render_report(tmp_path)
         assert "Cost per quality point" not in out
 

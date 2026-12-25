@@ -7,8 +7,11 @@ Integrates Route A (entity index), Route B (embedding search), Route C
 
 from __future__ import annotations
 
+import builtins
+import io
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -445,6 +448,11 @@ class TestIndexReuse:
         )
         (p / "world").mkdir()
         (p / "world" / "rules.md").write_text("## R1: Magic exists\n", encoding="utf-8")
+        (p / "chapters").mkdir()
+        for n in (1, 2, 3):
+            (p / "chapters" / f"chapter-{n}.md").write_text(
+                f"# 第{n}章 · 标题{n}\n正文。\n", encoding="utf-8"
+            )
         return p
 
     @staticmethod
@@ -481,6 +489,43 @@ class TestIndexReuse:
         assert reads == after_first, "unchanged inputs must not be re-read for the index"
         assert [s.source for s in second.sections] == [s.source for s in first.sections]
         assert "route-a:Hero" in [s.source for s in second.sections]
+
+    @staticmethod
+    def _count_chapter_opens(monkeypatch: pytest.MonkeyPatch, p: Path) -> dict[str, int]:
+        """Count the file objects opened under ``<p>/chapters``, whatever the read style."""
+        chapters = p / "chapters"
+        opened: dict[str, int] = {}
+        real_open = io.open
+
+        def counting_open(file: Any, *a: Any, **k: Any) -> Any:
+            if isinstance(file, (str, os.PathLike)) and Path(file).is_relative_to(chapters):
+                name = Path(file).name
+                opened[name] = opened.get(name, 0) + 1
+            return real_open(file, *a, **k)
+
+        monkeypatch.setattr(io, "open", counting_open)
+        monkeypatch.setattr(builtins, "open", counting_open)
+        return opened
+
+    def test_second_assembly_opens_no_chapter_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The second assemble_context opens no chapter file.
+
+        Chapter files are not index inputs, so the first call opens none
+        either; the second call, served from the reused index, inherits that.
+        The count is taken at ``io.open``: ``read_text`` and ``open().read()``
+        both show up.
+        """
+        p = self._project(tmp_path / "project")
+        opened = self._count_chapter_opens(monkeypatch, p)
+
+        assemble_context(p, "plans/chapter-1-plan.md")
+        after_first = dict(opened)
+        assemble_context(p, "plans/chapter-1-plan.md")
+
+        assert after_first == {}, after_first
+        assert opened == after_first, opened
 
     def test_changed_input_file_rebuilds_the_index(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
