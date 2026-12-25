@@ -22,11 +22,17 @@ log = get_logger(__name__)
 
 def _try_avg_g3_score(project_dir: Path) -> float | None:
     """Best-effort average G3 score from scoring files; None if unavailable."""
-    # Look in the project root and its immediate subdirectories (cost/,
-    # audits/, ...). The old recursive walk crossed every chapter, trace and
-    # quarantine file of a long book for a metric the report tolerates
-    # losing. This is a best-effort metric — never fail the report over it.
-    candidates = [*project_dir.glob("*score*.json"), *project_dir.glob("*/*score*.json")]
+    # Look in the project root, its immediate subdirectories and in
+    # <sub>/t1-reports/, where the dispatcher writes its score files when the
+    # round directory sits one level under the project. The old recursive
+    # walk crossed every chapter, trace and quarantine file of a long book for
+    # a metric the report tolerates losing. This is a best-effort metric —
+    # never fail the report over it.
+    candidates = [
+        *project_dir.glob("*score*.json"),
+        *project_dir.glob("*/*score*.json"),
+        *project_dir.glob("*/t1-reports/*score*.json"),
+    ]
     scores: list[float] = []
     # F511 (spec #27 T5): only explicit contract keys count — the old scan
     # averaged every numeric 0-100 value in the file (noise: weights,
