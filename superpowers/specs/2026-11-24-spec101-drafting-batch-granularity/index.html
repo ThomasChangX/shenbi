@@ -1,0 +1,1295 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Novel-writing AI skill framework">
+      
+      
+      
+        <link rel="canonical" href="https://thomaschangx.github.io/shenbi/superpowers/specs/2026-11-24-spec101-drafting-batch-granularity/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Spec #101 · 草写批粒度可配置化（drafting-batch-granularity）：bundle_chapters 单源开关＋scene-split 单章容形＋双章教面按开关生效 - Shenbi</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Spec #101 · 草写批粒度可配置化（drafting-batch-granularity）：bundle_chapters 单源开关＋scene-split 单章容形＋双章教面按开关生效 - Shenbi" />
+<meta property="og:description" content="Novel-writing AI skill framework" />
+<meta property="og:image" content="https://thomaschangx.github.io/shenbi/assets/images/social/superpowers/specs/2026-11-24-spec101-drafting-batch-granularity.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:url" content="https://thomaschangx.github.io/shenbi/superpowers/specs/2026-11-24-spec101-drafting-batch-granularity/" />
+<meta property="twitter:card" content="summary_large_image" />
+<meta property="twitter:title" content="Spec #101 · 草写批粒度可配置化（drafting-batch-granularity）：bundle_chapters 单源开关＋scene-split 单章容形＋双章教面按开关生效 - Shenbi" />
+<meta property="twitter:description" content="Novel-writing AI skill framework" />
+<meta property="twitter:image" content="https://thomaschangx.github.io/shenbi/assets/images/social/superpowers/specs/2026-11-24-spec101-drafting-batch-granularity.png" />
+</head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#spec-101-drafting-batch-granularitybundle_chapters-scene-split" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="Shenbi" class="md-header__button md-logo" aria-label="Shenbi" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Shenbi
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Spec #101 · 草写批粒度可配置化（drafting-batch-granularity）：bundle_chapters 单源开关＋scene-split 单章容形＋双章教面按开关生效
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="搜索" placeholder="搜索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="查找">
+        
+        <button type="reset" class="md-search__icon md-icon" title="清空当前内容" aria-label="清空当前内容" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            正在初始化搜索引擎
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/ThomasChangX/shenbi" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ThomasChangX/shenbi
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  首页 / Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../getting-started/installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  快速开始 / Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../skills/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  技能目录 / Skills
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../architecture/overview/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  架构概览 / Architecture
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../framework/gates/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Framework
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../api/exceptions/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../adr/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Architecture Decisions
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="Shenbi" class="md-nav__button md-logo" aria-label="Shenbi" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Shenbi
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/ThomasChangX/shenbi" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ThomasChangX/shenbi
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    首页 / Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    快速开始 / Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    快速开始 / Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    安装 / Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    核心概念 / Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/first-novel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    第一本小说 / Your First Novel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    技能目录 / Skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    架构概览 / Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Framework
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Framework
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../framework/gates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../framework/scoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scoring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../framework/dispatcher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispatcher
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../framework/logging/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logging
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/exceptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/logging/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logging
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../adr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. 根因
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. 任务分解
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. 任务分解">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#t1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        T1 · 单源开关（读取源钉死）
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#t2-r1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        T2 · 教面与契约面按开关生效（r1 的「只动注入条件」改为正文／契约编辑）
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#t3-settle-review-follower" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        T3 · settle 与 review 面的 follower 语义（机制名更正＋写侧补齐）
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#t4-r2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        T4 · 实弹验收（随用户令，预注册；判据按 r2 重写）
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. 验收
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. 风险
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-45-r2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. 立项预答（价值门 ④⑤ 前置；r2 更正）
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="spec-101-drafting-batch-granularitybundle_chapters-scene-split">Spec #101 · 草写批粒度可配置化（drafting-batch-granularity）：<code>bundle_chapters</code> 单源开关＋scene-split 单章容形＋双章教面按开关生效</h1>
+<p><strong>日期</strong>：2026-11-24（r1）→ <strong>r2 修订 2026-12-05</strong>（编号沿用台账预留的「#101 候选」；提交史无 <code>spec #101</code> 匹配，不触发已完成未归档预检）｜ <strong>系列</strong>：实弹续跑解堵（vol2 束8/9 台账定论立项）｜ <strong>状态</strong>：Design（<strong>Revised r2</strong>，2026-12-05）｜ <strong>优先级</strong>：🔴 P0（台账 2026-11-09 建议 P1；按 ch37–50 实证升 P0——<strong>2026-12-05 用户已裁 P0</strong>；本轮取件由 INDEX 文件序决定，不受此标注影响）
+<strong>Depends on</strong>：#121（已完结归档 PR #394；vol1 ch49/50 结算已完结，实弹解堵已落地）
+<strong>修订依据（r1→r2）</strong>：2026-12-05 价值门驳斥轮——同血统臂 15 条＋异血统席（<code>sdd-seat-deepseek</code>）14 条发现，<code>sdd-verifier</code> 批验证 10 条主张<strong>全部证实</strong>，协调者 4 项覆盖抽查全中。裁决 <strong>REWRITE</strong>（本 spec 第 1 次）：问题真实、修复未在 main 落地，但 <strong>④ 判改道</strong>（按 r1 描述实施后根因仍可复发）＋ <strong>⑤ 部分驳斥</strong>（「无新建机制」不成立）＋ <strong>③ 降级</strong>（T4 判据按 r1 写法不可判别）＋ 事实锚点漂移（调用点 16→18、5 个行号指向无关代码）。三态表、覆盖抽查与席位成本见 <code>.superpowers/sdd/2026-11-24-spec101-drafting-batch-granularity/progress.md</code>；协议 §9 已追加本轮标定底账。</p>
+<p><strong>动机证据</strong>（台账 <code>novel-xinghuo-vol1/vol1-ledger.md</code>，2026-11-09 用户令「按你的建议执行」的对照探针）：
+- <code>:470</code>「核心结论：双章批粒度 = 草写约束振荡的根因（容量假设确证）。单章批对照探针（同模型/同教面/prompt 仅去 ch50 块+改单章指令）：ch49-only 首派 3494（场景 1322/1140/1040）、ch50-only 首派 3234/3265——双双 in-band、validate_split 零 issue、钩全落款、prop_handoff 0」；「同一模型单章首派 2/2 全过，双章批 0/8 首派全过」；
+- <code>:472</code>「首派带内率对照：双章批 0/2（束9）vs 单章批 2/2（探针）——#100 教学+clause 在单章面已足，双章面失守于容量而非教学」；
+- <code>:480</code>「分叉落点（新 spec 候选 #101）：草写批粒度可配置化/单章制——<code>bundle_chapters</code> 当前恒 [N,N+1]（volume_map 派生），scene-split 硬校验 bundle 章集==[N,N+1]；单章批需框架开关（drafting 侧单章 + scene-split 章集匹配 + settle follower 语义 + review 面）。建议优先级 P1（生产税：每章省 2-8 派）」——<strong>r2 更正</strong>：<code>:480</code> 的「scene-split 硬校验章集==[N,N+1]」<strong>在 main 已失效</strong>（见 T2）；同段「自 2026-11-09 至今未立项（<code>specs/</code> 与 <code>archive/</code> 无 #101 文件、INDEX 无行）」是立项前时点，HEAD 已不成立（spec 自身在盘、INDEX 有行）；
+- <strong>生产税实测</strong>：草写派发（token 账本 <code>novel-xinghuo-vol1/cost/token-ledger.jsonl</code>）ch43／45／47 各 6 次、ch49 一批 18 次——每批只产两章（<strong>r2 独立复算成立</strong>）；升级检查点（<code>pipeline-state.json</code> <code>checkpoint_history</code> type=escalation）ch1–24＝6、ch25–36＝6、ch37–50＝25（<strong>r2 独立复算成立</strong>，口径须改 leader：见 T4）；
+- <strong>代码触点</strong>（r2 按 HEAD <code>a779c1ca</code> 重锚）：<code>src/shenbi/pipeline/chapter_loop.py:1528-1546</code>（<code>bundle_chapters</code>——<code>[chapter, chapter+1]</code>，卷界 singleton；<strong>单一来源函数</strong>）；<strong>18 处调用点</strong>（src 17＋tools 1）：<code>chapter_loop.py</code> 12 处（1562／1838／1869／1977／2497／2543／2717／4252／4699／4718／4915／5113）、<code>cli.py:827/:894</code>、<code>dispatch_helper.py:1366</code>、<code>gates/g4/state_settling.py:300/:384</code>、<code>tools/report_longitudinal.py:226</code>；<code>chapter_loop.py:4919</code>（框架 prompt 双章块<strong>已条件化</strong> <code>if len(bundle_set) &gt; 1</code>）；<code>chapter_loop.py:1562/:1572</code>（唯一章集校验，动态派生）；<code>scene_splitter.py:166-167</code>（只拒 &gt;2 章）、<code>:3-4</code>／<code>:81</code>（契约自述「one drafting dispatch = 2 consecutive chapters」「1-2 chapters from one bundle」）；
+- <strong>反证边界</strong>（如实登记，防过度承诺）：单章不保证首派过门——2026-11-15 Goodhart r2 单章重跑「G4.cd 通过率：A 1/9（11.1%）vs B 2/9（22.2%）」（<code>reports/2026-11-15-goodhart-r2-single-chapter.md:10</code>），主导失败项是 <code>voice_density</code>。本件目标是消除<strong>双章互挤型</strong>振荡及由它产生的重派税与升级税，不是把首派过门率提到 1。</p>
+<p><strong>触及的不变量维度</strong>：字量结构（弱关联——双章各自字数带硬门是互挤面之一，本件不改带值与门检）；情绪节奏、叙事纪律（POV/声口）（弱关联——声口密度门与字数带互挤是观测到的形态，不改判定判据）</p>
+<hr />
+<h2 id="0">0. 根因</h2>
+<p>双章批把两章的全部硬门（字数带、场景预算、声口密度、钩落款、prop_handoff…）压进一次派发，写手模型在固定输出预算下无法同时满足，表现为约束交换振荡；框架侧 <code>bundle_chapters</code> 恒返回两章，生产上没有任何开关可以退回单章。教学面（#95／#100）已被探针证明在单章面足够。</p>
+<p><strong>用户裁定（2026-12-05 用户裁：按协调者建议执行——三项均采 r1 原建议；后续若改任一项仍回阶段 1 重裁）</strong>：
+(a) 优先级——<strong>P0</strong>（本件按 ch37–50 实证标 P0，台账原建议 P1；本轮取件由 INDEX 文件序决定，不受此标注影响）；
+(b) 开关缺省值——<strong>缺省保持双章（＝2，行为零变化）</strong>，vol1 自 ch51 起显式开单章；
+(c) 在飞项目与粒度切换——<strong>不含回填／迁移工具，按 <code>AGENTS.md</code> contract-upgrade 纪律走显式声明路径</strong>：开关只影响其开启之后的 bundle 解析，已存在的双章产物（plans／chapters／decisions／snapshots 的 N、N+1 对）不重写；<strong>切换规则</strong>：2→1 允许卷内（vol1 自 ch51 起——ch50 是已完结双章束的 follower，ch51 起为新 leader）；1→2 只允许在卷界，或须重生成 N+1（leader 章 N 在＝2 下要求 N+1 存在）。</p>
+<p><strong>备选案已评估并否决</strong>：
+- 「手植 bundle／人工手术续跑」（束5 #14 先例）——每两章一次人工，生产税不消，只是把振荡成本转成人力；
+- 「提高写手档位或输出预算硬扛双章」——#98／#100 已证问题在约束数而非预算；分档实验（#107）尚未裁定；
+- 「全局改单章、删除 bundle 机制」——卷界 singleton、settle 双块、review 跟班章读等语义都以 bundle 成员集为轴，删除面过大；单源开关即覆盖；
+- 「规划保持双章、仅草写拆单」——<strong>r2 删除</strong>：planning 与 drafting 同经 <code>bundle_chapters</code>（<code>chapter_loop.py:4915-4922</code>），T1 的单键机制下不可实现；若将来需要 planning 独立粒度，另立 spec；
+- 「改 volume_map 形状绕过开关」（每章一段 → 恒 singleton）——<strong>r2 登记为非法路径</strong>：<code>parse_volume_spans</code>（<code>_shared.py:92-98</code>）无最小长度约束，但卷界语义／漂移±3／保量／release-split 全以卷为单位；须加守卫而非利用。</p>
+<h2 id="1">1. 任务分解</h2>
+<h3 id="t1">T1 · 单源开关（读取源钉死）</h3>
+<ul>
+<li>配置键 <code>drafting_batch_size: 1|2</code>，缺省 <strong>2</strong>（＝现状，差分零变化）〔(b) 已裁〕；落点＝<code>PipelineConfig</code>（<code>state.py:61</code>，与 <code>per_chapter_review_enabled</code> 同层——属运行策略而非文体配置）＋<code>ChapterLoopStateData</code>（<code>state.py:218</code>）<strong>双面同步</strong>（先例：<code>cli.py:1140/:1144</code> 双写＋<code>:1143</code> 注释 keep both in sync）；</li>
+<li><code>bundle_chapters(project_dir, chapter)</code> 读取该键：＝1 时返回 <code>[chapter]</code>——18 处调用点自动传导（卷界 singleton 语义不变）；</li>
+<li><strong>读取源（r2 新增）</strong>：现签名只有 <code>project_dir</code>＋<code>chapter</code>，无 state／config 形参，而 gates（<code>state_settling.py:300/:384</code>）与 tools（<code>report_longitudinal.py:226</code>）无 state 上下文 → plan 期二选一：(i) 改签名传 config（18 调用点＋3 个 <code>lambda pd, ch:</code> 测试替身）；(ii) 函数内读 <code>pipeline-state.json</code>（须钉一致性策略：读盘失败 fail-loud 还是退回 2；改了未 save 的内存态分叉如何处理）；</li>
+<li><strong>守卫（r2 新增）</strong>：<code>volume_map.md</code> 形状可绕过开关（<code>chapter_loop.py:1538-1539</code> 缺文件即 <code>[chapter]</code>；<code>parse_volume_spans</code> 无最小长度约束，每章一段即恒 singleton）→ 加最小 span 长度校验或显式声明该路径非法；</li>
+<li>判据：单测三分支（＝1 恒 singleton／＝2 与缺省逐字节现状〔vol1 volume_map 真 fixture〕／非法值 fail-loud）；<code>git grep</code> 判据<strong>收窄</strong>为「除 <code>bundle_chapters</code> 外无第二处解析<strong>成员集</strong>」，并显式裁定两处两章字面量的归属——<code>chapter_loop.py:1771</code>（XC fanout 跨章复验，N+1 缺席即退化）与 <code>read_extractors.py:925</code>（章块提取，同）——二者不解析成员集，不受开关约束。</li>
+</ul>
+<h3 id="t2-r1">T2 · 教面与契约面按开关生效（r1 的「只动注入条件」改为正文／契约编辑）</h3>
+<ul>
+<li><strong>框架面零工作量（已在 main）</strong>：<code>chapter_loop.py:4919</code> 的双章块已条件化；scene-split singleton 容形已存在（<code>chapter_loop.py:1562/:1572</code> 唯一章集校验由 <code>bundle_chapters</code> 动态派生；<code>scene_splitter.py:166-167</code> 只拒 &gt;2 章）→ <strong>r1 的「<code>split_bundle</code>／<code>validate_split</code> 接受 singleton 章集」工作项删除</strong>（台账 <code>:480</code> 该句在 main 已失效；<code>git log -S "CH 标记章号与 bundle 章集不符"</code> 唯一命中 #72 的 <code>4cb46d9f</code>，自始派生）；</li>
+<li><strong>教面正文编辑（r2 承重）</strong>：<code>dispatch_skill</code> 以整份 SKILL.md 作 <code>system_prompt</code>（<code>dispatch_helper.py:827-829</code>），<strong>无按节注入通道</strong>（<code>_strip_autogen_blocks:243-253</code> 只删 AUTO-GENERATED／AUTO-CHECK）→ 双章措辞须在 <code>skills/shenbi-chapter-drafting/SKILL.md:59</code>（「一次派发 = 连续 2 章」）与 <code>skills/shenbi-chapter-planning/SKILL.md:65/:68</code> 按开关条件化。plan 期二选一：(i) 新增按节剥离机制（形状先例 <code>_strip_autogen_blocks</code>，须为双章块加节标记）；(ii) 接受 SKILL.md 正文编辑并登记与 #96／#102 的文件面冲突（撞面按共享文件表规约 plan 首步 re-anchor）；</li>
+<li><strong>契约 writes 收窄（r2 新增）</strong>：drafting <code>SKILL.md:37</code> <code>chapters/chapter-{N+1}-decisions.json</code>、planning <code>SKILL.md:35</code> <code>plans/chapter-{N+1}-plan.md</code>（＋<code>:37</code> plan-decisions）在＝1 下不得进入 "Files to create"（<code>dispatch_helper.py:1172-1175</code>）与 <code>missing_paths</code> 逐路径要求（<code>:3136-3145</code>）、quarantine（<code>:3165-3171</code>）；可复用既有 <code>outputs_override</code>／<code>prompt_outputs</code>（<code>dispatch_helper.py:771-780/1078-1098</code>）；</li>
+<li>契约自述同步：<code>scene_splitter.py:3-4</code>／<code>:81</code>（「one drafting dispatch = 2 consecutive chapters」「1-2 chapters from one bundle」）随开关同步；</li>
+<li>判据：dry-run manifest——＝1 时 drafting／planning 的 system_prompt 无双章措辞、writes 无 N+1 路径；＝2 时与 HEAD 逐字节一致；singleton bundle 过 <code>validate_split</code>；planning／drafting／settle／review 各一次 fixture 演练全绿。</li>
+</ul>
+<h3 id="t3-settle-review-follower">T3 · settle 与 review 面的 follower 语义（机制名更正＋写侧补齐）</h3>
+<ul>
+<li><strong>settle 侧零工作量（已在 main）</strong>：<code>_bundle_exempt_chapters</code> 直返 <code>bundle_chapters</code>（<code>state_settling.py:373-384</code>），singleton 自然收缩；核对 #99（基底行保真）在 singleton 下无假阳性；</li>
+<li><strong>review 读侧机制更正</strong>：r1 的「走 OPTIONAL_READS 缺读不报错」<strong>机制名错</strong>——<code>OPTIONAL_READS</code>（<code>dispatch_helper.py:518-571</code>）零 <code>chapter-{N+1}</code> 条目；真实容错来自 <code>missing_audit_reads(..., bundle=wave_chapters)</code> 的 offset 门（<strong><code>audit_layer.py:375</code></strong>）＋ build_prompt 静默丢读（<code>dispatch_helper.py:880</code> → <code>:642 return []</code>）。<strong>登记契约</strong>：调用方必须传 <code>bundle=</code>（反例：<code>resonance_backfill.py:69</code> 未传＝静默跳过）；</li>
+<li><strong>写侧补齐（r2 新增）</strong>：<code>audit_report_paths</code>（<code>audit_layer.py:187-208</code>）解析契约 writes 含 <code>audits/chapter-{N+1}-*.md</code>（review-resonance <code>SKILL.md:30</code>、review-group-craft <code>SKILL.md:17/21/25</code>），而 <code>_filter_completed_audit_tasks</code> 要求全路径存在（<code>chapter_loop.py:407</code>）→ singleton 下幽灵审计可致后续 N+1 评审被跳；须按 bundle 宽度过滤写侧路径；</li>
+<li><strong>gaps 非空会整波升 ESCALATION</strong>（<code>chapter_loop.py:4303-4320</code>）→ 判据须覆盖；</li>
+<li>判据：fixture 项目（真产物副本）开关两态下 settle G4 与四组 review 的 dry-run 均无 FAIL；跟班章缺读零 ERROR；写侧无 N+1 审计路径要求。</li>
+</ul>
+<h3 id="t4-r2">T4 · 实弹验收（随用户令，预注册；判据按 r2 重写）</h3>
+<ul>
+<li>对象：vol1 ch51 起连续 ≥6 章，开关＝1（vol1 卷 2＝ch37–86，ch51 在卷中段；卷界 singleton 不会与本窗混淆）；</li>
+<li><strong>基线重算（r1 的「≈1.8 次/章」口径错）</strong>：<code>pipeline-state.json</code> <code>checkpoint_history</code> type=escalation，ch37–50 合计 25 条，逐章 <code>37:4 39:2 41:1 43:3 45:2 47:5 49:8</code>——<strong>全为奇数 leader 章</strong>，7 个 follower 章 0 条 → <strong>leader 口径基线 25/7≈3.57 次/leader</strong>（r1 的 25/14≈1.8 把结构上不可能升级的 follower 计入分母）；</li>
+<li>预注册判据（跑前冻结）：
+  ① <strong>每 2 章全技能派发总数不升</strong>（r1 只量草写，漏计按束聚簇的固定派发面：ch43 五个 review 技能各 1 派＋settle／lifecycle 各 1 派，单章化后翻倍）；草写派发数／章基线换算为<strong>每章</strong> 3/3/3/9（p50=3），并预注册最小效应量（如 p50 ≤2）；
+  ② r1 的「双章互挤型重派（反馈同时点名两章章号且分属不同 check id 族）计数＝0」在 singleton 下<strong>构造性为零</strong>（<code>scene_splitter.py</code> 全部 issue id 只带单章号；<code>chapter_loop.py:1583</code> 逐章 <code>validate_split</code>）→ 改为可判形式：<strong>单章重派计数</strong>＋XC-fanout（<code>chapter_loop.py:1785</code> 前缀「跨章复验 ch{n}」）单独报，作正向对照；
+  ③ escalation ≤ leader 口径阈值（基线 3.57/leader，观测散布 1–8），并<strong>剔除</strong>基线中的非互挤条目：手工 bundle 重建（ch39/ch41）、手工植入稿（ch49）、已修假阳性（PR #318/#319，ch49）；25 条中 4 条 <code>feedback=null</code>；
+  ④ 字数带首派带内率<strong>只记录不作硬判据</strong>（单章 1/9–2/9 的历史读数在 n=6 下不可判）；
+  ⑤ 回退条件：连续 2 章草写三振 → 关回双章；<strong>预注册提前终止如何判定</strong>（终止即「非结论」）＋最小可判章数（n=6 与「第 2 章即可终止」互斥，须写死）；</li>
+<li><strong>模型与 thinking 钉死（L5 更正）</strong>：r1 的「基线取 ch37–50 同一模型档（deepseek-flash）」不成立——账本 ch1–45 纯 <code>deepseek-v4-flash</code>、ch47 起混用 <code>deepseek-flash</code>（首个 flash 行 2026-11-08T01:23 ch47 planning），仓库缺省仍是 <code>deepseek-v4-flash</code>（<code>dispatch_helper.py:3724 SHENBI_LLM_MODEL</code>）；T4 须显式钉模型＋thinking 政策，基线按模型拆分（<strong>可比基线仅 ch47/ch49 两批</strong>）；</li>
+<li>判据：报告落 <code>reports/</code>；五项逐项判定；成本记录。</li>
+</ul>
+<h2 id="2">2. 验收</h2>
+<ol>
+<li>T1–T3 判据全绿、缺省行为差分零变化；</li>
+<li>T4 实弹报告（随令）；</li>
+<li><code>just check</code> 全绿。</li>
+</ol>
+<h2 id="3">3. 风险</h2>
+<ul>
+<li><strong>规划连续性下降</strong>（每章独立规划）——既有跨章审计（long-span／arc-payoff）兜底＋T4⑤ 回退；</li>
+<li><strong>契约面改动（r2 新增）</strong>：契约 writes 收窄＋SKILL.md 正文编辑＝contract-upgrade 面，按 <code>AGENTS.md</code> 纪律须同批给迁移工具或显式声明「无既有工件受影响」〔(c) 已裁：走显式声明，不做回填〕；</li>
+<li><strong>singleton 下的未测分支</strong>（18 处调用点，含 <code>tools/report_longitudinal.py:226</code>）——T3 fixture 演练＋#112 性质测试（I9「wave savepoint 覆盖 bundle 全员」）交叉；</li>
+<li><strong>粒度切换的兼容</strong>：2→1 允许卷内；1→2 只允许在卷界或须重生成 N+1〔(c) 已裁〕；</li>
+<li><strong>开关在派发后翻转（r2 新增）</strong>：<code>chapter_loop.py:2543 chapter + len(bundle_chapters(...))</code> 与实际已派发束不一致 → 游标跳章／覆写已落盘章；plan 期加守卫（现无运行期覆写 CLI，先例仅 init 期 <code>--auto</code>）；</li>
+<li><strong>「无 volume_map」与「开关=1」同形（r2 新增）</strong>：<code>chapter_loop.py:1538-1539</code> 意图单章与数据缺失单章不可区分 → 随 T1 守卫；</li>
+<li><strong>写侧幽灵审计（r2 新增）</strong>：<code>chapter_loop.py:407</code> 要求全路径存在 → T3 写侧过滤；</li>
+<li><strong>共享文件面</strong>：<code>chapter_loop.py</code>（18 处调用点）· drafting／planning SKILL.md（与 #96／#102 撞面）· <code>scene_splitter.py</code>／<code>audit_layer.py</code>／<code>dispatch_helper.py</code>——顺序 <strong>#121 → #101 → #122 → #112／#113／#114</strong>；撞面按共享文件表规约 plan 首步 re-anchor。</li>
+</ul>
+<h2 id="4-45-r2">4. 立项预答（价值门 ④⑤ 前置；r2 更正）</h2>
+<p><strong>④ 博弈路径清单</strong>：
+- 开关＝1 但 SKILL.md 正文仍教两章 → 模型照写两章 → <code>chapter_loop.py:1572</code> 章集不符 → 草写重派死循环（<strong>r1 的「只动注入条件」闭不了此路径</strong>；T2 正文／契约编辑闭合）；
+- 契约 writes／"Files to create" 仍含 N+1 产物 → 每派发 quarantine／空写（T2 契约收窄闭合）；
+- 开关读取源与内存态分叉（state 未 save、外部工具读旧值）→ 开关静默 ＝2（T1 读取源钉死闭合）；
+- 卷内混合粒度（切换章）解析出错 → (c) 切换规则；
+- 开关在派发后翻转致游标跳章 → 守卫；
+- volume_map 形状旁路 → 守卫；
+- 写侧幽灵审计致后续评审被跳 → T3 写侧过滤；
+- 写手在单章下仍振荡（非双章型，如 <code>voice_density</code> 单门不过）→ 不在本件范围，T4⑤ 回退并转 #122（修订证据面）。</p>
+<p><strong>⑤ 候选机制清单</strong>（buy-before-build）：<code>bundle_chapters</code> 单源（成员集解析 100%，升格既有）；卷界 singleton（<code>parse_volume_spans</code>——形状旁路须守卫，不可用作开关）；框架 prompt 双章块（<code>chapter_loop.py:4919</code>，<strong>已条件化，零工作量</strong>）；<code>missing_audit_reads(bundle=)</code> offset 门（<code>audit_layer.py:375</code>，review 读侧 100%）；<code>outputs_override</code>／<code>prompt_outputs</code>（<code>dispatch_helper.py:771-780/1078-1098</code>，写侧收窄 60–70%）；<code>PipelineConfig</code>／<code>ChapterLoopStateData</code> 键位（<code>state.py:61</code>／<code>:218</code>，双面同步先例 <code>cli.py:1140/:1144</code>）；<code>_strip_autogen_blocks</code>（按条件删 SKILL.md 块的<strong>形状</strong>先例 ~40%，须加节标记）；<code>OPTIONAL_READS</code>（<strong>不适用</strong>：零 <code>chapter-{N+1}</code> 条目）；#98／#100 的分档与 clause 机制（已证单章面足够，不重做）。
+<strong>新增机制（r1 的「无新建机制」不成立）</strong>：配置键＋读路径＋两 SKILL.md 正文编辑（或按节剥离机制）＋契约 writes 收窄。</p>
+<p><strong>测量语义回执（v8.1 L1–L5，触及面：实弹判据；r2 更正）</strong>：L1 构念与口径——判据①改「每 2 章全技能派发总数」＋草写基线换算为每章；判据③改 leader 口径（25/7≈3.57）；判据②r1 写法构造性为零，已改可判形式；「双章互挤型」归类须机器可判，不靠人工归类。L2 闭环与污染——基线与判据同取自本流水线自有读数，无独立核验源（弱触及，如实登记）。L3 活性与负荷去路——r1 的「阈值与基线间距远大于观测波动（单章 0–4 次）」<strong>不成立</strong>（观测散布 1–8/leader，且「0–4」无出处）；阈值须落在 leader 基线之外并给噪声带出处；点火后负荷去路仅 T4⑤（须定义「三振」口径）。L4 可判别性——判据①须给最小效应量算术（n=6 的 p50＝第 3/4 值均值）；判据②r1 写法近乎不可证伪；判据⑤须定义提前终止判定。L5 时点保真——模型＋thinking 政策须钉死（<code>SHENBI_LLM_MODEL</code>），基线按模型拆分（ch1–45 <code>deepseek-v4-flash</code> vs ch47/49 <code>deepseek-flash</code>＋thinking 启用），可比基线仅 ch47/ch49 两批。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.sections", "navigation.expand", "navigation.indexes", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

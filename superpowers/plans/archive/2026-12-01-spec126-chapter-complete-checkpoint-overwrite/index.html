@@ -1,0 +1,1378 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Novel-writing AI skill framework">
+      
+      
+      
+        <link rel="canonical" href="https://thomaschangx.github.io/shenbi/superpowers/plans/archive/2026-12-01-spec126-chapter-complete-checkpoint-overwrite/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Spec #126 · _complete_chapter 检查点槽守卫 Implementation Plan - Shenbi</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Spec #126 · _complete_chapter 检查点槽守卫 Implementation Plan - Shenbi" />
+<meta property="og:description" content="Novel-writing AI skill framework" />
+<meta property="og:image" content="https://thomaschangx.github.io/shenbi/assets/images/social/superpowers/plans/archive/2026-12-01-spec126-chapter-complete-checkpoint-overwrite.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:url" content="https://thomaschangx.github.io/shenbi/superpowers/plans/archive/2026-12-01-spec126-chapter-complete-checkpoint-overwrite/" />
+<meta property="twitter:card" content="summary_large_image" />
+<meta property="twitter:title" content="Spec #126 · _complete_chapter 检查点槽守卫 Implementation Plan - Shenbi" />
+<meta property="twitter:description" content="Novel-writing AI skill framework" />
+<meta property="twitter:image" content="https://thomaschangx.github.io/shenbi/assets/images/social/superpowers/plans/archive/2026-12-01-spec126-chapter-complete-checkpoint-overwrite.png" />
+</head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#spec-126-_complete_chapter-implementation-plan" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../../.." title="Shenbi" class="md-header__button md-logo" aria-label="Shenbi" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Shenbi
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Spec #126 · _complete_chapter 检查点槽守卫 Implementation Plan
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="搜索" placeholder="搜索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="查找">
+        
+        <button type="reset" class="md-search__icon md-icon" title="清空当前内容" aria-label="清空当前内容" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            正在初始化搜索引擎
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/ThomasChangX/shenbi" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ThomasChangX/shenbi
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  首页 / Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../../getting-started/installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  快速开始 / Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../../skills/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  技能目录 / Skills
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../../architecture/overview/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  架构概览 / Architecture
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../../framework/gates/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Framework
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../../api/exceptions/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../../adr/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Architecture Decisions
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../../.." title="Shenbi" class="md-nav__button md-logo" aria-label="Shenbi" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Shenbi
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/ThomasChangX/shenbi" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ThomasChangX/shenbi
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    首页 / Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    快速开始 / Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    快速开始 / Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../getting-started/installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    安装 / Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../getting-started/concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    核心概念 / Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../getting-started/first-novel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    第一本小说 / Your First Novel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    技能目录 / Skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../architecture/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    架构概览 / Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Framework
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Framework
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../framework/gates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../framework/scoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scoring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../framework/dispatcher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispatcher
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../framework/logging/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logging
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../api/exceptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../api/logging/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Logging
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../adr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#global-constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Global Constraints
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Global Constraints">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#task-1-_complete_chapter-infra" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task 1: _complete_chapter 槽守卫（infra）
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ac" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AC 覆盖表
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        风险与取舍
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="spec-126-_complete_chapter-implementation-plan">Spec #126 · <code>_complete_chapter</code> 检查点槽守卫 Implementation Plan</h1>
+<blockquote>
+<p><strong>For agentic workers:</strong> REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (<code>- [ ]</code>) syntax for tracking.</p>
+</blockquote>
+<p><strong>Goal:</strong> 默认配置下，章节完成时若槽内已有待决检查点（同轮内升起的 resonance_pending ESCALATION），<code>_complete_chapter</code> 保留该检查点而不是用 PER_CHAPTER 盲覆写。</p>
+<p><strong>Architecture:</strong> 在 <code>_complete_chapter</code> 的 <code>per_chapter_review_enabled</code> 支内、<code>set_checkpoint(PER_CHAPTER)</code> 之前加一行槽守卫：<code>is_at_checkpoint(state)</code> 为真则 <code>log.warning("per_chapter_deferred_by_checkpoint", chapter=…, checkpoint=…)</code> 并 <code>return True</code>（游标已推进，章完成语义不变；人审裁决既有检查点后 resume 继续）。复用既有 <code>is_at_checkpoint</code> 谓词与 #125 规则 4 的「待决则扣住、log、返回 True」惯用法，无新建机制。<code>per_chapter_review_enabled=False</code> 支不变（仍 <code>return False</code>）。</p>
+<p><strong>Tech Stack:</strong> Python 3.11 · structlog · pytest（<code>monkeypatch</code> 钉日志事件）· <code>just check</code>（仓库门禁）。</p>
+<h2 id="global-constraints">Global Constraints</h2>
+<ul>
+<li>守卫位置<strong>承重</strong>：必须在 <code>state.chapter_loop.current_chapter</code>/<code>step_index</code> 游标推进（<code>chapter_loop.py:2540-2542</code>）<strong>之后</strong>、<code>set_checkpoint(PER_CHAPTER)</code>（<code>:2545</code>）<strong>之前</strong>，且在 <code>if state.chapter_loop.per_chapter_review_enabled:</code>（<code>:2544</code>）<strong>支内</strong>——放游标前会 livelock（<code>run_chapter_step</code> 在 <code>step_index &gt;= len(CHAPTER_STEPS)</code> 时直接 <code>return True</code> 不推进，<code>:4102-4103</code>）；放支外会改 <code>--auto</code> 语义。</li>
+<li><strong>不做多槽、不做检查点排队</strong>（用户裁定，spec §0）。</li>
+<li><code>per_chapter_review_enabled=False</code> 支必须保持 <code>return False</code> 且不清除既有待决。</li>
+<li>测试<strong>直调</strong> <code>cl._complete_chapter</code>（模块属性访问，不新增 <code>from … import _complete_chapter</code>，避免 <code>tests/private_imports_baseline.txt</code> 增量）；经 <code>run_chapter_step</code> 进入时 <code>step_index &gt;= len</code> 直接 <code>return True</code>、与修复同态，不构成 HEAD 红。</li>
+<li>测试显式钉 <code>state.chapter_loop.per_chapter_review_enabled is True</code>（判别力前提；<code>PipelineState.default</code> 缺省 True，<code>state.py:218</code>）。</li>
+<li>无 <code>print()</code>；日志走 structlog（<code>log.warning</code>）。禁 <code>git add -A</code> / <code>git add .</code>——commit 显式列路径。</li>
+<li>fixture 纪律：本 task 为<strong>结构性单测</strong>（tmp_path 构造输入 + 既有 <code>PENDING_REPORT</code> 常量），符合 AGENTS.md Testing 末段（G0.9 禁的是伪装真实产物，不禁止结构性输入）。</li>
+<li>测试层级：<strong>T1</strong>（pipeline 单元级，非 T2/T3 链路）。</li>
+<li>判据：<code>just check</code> 全绿（阶段 7 统一跑全量；task 内先跑聚焦命令）。</li>
+</ul>
+<hr />
+<h3 id="task-1-_complete_chapter-infra">Task 1: <code>_complete_chapter</code> 槽守卫（infra）</h3>
+<p><strong>复杂度:</strong> infra（<code>src/shenbi/pipeline/</code> 在 §Profile·infra 清单——协调者亲自实现，不分派）
+<strong>test_kind:</strong> tdd_red_green（主用例 HEAD 红→修复绿）；两条回归钉为 characterization（行为保持：HEAD 即绿、修复后必须保持绿；不适用阶段 7 的 <code>regression_guard</code> 撤修复回撤义务——撤掉槽守卫它们仍绿）</p>
+<p><strong>Files:</strong>
+- Modify: <code>src/shenbi/pipeline/chapter_loop.py:69</code>（machine import 追加 <code>is_at_checkpoint</code>）
+- Modify: <code>src/shenbi/pipeline/chapter_loop.py:2469-2473</code>（docstring 返回值契约）
+- Modify: <code>src/shenbi/pipeline/chapter_loop.py:2544-2554</code>（<code>per_chapter_review_enabled</code> 支内加槽守卫）
+- Modify: <code>tests/pipeline/test_routing_semantics_guards.py:13-20</code>（import 区追加 <code>import pytest</code>）
+- Test: <code>tests/pipeline/test_routing_semantics_guards.py:58-75</code>（扩展既有用例）＋同文件新增两条回归钉</p>
+<p><strong>Interfaces:</strong>
+- Consumes:
+  - <code>is_at_checkpoint(state: PipelineState) -&gt; bool</code> — <code>src/shenbi/pipeline/machine.py:155-157</code>（<code>state.pending_checkpoint.type != CheckpointType.NONE</code>）。
+  - <code>set_checkpoint(state, checkpoint_type: CheckpointType, chapter: int | None = None, artifact: str | None = None, context: str | None = None, options: list[str] | None = None) -&gt; None</code> — <code>machine.py:69-87</code>。
+  - <code>state.chapter_loop.per_chapter_review_enabled: bool</code> — <code>state.py:218</code>（缺省 <code>True</code>）。
+  - <code>CheckpointType.ESCALATION</code> / <code>CheckpointType.PER_CHAPTER</code> / <code>CheckpointType.NONE</code> — <code>state.py</code>（经 <code>shenbi.pipeline.state</code> 导出）。
+  - <code>tests/pipeline/test_routing_semantics_guards.py::PENDING_REPORT</code> 既有测试常量（「待人机复核 (resonance_pending)」共振报告文案，<code>test_routing_semantics_guards.py:22-29</code>；<strong>不是</strong> <code>chapter_loop</code> 属性）。
+- Produces:
+  - <code>_complete_chapter(state: PipelineState, chapter: int) -&gt; bool</code>（签名不变；语义：<code>True</code> = 需要人审——新升 PER_CHAPTER <strong>或</strong> 保留既有待决检查点；<code>False</code> = auto 推进）。
+  - structlog 事件 <code>per_chapter_deferred_by_checkpoint</code>，字段 <code>chapter: int</code>、<code>checkpoint: str</code>（<code>CheckpointType.value</code>）。</p>
+<ul>
+<li>[ ] <strong>Step 1: 先写失败测试（扩展既有用例 + 两条回归钉）</strong></li>
+</ul>
+<p>在 <code>tests/pipeline/test_routing_semantics_guards.py</code> 中：</p>
+<p>(a) 先在 import 区（<code>from pathlib import Path</code> 之后）加 <code>import pytest</code>（测试签名注解需要；缺了 ruff F821 / basedpyright strict 会红）。把既有用例 <code>test_resonance_pending_blocks_chapter_completion</code>（<code>:58-75</code>）签名扩为 <code>(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)</code>，在函数体开头加日志 spy（记录级别，用于判别 <code>log.warning</code>），并在既有断言后追加「穿过 <code>_complete_chapter</code>」的断言：</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_resonance_pending_blocks_chapter_completion</span><span class="p">(</span>
+    <span class="n">tmp_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">monkeypatch</span><span class="p">:</span> <span class="n">pytest</span><span class="o">.</span><span class="n">MonkeyPatch</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The per-chapter checkpoint must not rise silently over an</span>
+<span class="sd">    unevaluatable hard gate — routing raises ESCALATION for adjudication,</span>
+<span class="sd">    and chapter completion must retain it (spec #126).</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">seen</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;info&quot;</span><span class="p">,</span> <span class="s2">&quot;warning&quot;</span><span class="p">,</span> <span class="s2">&quot;error&quot;</span><span class="p">):</span>
+        <span class="n">monkeypatch</span><span class="o">.</span><span class="n">setattr</span><span class="p">(</span>
+            <span class="n">cl</span><span class="o">.</span><span class="n">log</span><span class="p">,</span> <span class="n">level</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">event</span><span class="p">,</span> <span class="n">_l</span><span class="o">=</span><span class="n">level</span><span class="p">,</span> <span class="n">_s</span><span class="o">=</span><span class="n">seen</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="n">_s</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">_l</span><span class="p">,</span> <span class="n">event</span><span class="p">,</span> <span class="n">kw</span><span class="p">))</span>
+        <span class="p">)</span>
+
+    <span class="n">report</span> <span class="o">=</span> <span class="n">tmp_path</span> <span class="o">/</span> <span class="s2">&quot;audits&quot;</span> <span class="o">/</span> <span class="s2">&quot;chapter-2-resonance.md&quot;</span>
+    <span class="n">report</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">report</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">PENDING_REPORT</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
+
+    <span class="n">state</span> <span class="o">=</span> <span class="n">PipelineState</span><span class="o">.</span><span class="n">default</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">))</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">per_chapter_review_enabled</span> <span class="ow">is</span> <span class="kc">True</span>  <span class="c1"># spec #126: discriminator</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="n">PipelinePhase</span><span class="o">.</span><span class="n">CHAPTER_LOOP</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">current_chapter</span> <span class="o">=</span> <span class="mi">2</span>
+    <span class="n">cl</span><span class="o">.</span><span class="n">_parse_and_persist_resonance</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">tmp_path</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="s2">&quot;serial_step&quot;</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">NONE</span>  <span class="c1"># parsing alone does not block</span>
+
+    <span class="n">cl</span><span class="o">.</span><span class="n">route_revision_after_resonance</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">tmp_path</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="n">cp</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span>
+    <span class="k">assert</span> <span class="n">cp</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">cp</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">ESCALATION</span><span class="p">,</span> <span class="n">cp</span>
+    <span class="k">assert</span> <span class="s2">&quot;resonance_pending&quot;</span> <span class="ow">in</span> <span class="p">(</span><span class="n">cp</span><span class="o">.</span><span class="n">context</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;待人机复核&quot;</span> <span class="ow">in</span> <span class="p">(</span><span class="n">cp</span><span class="o">.</span><span class="n">context</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)</span>
+
+    <span class="c1"># spec #126: chapter completion must not overwrite the pending hard gate.</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">cl</span><span class="o">.</span><span class="n">_complete_chapter</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">result</span> <span class="ow">is</span> <span class="kc">True</span>
+    <span class="n">cp</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span>
+    <span class="k">assert</span> <span class="n">cp</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">ESCALATION</span><span class="p">,</span> <span class="n">cp</span>
+    <span class="k">assert</span> <span class="s2">&quot;resonance 硬门&quot;</span> <span class="ow">in</span> <span class="p">(</span><span class="n">cp</span><span class="o">.</span><span class="n">context</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">current_chapter</span> <span class="o">==</span> <span class="mi">3</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">step_index</span> <span class="o">==</span> <span class="mi">0</span>
+
+    <span class="n">deferred</span> <span class="o">=</span> <span class="p">[(</span><span class="n">lvl</span><span class="p">,</span> <span class="n">kw</span><span class="p">)</span> <span class="k">for</span> <span class="n">lvl</span><span class="p">,</span> <span class="n">ev</span><span class="p">,</span> <span class="n">kw</span> <span class="ow">in</span> <span class="n">seen</span> <span class="k">if</span> <span class="n">ev</span> <span class="o">==</span> <span class="s2">&quot;per_chapter_deferred_by_checkpoint&quot;</span><span class="p">]</span>
+    <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">deferred</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span>
+    <span class="k">assert</span> <span class="n">deferred</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;warning&quot;</span>  <span class="c1"># spec T1 pins log.warning，info 不算</span>
+    <span class="k">assert</span> <span class="n">deferred</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">1</span><span class="p">][</span><span class="s2">&quot;chapter&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2</span>
+    <span class="k">assert</span> <span class="n">deferred</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">1</span><span class="p">][</span><span class="s2">&quot;checkpoint&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">ESCALATION</span><span class="o">.</span><span class="n">value</span>
+</code></pre></div>
+<p>(b) 同文件追加两条回归钉：</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_complete_chapter_sets_per_chapter_without_pending</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Characterization (spec #126): the no-pending path keeps the exact HEAD</span>
+<span class="sd">    behaviour — PER_CHAPTER with the generic completion context.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">state</span> <span class="o">=</span> <span class="n">PipelineState</span><span class="o">.</span><span class="n">default</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">))</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="n">PipelinePhase</span><span class="o">.</span><span class="n">CHAPTER_LOOP</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">current_chapter</span> <span class="o">=</span> <span class="mi">2</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">NONE</span>
+
+    <span class="n">result</span> <span class="o">=</span> <span class="n">cl</span><span class="o">.</span><span class="n">_complete_chapter</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">result</span> <span class="ow">is</span> <span class="kc">True</span>
+    <span class="n">cp</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span>
+    <span class="k">assert</span> <span class="n">cp</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">PER_CHAPTER</span>
+    <span class="k">assert</span> <span class="s2">&quot;Chapter 2 complete&quot;</span> <span class="ow">in</span> <span class="p">(</span><span class="n">cp</span><span class="o">.</span><span class="n">context</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">current_chapter</span> <span class="o">==</span> <span class="mi">3</span>
+    <span class="k">assert</span> <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">step_index</span> <span class="o">==</span> <span class="mi">0</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">test_complete_chapter_auto_mode_keeps_pending_and_returns_false</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Characterization (spec #126): the per_chapter_review_enabled=False branch is</span>
+<span class="sd">    unchanged — returns False and does not clear an existing pending</span>
+<span class="sd">    checkpoint (the loop top stops on it, not this function).</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">shenbi.pipeline.machine</span><span class="w"> </span><span class="kn">import</span> <span class="n">set_checkpoint</span>
+
+    <span class="n">state</span> <span class="o">=</span> <span class="n">PipelineState</span><span class="o">.</span><span class="n">default</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">))</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="n">PipelinePhase</span><span class="o">.</span><span class="n">CHAPTER_LOOP</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">current_chapter</span> <span class="o">=</span> <span class="mi">2</span>
+    <span class="c1"># _complete_chapter reads the chapter_loop copy (:2544); --auto syncs both</span>
+    <span class="c1"># copies at cli.py:1105-1110. Set both to mirror the production state.</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">per_chapter_review_enabled</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">state</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">per_chapter_review_enabled</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">set_checkpoint</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">ESCALATION</span><span class="p">,</span> <span class="n">chapter</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="s2">&quot;pending hard gate&quot;</span><span class="p">)</span>
+
+    <span class="n">result</span> <span class="o">=</span> <span class="n">cl</span><span class="o">.</span><span class="n">_complete_chapter</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">result</span> <span class="ow">is</span> <span class="kc">False</span>
+    <span class="n">cp</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span>
+    <span class="k">assert</span> <span class="n">cp</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="n">CheckpointType</span><span class="o">.</span><span class="n">ESCALATION</span>
+    <span class="k">assert</span> <span class="n">cp</span><span class="o">.</span><span class="n">context</span> <span class="o">==</span> <span class="s2">&quot;pending hard gate&quot;</span>
+</code></pre></div>
+<ul>
+<li>[ ] <strong>Step 2: 跑测试确认 HEAD 红（仅主用例红，回归钉绿）</strong></li>
+</ul>
+<p>Run: <code>uv run pytest tests/pipeline/test_routing_semantics_guards.py -q</code>
+Expected: <code>1 failed, 8 passed</code>（本文件现存 7 用例＋新增 2 回归钉=9）——失败为 <code>test_resonance_pending_blocks_chapter_completion</code>，断言处 <code>assert cp.type == CheckpointType.ESCALATION</code> 实际得到 <code>CheckpointType.PER_CHAPTER</code>（HEAD 盲覆写）。两条新增回归钉此时应已 PASS。</p>
+<ul>
+<li>[ ] <strong>Step 3: 实现槽守卫 + docstring</strong></li>
+</ul>
+<p><code>src/shenbi/pipeline/chapter_loop.py:69</code>：</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">shenbi.pipeline.machine</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_at_checkpoint</span><span class="p">,</span> <span class="n">save_state</span><span class="p">,</span> <span class="n">set_checkpoint</span>
+</code></pre></div>
+<p><code>src/shenbi/pipeline/chapter_loop.py:2469-2473</code> docstring 改为：</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">_complete_chapter</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="n">PipelineState</span><span class="p">,</span> <span class="n">chapter</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Advance to the next chapter, optionally setting a per-chapter checkpoint.</span>
+
+<span class="sd">    Returns True when a per-chapter checkpoint is set — or when a checkpoint</span>
+<span class="sd">    raised earlier in the same orchestration round is still pending, it is</span>
+<span class="sd">    retained as-is (the hard-gate adjudication takes precedence over the</span>
+<span class="sd">    per-chapter review; spec #126) — False when automatic advancement is</span>
+<span class="sd">    configured.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+</code></pre></div>
+<p><code>src/shenbi/pipeline/chapter_loop.py:2544-2554</code> 改为（片段为 <code>_complete_chapter</code> 函数体内代码；仓库 ruff≥0.17 会把 markdown 代码块顶格格式化，实施时按函数体内 4 空格缩进）：</p>
+<div class="highlight"><pre><span></span><code><span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">chapter_loop</span><span class="o">.</span><span class="n">per_chapter_review_enabled</span><span class="p">:</span>
+    <span class="c1"># spec #126: a checkpoint raised earlier in this orchestration round</span>
+    <span class="c1"># (e.g. the resonance_pending ESCALATION from _wave_close_for_n) must</span>
+    <span class="c1"># not be overwritten by the generic per-chapter review — the human</span>
+    <span class="c1"># would lose the hard-gate adjudication request (&quot;章节不得静默过关&quot;).</span>
+    <span class="c1"># Cursor already advanced above; retain the pending checkpoint and</span>
+    <span class="c1"># report &quot;review needed&quot; (same contract as setting PER_CHAPTER).</span>
+    <span class="k">if</span> <span class="n">is_at_checkpoint</span><span class="p">(</span><span class="n">state</span><span class="p">):</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+            <span class="s2">&quot;per_chapter_deferred_by_checkpoint&quot;</span><span class="p">,</span>
+            <span class="n">chapter</span><span class="o">=</span><span class="n">chapter</span><span class="p">,</span>
+            <span class="n">checkpoint</span><span class="o">=</span><span class="n">state</span><span class="o">.</span><span class="n">pending_checkpoint</span><span class="o">.</span><span class="n">type</span><span class="o">.</span><span class="n">value</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="kc">True</span>
+    <span class="n">set_checkpoint</span><span class="p">(</span>
+        <span class="n">state</span><span class="p">,</span>
+        <span class="n">CheckpointType</span><span class="o">.</span><span class="n">PER_CHAPTER</span><span class="p">,</span>
+        <span class="n">chapter</span><span class="o">=</span><span class="n">chapter</span><span class="p">,</span>
+        <span class="n">context</span><span class="o">=</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Chapter </span><span class="si">{</span><span class="n">chapter</span><span class="si">}</span><span class="s2"> complete. Review before proceeding to chapter </span><span class="si">{</span><span class="n">chapter</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="kc">True</span>
+<span class="k">return</span> <span class="kc">False</span>
+</code></pre></div>
+<ul>
+<li>[ ] <strong>Step 4: 跑测试确认全绿</strong></li>
+</ul>
+<p>Run: <code>uv run pytest tests/pipeline/test_routing_semantics_guards.py -q</code>
+Expected: <code>9 passed</code>。</p>
+<ul>
+<li>[ ] <strong>Step 5: 类型面核对</strong></li>
+</ul>
+<p>Run: <code>uv run mypy src/shenbi/pipeline/chapter_loop.py</code> 且 <code>uv run basedpyright tests/pipeline/test_routing_semantics_guards.py src/shenbi/pipeline/chapter_loop.py</code>
+Expected: both exit 0（无新增 error）。</p>
+<ul>
+<li>[ ] <strong>Step 6: 同轮更新 spec-deviations + Commit（显式 pathspec）</strong></li>
+</ul>
+<p>先在 <code>.superpowers/sdd/2026-12-01-spec126-chapter-complete-checkpoint-overwrite/spec-deviations.md</code> 追加 <code>### T1</code> 段（SDD 核心原则 4：commit 当轮即更新）：记录「PER_CHAPTER 不补升、人审 ESCALATION 时需覆盖逐章评审面（context 不提示）」与执行期发现的任何偏差。</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>add<span class="w"> </span>src/shenbi/pipeline/chapter_loop.py<span class="w"> </span>tests/pipeline/test_routing_semantics_guards.py
+git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;fix: spec #126 — _complete_chapter 检查点槽守卫（保留同轮待决 ESCALATION）&quot;</span>
+</code></pre></div>
+<ul>
+<li>[ ] <strong>Step 7: 全量门禁（阶段 7 预演，本 task 收尾）</strong></li>
+</ul>
+<p>Run: <code>just check</code>
+Expected: 全绿（exit 0；两段 pytest 全过）。</p>
+<h2 id="ac">AC 覆盖表</h2>
+<table>
+<thead>
+<tr>
+<th>AC（spec §2）</th>
+<th>Task</th>
+<th>Test / 判据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. T1 判据全绿</td>
+<td>T1</td>
+<td>三个用例（主用例 + 两条回归钉）+ <code>just check</code> exit 0</td>
+</tr>
+<tr>
+<td>2. 回放：默认配置＋resonance_pending → <code>_complete_chapter</code> 后待决＝escalation（HEAD 为 per-chapter）</td>
+<td>T1</td>
+<td><code>test_resonance_pending_blocks_chapter_completion</code>（Step 2 HEAD 红 → Step 4 绿，同断言两态可判别）</td>
+</tr>
+<tr>
+<td>3. 实弹验收（随用户令）</td>
+<td>—（gated）</td>
+<td>不在本 plan：需真实续跑窗口；离线不可验（F947），实弹随用户令</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_1">风险与取舍</h2>
+<p><strong>以 spec §3 全文为准</strong>（本段仅为执行提醒，不替代 spec）：</p>
+<ul>
+<li>步调：多一次人审（与 #125 规则 4 同族）。</li>
+<li>PER_CHAPTER 被保留的 ESCALATION 挤掉后不补升；检查点 context 不提示「逐章评审已并入」——执行期在 <code>spec-deviations.md ### T1</code> 记录该人工动作与偏差。</li>
+<li>范围外（spec §3 已登记，本 plan 不修）：步骤内升 ESCALATION 后循环继续跑下一步（队列空时；<code>per_chapter_review_enabled=False</code> 可静默过关）；<code>--auto</code> 自动提交路径静默清除带标记产物；bundle 双待决单槽覆写；ESCALATION reject 不重评不重做；决议面反馈跨章/死键。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../../..", "features": ["navigation.tabs", "navigation.sections", "navigation.expand", "navigation.indexes", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+      <script src="../../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
