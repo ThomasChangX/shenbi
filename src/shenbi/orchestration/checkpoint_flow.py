@@ -1372,15 +1372,49 @@ def rewind_or_defer_chapter_redo(
             )
 
 
+def volume_boundary_redo_refusal(state: PipelineState, cp: CheckpointData) -> str | None:
+    """Why a REJECT of *cp* cannot redo what raised it; ``None`` when it can.
+
+    A volume-boundary checkpoint is raised by the trigger block for the chapter
+    that just closed, after the cursor has moved on to the next bundle's
+    leader — on every production review the checkpoint's chapter is one behind
+    the cursor. The step-0 rewind is positional (it re-enters the trigger pass
+    at the CURRENT chapter top), which :func:`chapter_mismatch` guards against
+    fanning out the wrong chapter (#53 family). This command has no
+    chapter-anchored rerun, so at a mismatch the redo is a human rewind: the
+    REJECT must come back as a failure with the checkpoint still pending, not
+    clear it and let the loop roll on. Logs ``volume_boundary_redo_refused``
+    whenever it returns a reason.
+    """
+    if cp.type != CheckpointType.VOLUME_BOUNDARY or not chapter_mismatch(state, cp):
+        return None
+    current = state.chapter_loop.current_chapter
+    reason = (
+        f"卷界检查点的拒绝需要人工回退重做：检查点属于第 {cp.chapter} 章，游标已在第 "
+        f"{current} 章。第 0 步的重跑按位置走，只会在游标所在章的章顶重放触发扇出；"
+        "本次没有重做，检查点保持待审。"
+    )
+    log.error(
+        "volume_boundary_redo_refused",
+        checkpoint_chapter=cp.chapter,
+        current_chapter=current,
+        reason=reason,
+    )
+    return reason
+
+
 def apply_reject_redo(
     state: PipelineState,
     cp: CheckpointData,
     feedback: str | None = None,
     redo_steps: list[int] | None = None,
-) -> None:
+) -> str | None:
     """REJECT = redo the step that raised the checkpoint (spec #6 F340).
 
     Full CheckpointType coverage; BOOK_CLOSURE keeps its existing transition.
+    Returns the reason the redo could not be applied (the checkpoint is then
+    the human's to rewind; see :func:`volume_boundary_redo_refusal`), or
+    ``None`` when it was applied.
     """
     if cp.type in (CheckpointType.CHAPTER_MEMO, CheckpointType.STATE_SETTLE):
         rewind_or_defer_chapter_redo(state, cp, feedback)
@@ -1391,19 +1425,10 @@ def apply_reject_redo(
             rollback_genesis_step(state)
         state.genesis.retry_counts.clear()
     elif cp.type == CheckpointType.VOLUME_BOUNDARY:
-        if chapter_mismatch(state, cp):
-            # The step-0 rewind is positional: on resume the trigger fan-out
-            # re-runs at the CURRENT chapter top — at a mismatch that would
-            # fan out the wrong chapter (#53 family). Freeze the cursor; the
-            # boundary decision must be re-made by human rewind, not by a
-            # cursor the checkpoint does not own.
-            log.warning(
-                "volume_boundary_redo_deferred",
-                checkpoint_chapter=cp.chapter,
-                current_chapter=state.chapter_loop.current_chapter,
-            )
-        else:
-            state.chapter_loop.step_index = 0  # next() re-runs the trigger fan-out
+        refusal = volume_boundary_redo_refusal(state, cp)
+        if refusal is not None:
+            return refusal
+        state.chapter_loop.step_index = 0  # next() re-runs the trigger fan-out
     elif cp.type == CheckpointType.PER_CHAPTER:
         # Redo the chapter REVISION (not the whole chapter — see the
         # DERIVED_TRUTH_MAP note) with the reject feedback attached.
@@ -1411,6 +1436,7 @@ def apply_reject_redo(
     elif cp.type == CheckpointType.ESCALATION:
         reset_retry_budget(state, cp)  # failing step re-runs with a fresh budget
     # BOOK_CLOSURE: handled by the existing transition below.
+    return None
 
 
 def verify_truth_integrity(state: PipelineState, project_dir: Path) -> list[str]:
@@ -1482,6 +1508,8 @@ def review_checkpoint(
 
     Clears the checkpoint, records the decision in ``checkpoint_history``, and
     optionally attaches reviewer feedback. Errors when no checkpoint is pending.
+    A REJECT whose redo this command cannot apply errors the same way and leaves
+    the checkpoint pending (``volume_boundary_redo_refusal``).
     """
     try:
         with WriteLock(project_dir):
@@ -1543,6 +1571,27 @@ def review_checkpoint(
                         },
                         1,
                     )
+
+            # A redo this command cannot apply is screened BEFORE the staging
+            # side effects below (same F390 discipline as the checks above):
+            # nothing is discarded, cleared or persisted, so the checkpoint is
+            # exactly where a later process finds it.
+            refusal = (
+                volume_boundary_redo_refusal(state, cp)
+                if decision == ReviewDecision.REJECT
+                else None
+            )
+            if refusal is not None:
+                return CommandResult(
+                    {
+                        "status": CommandStatus.ERROR,
+                        "message": refusal,
+                        "checkpoint": cp.type.value,
+                        "checkpoint_chapter": cp.chapter,
+                        "current_chapter": state.chapter_loop.current_chapter,
+                    },
+                    1,
+                )
 
             # Staging handling (spec section 2.7): approve commits staging
             # files to their final paths; reject clears staging. C30 F323:
