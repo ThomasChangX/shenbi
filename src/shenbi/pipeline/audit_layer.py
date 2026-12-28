@@ -1,9 +1,11 @@
 """Audit sub-orchestrator: genre circle activation + boundary circle triggers.
 
-Spec section 6.2 — three-circle audit layer. The core circle (anti-ai,
-continuity, character, pacing, foreshadowing, memo-compliance, pov) runs as
-regular chapter_loop steps before this module is invoked. This module covers
-the two dynamic circles that follow:
+Spec section 6.2 — three-circle audit layer. The core circle (the four
+review groups group-factual/character/craft/plan, sensitivity, and the
+always-run resonance) runs as regular chapter_loop steps before this module
+is invoked; chapter_loop's CORE_AUDITS and ALWAYS_RUN tables name them and
+never cascade-skip them. This module covers the two dynamic circles that
+follow:
 
 * **Genre circle** (gate-driven): ``genre-config.json``'s ``audit_dimensions``
   dict selects which genre-specific review skills to run. Only activates after

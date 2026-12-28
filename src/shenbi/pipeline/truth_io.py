@@ -344,7 +344,8 @@ _TABLE_HEADER_BOOTSTRAP: dict[str, str] = {
         "| Bridge ID | 钩子内容 | 类型 | 带入卷 | 预期激活章 | 当前状态 | 实际激活章 | 备注 |"
     ),
     # Framework's own post-review persistence (confidence_calibration):
-    # anchor outcome rows land via insert_markdown_row on a missing base —
+    # anchor outcome rows land via upsert_markdown_row keyed on the chapter
+    # (a re-evaluation replaces the chapter's earlier row) on a missing base —
     # unregistered meant 57 chapters of bare headerless rows (phase3).
     "resonance_anchors.md": "| chapter | high_conf_anchors | correct |",
     # batch #15 #44/#38: five single-table keyed files whose first rows-only

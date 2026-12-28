@@ -719,17 +719,14 @@ ALWAYS_RUN = {"resonance"}
 #: other audit's gate verdict is disclosed only.
 G4_REDISPATCH_AUDITS = frozenset(CORE_AUDITS) | ALWAYS_RUN
 
+#: Only the genre-activated dimensions cascade (F341, spec #27 T5): they have
+#: producers and history entries, and the table is exactly the genre
+#: activation matrix. The wave asks about the fixed steps and the active genre
+#: audits and nothing else, so a name here that the wave never dispatches only
+#: serves to cascade-skip a stale config silently instead of warning (the
+#: pre-MERGE-2 single-skill names dialogue/motivation/foreshadowing/pov/
+#: anti-ai/texture/reader-pull sat here).
 CASCADABLE_AUDITS = [
-    "dialogue",
-    "motivation",
-    "foreshadowing",
-    "pov",
-    "anti-ai",
-    "texture",
-    "reader-pull",
-    # F341 (spec #27 T5): genre-activated dimensions join the cascade
-    # universe — they have producers and history entries. The grouped reviews
-    # that entry added with them are fixed core steps (CORE_AUDITS).
     "era",
     "fanfic",
     "highpoint",
@@ -778,7 +775,7 @@ def should_skip_audit(
          a stale streak (probe: frozen at ch3 forever) forces one real run.
 
     Args:
-        skill: audit skill short-name (e.g. "dialogue", "group-factual").
+        skill: audit skill short-name (e.g. "era", "group-factual").
         audit_history: flat per-skill records from _get_audit_history,
             most-recent-last: {"skill": str, "chapter": int, "passed": bool,
             "hard_failures": int}.

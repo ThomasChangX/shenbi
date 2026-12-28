@@ -1,31 +1,37 @@
 """Tests for audit cascading (N=3 chapter zero-HARD-failure streak heuristic)
 and Task 6 wiring helpers.
+
+The cascade examples use ``era``, a genre-activated dimension — all that
+:data:`CASCADABLE_AUDITS` holds. The pre-MERGE-2 single-skill names the older
+examples used (dialogue, texture, ...) are pinned as retired at the bottom.
 """
+
+import pytest
 
 
 def test_three_chapter_zero_hard_streak_skips_cascaded_audit():
     from shenbi.pipeline.chapter_loop import should_skip_audit
 
-    # Previous N=3 chapters: 'dialogue' audit passed with zero HARD failures each time.
+    # Previous N=3 chapters: 'era' audit passed with zero HARD failures each time.
     # audit_history is most-recent-last; only the trailing N=3 entries are considered.
     audit_history = [
-        {"skill": "dialogue", "chapter": 1, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 2, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 3, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 1, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 2, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 3, "passed": True, "hard_failures": 0},
     ]
-    assert should_skip_audit("dialogue", audit_history) is True
+    assert should_skip_audit("era", audit_history) is True
 
 
 def test_hard_failure_in_streak_prevents_skip():
     from shenbi.pipeline.chapter_loop import should_skip_audit
 
-    # One of the previous 3 chapters had a HARD failure in 'dialogue' → do NOT skip.
+    # One of the previous 3 chapters had a HARD failure in 'era' → do NOT skip.
     audit_history = [
-        {"skill": "dialogue", "chapter": 1, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 2, "passed": False, "hard_failures": 1},  # HARD failure
-        {"skill": "dialogue", "chapter": 3, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 1, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 2, "passed": False, "hard_failures": 1},  # HARD failure
+        {"skill": "era", "chapter": 3, "passed": True, "hard_failures": 0},
     ]
-    assert should_skip_audit("dialogue", audit_history) is False
+    assert should_skip_audit("era", audit_history) is False
 
 
 def test_insufficient_history_prevents_skip():
@@ -33,10 +39,10 @@ def test_insufficient_history_prevents_skip():
 
     # Fewer than N=3 chapters of history → cannot establish a streak → do NOT skip.
     audit_history = [
-        {"dialogue": {"passed": True, "hard_failures": 0}},
-        {"dialogue": {"passed": True, "hard_failures": 0}},
+        {"era": {"passed": True, "hard_failures": 0}},
+        {"era": {"passed": True, "hard_failures": 0}},
     ]
-    assert should_skip_audit("dialogue", audit_history) is False
+    assert should_skip_audit("era", audit_history) is False
 
 
 def test_always_run_audits_are_never_skipped():
@@ -126,23 +132,23 @@ def test_get_audit_history_extracts_previous_chapters():
     assert len(history) == 3  # chapter 3 excluded
 
 
-def test_cascade_wiring_skips_dialogue_keeps_continuity():
-    """Task 6 Step 3: given a 3-chapter zero-HARD-failure streak for dialogue,
-    should_skip_audit returns True for dialogue but False for continuity/core.
+def test_cascade_wiring_skips_cascadable_keeps_core():
+    """Task 6 Step 3: given a 3-chapter zero-HARD-failure streak for a cascadable
+    dimension, should_skip_audit returns True for it but False for the core audits.
     """
     from shenbi.pipeline.chapter_loop import should_skip_audit
 
     audit_history = [
-        {"skill": "dialogue", "chapter": 1, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 1, "passed": True, "hard_failures": 0},
         {"skill": "group-factual", "chapter": 1, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 2, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 2, "passed": True, "hard_failures": 0},
         {"skill": "group-factual", "chapter": 2, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 3, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 3, "passed": True, "hard_failures": 0},
         {"skill": "group-factual", "chapter": 3, "passed": True, "hard_failures": 0},
     ]
 
-    # dialogue is cascadable and has a 3-chapter clean streak → skip
-    assert should_skip_audit("dialogue", audit_history) is True
+    # era is cascadable and has a 3-chapter clean streak → skip
+    assert should_skip_audit("era", audit_history) is True
     # group-factual is a core audit → never cascade-skipped
     assert should_skip_audit("group-factual", audit_history) is False
     # resonance is always-run → never skipped
@@ -175,26 +181,26 @@ def test_streak_skip_still_applies_within_reverify_gap():
     from shenbi.pipeline.chapter_loop import should_skip_audit
 
     history = [
-        {"skill": "dialogue", "chapter": 1, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 2, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 3, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 1, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 2, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 3, "passed": True, "hard_failures": 0},
     ]
     # current ch4: first skip — within the gap
-    assert should_skip_audit("dialogue", history, current_chapter=4) is True
+    assert should_skip_audit("era", history, current_chapter=4) is True
 
 
 def test_stale_streak_forces_rerun_after_reverify_gap():
     from shenbi.pipeline.chapter_loop import CASCADE_REVERIFY_GAP, should_skip_audit
 
     history = [
-        {"skill": "dialogue", "chapter": 1, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 2, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": 3, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 1, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 2, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": 3, "passed": True, "hard_failures": 0},
     ]
     # The streak's newest record is ch3; after CASCADE_REVERIFY_GAP skipped
     # chapters the audit must RUN again to refresh the evidence.
     stale_ch = 3 + CASCADE_REVERIFY_GAP + 1
-    assert should_skip_audit("dialogue", history, current_chapter=stale_ch) is False
+    assert should_skip_audit("era", history, current_chapter=stale_ch) is False
 
 
 def test_fresh_streak_from_recent_chapter_still_skips():
@@ -202,14 +208,12 @@ def test_fresh_streak_from_recent_chapter_still_skips():
 
     base = 10
     history = [
-        {"skill": "dialogue", "chapter": base - 2, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": base - 1, "passed": True, "hard_failures": 0},
-        {"skill": "dialogue", "chapter": base, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": base - 2, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": base - 1, "passed": True, "hard_failures": 0},
+        {"skill": "era", "chapter": base, "passed": True, "hard_failures": 0},
     ]
-    assert should_skip_audit("dialogue", history, current_chapter=base + 2) is True
-    assert (
-        should_skip_audit("dialogue", history, current_chapter=base + CASCADE_REVERIFY_GAP) is True
-    )
+    assert should_skip_audit("era", history, current_chapter=base + 2) is True
+    assert should_skip_audit("era", history, current_chapter=base + CASCADE_REVERIFY_GAP) is True
 
 
 # ---------------------------------------------------------------------------
@@ -283,3 +287,44 @@ def test_unknown_audit_name_logs_warn_and_is_never_skipped(capsys):
     ]
     assert should_skip_audit(unknown, passing, current_chapter=4) is False
     assert "audit_cascade_unknown_skill" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# The pre-MERGE-2 single-skill names left CASCADABLE_AUDITS (followups 06):
+# the audit wave never dispatches them, and while they sat in the table a
+# stale config naming one was silently cascade-skipped instead of warned about.
+# ---------------------------------------------------------------------------
+
+_RETIRED_CASCADE_NAMES = (
+    "dialogue",
+    "motivation",
+    "foreshadowing",
+    "pov",
+    "anti-ai",
+    "texture",
+    "reader-pull",
+)
+
+
+@pytest.mark.parametrize("skill", _RETIRED_CASCADE_NAMES)
+def test_retired_single_skill_names_warn_and_are_never_skipped(capsys, skill):
+    from shenbi.logging import configure_logging
+    from shenbi.pipeline.chapter_loop import CASCADABLE_AUDITS, should_skip_audit
+
+    configure_logging()
+    assert skill not in CASCADABLE_AUDITS
+    passing = [
+        {"skill": skill, "chapter": c, "passed": True, "hard_failures": 0} for c in (1, 2, 3)
+    ]
+    assert should_skip_audit(skill, passing, current_chapter=4) is False
+    assert "audit_cascade_unknown_skill" in capsys.readouterr().err
+
+
+def test_cascade_universe_is_exactly_the_genre_circle():
+    """Every genre-activated dimension cascades, and nothing else does: the
+    wave only ever asks about the fixed steps and the active genre audits.
+    """
+    from shenbi.pipeline.audit_layer import GENRE_ACTIVATION_MATRIX
+    from shenbi.pipeline.chapter_loop import CASCADABLE_AUDITS
+
+    assert set(CASCADABLE_AUDITS) == set(GENRE_ACTIVATION_MATRIX)

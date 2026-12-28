@@ -22,8 +22,16 @@ def _ledger_has_content(ledger: Path) -> bool:
     character at a time and abandoned at the first non-whitespace character:
     however long a filled ledger is, this costs one character — the token
     summary that follows this check still parses the whole ledger. Only an
-    empty or all-whitespace ledger is read to its end. A decode error
-    propagates as it did from ``read_text``.
+    empty or all-whitespace ledger is read to its end.
+
+    Decode boundary: text is decoded one buffered block at a time
+    (``io.DEFAULT_BUFFER_SIZE`` bytes per read), and the whole block is
+    decoded before its first character is returned. An invalid byte in a
+    block that gets read raises as it did from ``read_text`` — even one after
+    the first non-whitespace character. An invalid byte beyond the block that
+    holds the first non-whitespace character is never read here and does not
+    raise from this function; the whole-ledger parse that follows still
+    raises on it.
     """
     with ledger.open("r", encoding="utf-8") as handle:
         while char := handle.read(1):
