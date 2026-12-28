@@ -425,7 +425,11 @@ def audit_products_complete(project_dir: Path, paths: list[str]) -> bool:
     files = [project_dir / p for p in paths]
     if not all(p.exists() for p in files):
         return False
-    if not all(_audit_product_valid(p) for p in files):
+    # Judged over every product before anything else, without stopping at the
+    # first invalid one: each damaged product is read once and logs its own
+    # warning, so one judgement names them all.
+    validity = [_audit_product_valid(p) for p in files]
+    if not all(validity):
         return False
     if _fail_findings_for_reports(paths, project_dir):
         return False
@@ -435,13 +439,14 @@ def audit_products_complete(project_dir: Path, paths: list[str]) -> bool:
 def _audit_product_valid(path: Path) -> bool:
     """Whether the audit product at *path* is something its reader can read.
 
-    Each product is read once up front, and judged here when it cannot be
-    read as text: it never reaches the journal revalidation or the starve
-    re-check, which both read it again. A markdown report under the generic
-    gate's floor (``GENERIC_MIN_MD_CHARS``, behind ``G4.gen.too_short``) is
-    no report: the gate fails it, so completion cannot accept it. A JSON
-    product must be JSON; the pattern classification input must moreover be
-    the list of objects its accumulation reads.
+    The completion judge runs this over every product first. A product that
+    cannot be read as text is judged here and never reaches the journal
+    revalidation or the starve re-check, which both read it again. A markdown
+    report under the generic gate's floor (``GENERIC_MIN_MD_CHARS``, behind
+    ``G4.gen.too_short``) is no report: the gate fails it, so completion
+    cannot accept it. A JSON product must be JSON; the pattern classification
+    input must moreover be a classification its accumulation can write
+    (``is_classification_payload``, the rule the accumulation reads under).
     """
     from shenbi.pipeline.helper_injection import PATTERN_INPUT_STEM, is_classification_payload
 

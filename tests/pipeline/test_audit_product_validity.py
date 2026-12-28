@@ -4,12 +4,13 @@ unreadable product is not a completion.
 ``audit_products_complete`` judges an on-disk product by more than its
 existence. A markdown report with fewer characters than the generic gate's
 floor (``G4.gen.too_short``, whitespace stripped) is no report; a
-classification input JSON that is not a list of objects is no input; a file
-that cannot be read as text is no product. One judgement serves the audit
-wave's completion filter, its read pre-check and the boundary circle, so each
-of them sends the skill back to dispatch — and the wave's close, which
-accumulates the classification input, logs a warning over a mis-shaped one
-instead of raising.
+classification input JSON that is not a non-empty list of objects each
+carrying a pattern is no input; a file that cannot be read as text is no
+product. One judgement serves the audit wave's completion filter, its read
+pre-check and the boundary circle, so each of them sends the skill back to
+dispatch — and the wave's close, which accumulates the classification input,
+refuses the same shapes over the same rule and logs a warning instead of
+raising.
 """
 
 from __future__ import annotations
@@ -78,8 +79,16 @@ DAMAGED_REPORTS = {
     "short": SHORT_REPORT,
     "truncated": TRUNCATED_REPORT,
 }
+#: Classification inputs that decode but leave the accumulation nothing it
+#: can write: no entry, an entry without a pattern, a blank pattern. These
+#: fall between a "list of objects" rule and what the reader needs.
+UNUSABLE_INPUTS = {
+    "empty-list": b"[]",
+    "entry-without-pattern": b'[{"num": 12}]',
+    "blank-pattern": b'[{"num": 12, "pattern": ""}]',
+}
 #: Classification inputs that are no input: cut off inside a character, not
-#: JSON, or JSON of a shape other than a list of objects.
+#: JSON, JSON of another shape, or one the accumulation cannot write.
 BAD_INPUTS = {
     "truncated": b'[{"num": 12, "pattern": "' + "决".encode()[:-1],
     "not-json": b"not json",
@@ -89,7 +98,11 @@ BAD_INPUTS = {
     "list-of-lists": b'[["a"]]',
     "string": '"决战"'.encode(),
     "null": b"null",
+    **UNUSABLE_INPUTS,
 }
+#: The no-inputs that decode: what the shape rule itself has to refuse. The
+#: other two are named unparseable on both sides before the rule is asked.
+DECODED_BAD_INPUTS = {k: v for k, v in BAD_INPUTS.items() if k not in ("truncated", "not-json")}
 
 FIXTURE_AUDITS = Path(__file__).resolve().parents[1] / "fixtures" / "audits"
 #: The real reports kept on record: every ``.md`` there but the provenance note.
@@ -328,6 +341,55 @@ def test_another_json_product_is_held_to_being_json(tmp_path: Path) -> None:
 
     (tmp_path / rel).write_text("not json", encoding="utf-8")
     assert cl.audit_products_complete(tmp_path, [rel]) is False
+
+
+@pytest.mark.parametrize("pattern_input", DECODED_BAD_INPUTS.values(), ids=DECODED_BAD_INPUTS)
+def test_the_judge_and_the_reader_share_one_shape_rule(pattern_input: bytes) -> None:
+    """One rule for both sides. Every input the judge holds, the
+    accumulation's own predicate refuses as well; the valid input satisfies
+    both. The two inputs that do not decode are out of the predicate's
+    reach on both sides: each side names them unparseable before asking.
+    """
+    from shenbi.pipeline.helper_injection import is_classification_payload
+
+    assert is_classification_payload(json.loads(PATTERN_INPUT)) is True
+    assert is_classification_payload(json.loads(pattern_input)) is False
+
+
+@pytest.mark.parametrize("pattern_input", UNUSABLE_INPUTS.values(), ids=UNUSABLE_INPUTS)
+def test_the_reader_leaves_an_input_it_cannot_write_alone(
+    tmp_path: Path, pattern_input: bytes
+) -> None:
+    """No entry, an entry without a pattern, a blank pattern: the
+    accumulation writes no row and names the payload malformed once — the
+    same refusal the judge makes, not a second shape rule of its own.
+    """
+    from shenbi.pipeline.helper_injection import accumulate_pattern_classification
+
+    with capture_logs() as logs:
+        accumulate_pattern_classification(tmp_path, MILESTONE, json.loads(pattern_input))
+
+    assert [e["event"] for e in logs] == ["pattern_classification_payload_malformed"]
+    assert not (tmp_path / "truth" / "chapter_patterns.md").exists()
+
+
+def test_every_damaged_product_is_read_and_logged_in_one_judgement(tmp_path: Path) -> None:
+    """Both of chapter-pattern's products are damaged. The judgement reads
+    to the end: each product is judged and each logs its own warning, so one
+    look at the log names every product to fix.
+    """
+    _land_pattern_products(
+        tmp_path, MILESTONE, report=SHORT_REPORT, pattern_input=BAD_INPUTS["truncated"]
+    )
+
+    with capture_logs() as logs:
+        complete = cl.audit_products_complete(tmp_path, chapter_output_paths(MILESTONE, PATTERN))
+
+    assert complete is False
+    assert sorted(e["event"] for e in logs) == [
+        "audit_product_too_short",
+        "audit_product_unreadable",
+    ]
 
 
 # ---------------------------------------------------------------------------
