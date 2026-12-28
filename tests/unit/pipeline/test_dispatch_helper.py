@@ -43,12 +43,15 @@ def _strip_api_key(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture
-def no_backend(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+def no_backend(ide_cli_permitted: None, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """No API key, no codex or zcode on PATH: ``dispatch_skill``'s terminal branch.
 
     ``shutil.which`` answers None for every name, so the outcome does not
     depend on which CLIs the host has installed. Returns the commands handed
-    to ``subprocess.run``. A spawned child process would land there.
+    to ``subprocess.run``. A spawned child process would land there. The
+    session guard is asked to let the lookup run (``ide_cli_permitted``), so
+    the None here is the stub's answer and the route choice is really tested;
+    under the guard alone these tests would pass with the lookup never reached.
     """
     spawned: list[list[str]] = []
 
@@ -74,9 +77,13 @@ def _spy_route(monkeypatch: pytest.MonkeyPatch, name: str) -> list[str]:
 
 
 class TestDispatchSkillRouting:
-    """``dispatch_skill`` picks a route by asking, in order: API key? IDE CLI?"""
+    """``dispatch_skill`` picks a route by asking, in order: API key? IDE CLI?
 
-    def test_api_key_wins_over_an_available_ide_cli(self, monkeypatch, tmp_path):
+    Both cases stub ``shutil.which`` to make an IDE CLI "available", so each
+    test asks the session guard to let that lookup run (``ide_cli_permitted``).
+    """
+
+    def test_api_key_wins_over_an_available_ide_cli(self, ide_cli_permitted, monkeypatch, tmp_path):
         monkeypatch.setenv("SHENBI_LLM_API_KEY", "test-key")
         monkeypatch.setattr(shutil, "which", lambda name: f"/fake/bin/{name}")
         api_calls = _spy_route(monkeypatch, "dispatch_via_api")
@@ -88,7 +95,7 @@ class TestDispatchSkillRouting:
         assert api_calls == ["dispatch_via_api"]
         assert ide_calls == []
 
-    def test_ide_cli_runs_when_there_is_no_api_key(self, monkeypatch, tmp_path):
+    def test_ide_cli_runs_when_there_is_no_api_key(self, ide_cli_permitted, monkeypatch, tmp_path):
         monkeypatch.setattr(shutil, "which", lambda name: f"/fake/bin/{name}")
         api_calls = _spy_route(monkeypatch, "dispatch_via_api")
         ide_calls = _spy_route(monkeypatch, "_dispatch_via_ide")
@@ -126,6 +133,52 @@ class TestDispatchSkillNoBackend:
         kwargs: dict[str, Any] = {legacy_kwarg: "x"}
         with pytest.raises(TypeError):
             dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world", **kwargs)
+
+
+def _fake_zcode_on_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Put a real ``zcode`` shim first on PATH; the lookup itself stays unstubbed."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shim = bin_dir / "zcode"
+    shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+
+class TestIdeCliSessionGuard:
+    """The test session hides ``codex`` / ``zcode`` from ``_find_ide_cli``.
+
+    ``tests/conftest.py`` stands between ``dispatch_skill`` and the lookup for
+    the whole session, so an unpatched dispatch on a machine that has an IDE
+    CLI installed fails with "no backend" instead of spawning it. A test that
+    exercises the IDE route on purpose requests ``ide_cli_permitted``.
+    """
+
+    def test_zcode_on_path_is_invisible_without_permission(self, monkeypatch, tmp_path):
+        _fake_zcode_on_path(monkeypatch, tmp_path)
+
+        assert shutil.which("zcode") is not None  # control: the shim is on PATH
+        assert dh._find_ide_cli() is None
+
+    def test_zcode_on_path_is_found_with_permission(self, ide_cli_permitted, monkeypatch, tmp_path):
+        _fake_zcode_on_path(monkeypatch, tmp_path)
+
+        argv = dh._find_ide_cli()
+
+        assert argv is not None
+        assert argv[0] == "zcode"
+
+    def test_dispatch_skill_fails_in_place_without_permission(self, monkeypatch, tmp_path):
+        """No API key and a ``zcode`` on PATH: the terminal branch, no child process."""
+        _fake_zcode_on_path(monkeypatch, tmp_path)
+        spawned: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", lambda cmd, *args, **kwargs: spawned.append(cmd))
+
+        result = dispatch_skill("shenbi-worldbuilding", tmp_path, "Build world")
+
+        assert spawned == []
+        assert result.success is False
+        assert "neither codex nor zcode is on PATH" in result.stderr
 
 
 class TestRequiresIndependent:
