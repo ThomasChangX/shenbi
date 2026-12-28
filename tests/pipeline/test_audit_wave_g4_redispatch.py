@@ -45,8 +45,11 @@ CORE_SKILLS = tuple(s.skill for s in cl.CHAPTER_STEPS if s.is_audit)
 FIRST_AUDIT = next(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
 LAST_AUDIT = max(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
 
-#: Valid products for a wave whose gate is stubbed.
-CLEAN_REPORT = "## 判定: 通过\n"
+#: Valid products for a wave whose gate is stubbed: past the generic gate's floor.
+CLEAN_REPORT = (
+    "## 判定: 通过\n\n逐项核对如下：设定一致、人物动机成立、对白自然、"
+    "节奏在带内、与章备忘相符，未发现需要修订的问题。\n"
+)
 #: Products the real gate passes: long enough, no starved verdict.
 GATE_CLEAN_REPORT = (
     "# 审计报告\n\n## 判定\n\n通过。逐项核对如下：设定一致、人物动机成立、"
@@ -69,7 +72,10 @@ GATE_CLEAN_RESONANCE = """# 第7章 共鸣评审
 """
 #: The real generic gate FAILs it: too short.
 SHORT_REPORT = "略。\n"
-PATTERN_REPORT = "## 判定: 通过\n\n既有报告，未被重写。\n"
+PATTERN_REPORT = (
+    "## 判定: 通过\n\n既有报告，未被重写。这一段只是为了让它长过通用门对报告的下限，"
+    "内容本身没有别的意思。\n"
+)
 PATTERN_INPUT = '[{"num": 12, "pattern": "决战"}]'
 
 _PASS: dict[str, object] = {"status": "PASS", "checks": [], "must_fix": []}
@@ -607,19 +613,22 @@ def test_in_a_two_chapter_bundle_one_chapters_fail_redispatches_the_whole_task(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The gate judges both chapters' reports together. The follower's craft
-    report is the short one: one dispatch covers both chapters and rewrites
-    both chapters' reports.
+    report is the short one: under the generic gate's floor, it sends the task
+    back to dispatch on the first entry — one dispatch covering both chapters —
+    and the dispatch leaves the same short report, so the FAIL holds the
+    cursor. The next entry re-dispatches the whole task with the feedback and
+    rewrites both chapters' reports.
     """
     project = _project(tmp_path, two_chapter_bundle=True)
     _land_core_circle(project, LEADER, FOLLOWER, gate_clean=True)
     (project / chapter_output_paths(FOLLOWER, CRAFT)[0]).write_text(SHORT_REPORT, encoding="utf-8")
 
-    first = _enter_wave(tmp_path, monkeypatch, real_gate=True)
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True, reports={CRAFT: SHORT_REPORT})
     judged = first.gate.judged(CRAFT)
     assert len(judged) == 1
     assert any(f"chapter-{LEADER}-" in path for path in judged[0])
     assert any(f"chapter-{FOLLOWER}-" in path for path in judged[0])
-    assert first.wave.skills == []
+    assert first.wave.skills == [CRAFT]
     assert first.reached is False
     second = _reenter(
         tmp_path,

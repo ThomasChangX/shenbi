@@ -364,7 +364,11 @@ def test_wave_precheck_skips_skills_with_products_on_disk(
         for rel in audit_report_paths(2, skill):
             f = tmp_path / rel
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text("## 判定: 通过\n", encoding="utf-8")
+            f.write_text(
+                "## 判定: 通过\n\n逐项核对如下：设定一致、人物动机成立、对白自然、"
+                "节奏在带内、与章备忘相符，未发现需要修订的问题。\n",
+                encoding="utf-8",
+            )
     (tmp_path / "genre-config.json").write_text('{"audit_dimensions": {}}', encoding="utf-8")
 
     def _ok_results(tasks, *a: object, **kw: object) -> list[object]:

@@ -33,8 +33,16 @@ FIRST_AUDIT = next(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
 #: Where the cursor lands after a wave ran its close: right past the last audit.
 PAST_AUDITS = next(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.skill == CORE_SKILLS[-1]) + 1
 
-CLEAN_REPORT = "## 判定: 通过\n"
-STARVED_REPORT = "**判定**: 待补（正文未提供）\n"
+#: A clean report: past the generic gate's floor, with no verdict against it.
+CLEAN_REPORT = (
+    "## 判定: 通过\n\n逐项核对如下：设定一致、人物动机成立、对白自然、"
+    "节奏在带内、与章备忘相符，未发现需要修订的问题。\n"
+)
+#: Past the floor too: held by its starved verdict line alone.
+STARVED_REPORT = (
+    "**判定**: 待补（正文未提供）\n\n正文未注入，本项无从评估；"
+    "请核对输入产物后重派，不要据本报告下结论。\n"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -237,7 +245,7 @@ class TestSerialReviewsCompletion:
         project = _project(tmp_path, two_chapter_bundle=False)
         report = project / "audits" / f"chapter-{LEADER}-resonance.md"
         report.parent.mkdir(parents=True)
-        report.write_text("严重度: 严重\n", encoding="utf-8")
+        report.write_text(CLEAN_REPORT + "严重度: 严重\n", encoding="utf-8")
         (project / "audits" / f".integrity-findings-{LEADER}.jsonl").write_text(
             json.dumps(
                 {

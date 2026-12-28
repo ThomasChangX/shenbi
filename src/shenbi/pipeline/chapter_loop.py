@@ -49,6 +49,7 @@ from shenbi.pipeline.review_checklist import is_review_skill  # spec #87 T4
 import yaml
 
 from shenbi.logging import get_logger
+from shenbi.gates.g4.generic import GENERIC_MIN_MD_CHARS
 from shenbi.gates.g4.shadow import check_id, demote_must_fix, emit_shadow_warn_trace
 from shenbi.safe_write import safe_write
 from shenbi.pipeline.audit_aggregate import write_audit_aggregate
@@ -413,18 +414,55 @@ def audit_products_complete(project_dir: Path, paths: list[str]) -> bool:
     One judgement for three consumers: the audit wave's completion filter
     (``_filter_completed_audit_tasks``, also behind the wave's read
     pre-check) and the boundary circle's re-dispatch check in
-    ``audit_layer.run_audit_layer``. A product is invalid when the integrity
-    journal holds a FAIL finding for it that still reproduces, or when its
-    verdict line carries a starvation marker.
+    ``audit_layer.run_audit_layer``. A product is invalid when it is no
+    product at all (``_audit_product_valid``: unreadable, a report under the
+    generic gate's floor, a mis-shaped JSON input); when the integrity journal
+    holds a FAIL finding for it that still reproduces; or when its verdict
+    line carries a starvation marker.
     """
     from shenbi.pipeline.llm_output_integrity import check_audit_starve_verdict
 
     files = [project_dir / p for p in paths]
     if not all(p.exists() for p in files):
         return False
+    if not all(_audit_product_valid(p) for p in files):
+        return False
     if _fail_findings_for_reports(paths, project_dir):
         return False
     return not any(check_audit_starve_verdict(p) for p in files)
+
+
+def _audit_product_valid(path: Path) -> bool:
+    """Whether the audit product at *path* is something its reader can read.
+
+    Each product is read once up front, and judged here when it cannot be
+    read as text: it never reaches the journal revalidation or the starve
+    re-check, which both read it again. A markdown report under the generic
+    gate's floor (``GENERIC_MIN_MD_CHARS``, behind ``G4.gen.too_short``) is
+    no report: the gate fails it, so completion cannot accept it. A JSON
+    product must be JSON; the pattern classification input must moreover be
+    the list of objects its accumulation reads.
+    """
+    from shenbi.pipeline.helper_injection import PATTERN_INPUT_STEM, is_classification_payload
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning("audit_product_unreadable", path=str(path), error=str(exc))
+        return False
+    if path.suffix == ".md" and len(text.strip()) < GENERIC_MIN_MD_CHARS:
+        log.warning("audit_product_too_short", path=str(path), chars=len(text.strip()))
+        return False
+    if path.suffix == ".json":
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            log.warning("audit_product_invalid_json", path=str(path))
+            return False
+        if path.name.startswith(PATTERN_INPUT_STEM) and not is_classification_payload(payload):
+            log.warning("audit_product_misshapen", path=str(path))
+            return False
+    return True
 
 
 # Where a core audit stands on the corrective re-dispatch its report owes after
@@ -486,6 +524,8 @@ def _filter_completed_audit_tasks(
 
     Existence alone marked starved/invalid follower products complete — the
     resume path never re-dispatched them (147/588 vol1 evidence). Validity =
+    a product that is no product (unreadable, a report under the generic
+    gate's floor, a mis-shaped JSON input — ``_audit_product_valid``) OR
     journal-derived FAIL findings (revalidated) OR a fresh starve-verdict
     re-check of the on-disk file (the journal may be absent/torn after a
     crash — the re-check is the deterministic bottom line).

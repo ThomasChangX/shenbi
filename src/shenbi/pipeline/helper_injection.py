@@ -109,6 +109,21 @@ def inject_helper_precompute(skill: str, project_dir: Path, user_prompt: str) ->
 
 _PATTERN_TRUTH_FILE = "chapter_patterns.md"
 
+#: Stem of the classification input the skill writes under ``context/``, one
+#: file per dispatch chapter: ``<stem><N>.json``.
+PATTERN_INPUT_STEM = "chapter-pattern-input-"
+
+
+def is_classification_payload(payload: object) -> bool:
+    """Whether *payload* has the shape :func:`accumulate_pattern_classification`
+    reads: a list with one object per chapter.
+
+    The payload is JSON decoded at run time, so it can be anything the skill
+    wrote. The audit wave's completion judge asks here too, to send a dispatch
+    whose input came out in another shape back to the skill.
+    """
+    return isinstance(payload, list) and all(isinstance(entry, dict) for entry in payload)
+
 
 def accumulate_pattern_classification(
     project_dir: Path, chapter: int, payload: list[dict[str, Any]]
@@ -119,9 +134,20 @@ def accumulate_pattern_classification(
     wave) once the skill's classification input JSON is on disk. Rows are
     ``| {N} | {pattern} |`` keyed on the chapter column; repeated runs for
     the same chapter dedup onto one row via insert_markdown_row semantics.
+
+    A payload of another shape is logged and left alone: the dispatch's
+    product is what is wrong, and this runs in the wave's close, where a
+    raise would cut the close short on every re-entry.
     """
     from shenbi.pipeline.truth_io import write_truth_file
 
+    if not is_classification_payload(payload):
+        log.warning(
+            "pattern_classification_payload_malformed",
+            chapter=chapter,
+            payload_type=type(payload).__name__,
+        )
+        return
     written = False
     for entry in payload:
         num = entry.get("num", chapter)

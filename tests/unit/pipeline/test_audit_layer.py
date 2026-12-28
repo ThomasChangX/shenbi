@@ -448,7 +448,10 @@ class TestBoundaryCircleCompletion:
     def test_skipped_entry_still_senses_a_blocking_report(self, tmp_project: Path):
         self._land_pattern_products(
             tmp_project,
-            report="# 章节模式分析\n\n- [BLOCKING] 第 3、9 章同为决战型，连用超限。\n",
+            report=(
+                "# 章节模式分析\n\n- [BLOCKING] 第 3、9 章同为决战型，连用超限。\n"
+                "建议下一章改用揭示型，打破连用。\n"
+            ),
         )
         with (
             patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,

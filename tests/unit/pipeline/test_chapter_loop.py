@@ -1067,11 +1067,13 @@ def test_core_report_g4_fail_holds_the_cursor_and_escalates_after_the_redispatch
     """A core report that fails its gate is re-dispatched once, not disclosed and forgotten.
 
     The real gate over the six core audits' reports on disk, one dimension
-    report too short for the generic check. Every report is on disk, so the
-    first entry dispatches nothing: the FAIL holds the cursor, the audit owes
-    one re-dispatch, and the attempt is charged to its durable retry budget.
-    The re-dispatch leaves the same short report on disk: the second FAIL
-    escalates, and the gate manifest holds both verdicts.
+    report too short for the generic check. Too short is under the generic
+    gate's floor, so the first entry sends that audit back to dispatch over the
+    completion filter; the dispatch leaves the same short report on disk, and
+    the FAIL holds the cursor: the audit owes one re-dispatch, and the attempt
+    is charged to its durable retry budget. The re-dispatch leaves the short
+    report again: the second FAIL escalates, and the gate manifest holds both
+    verdicts.
     """
     from structlog.testing import capture_logs
 
@@ -1088,7 +1090,7 @@ def test_core_report_g4_fail_holds_the_cursor_and_escalates_after_the_redispatch
     with capture_logs() as logs:
         run = _drive_audit_wave(state, tmp_path, wave_g4="real")
 
-    assert run.wave_skills == []
+    assert run.wave_skills == [failing]
     assert state.chapter_loop.step_index == _FIRST_AUDIT_IDX
     assert run.reached is False
     assert state.pending_checkpoint.type is CheckpointType.NONE
