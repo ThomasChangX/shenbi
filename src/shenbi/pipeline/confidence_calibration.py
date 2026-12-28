@@ -7,10 +7,16 @@ overconfident; the framework recalibrates via anchor hit-rate
 patches the calibrated value into the winning trend row's confidence cell.
 
 Anchor ground truth is cross-signal, not self-reported: an anchor row's
-``correct`` count is framework-derived from whether the chapter's scored
-outcome held up (score at/above floor), recorded when the trend row is
-persisted. Hit-rate with fewer than 3 accumulated high-confidence anchors
-fails open (no downgrade) with explicit disclosure.
+``correct`` count is framework-derived from the revision that followed the
+scoring, not from the score itself. The report's ``anchors:`` line names one
+line number per dimension; an anchor is correct when its line falls within
+±5 lines of prose the revision changed (pre-revision backup vs current text,
+``record_anchor_outcome_from_report``). The row is written right after the
+trend row is persisted and the confidence patched, so the chapter's own row
+joins the hit-rate pool only for later chapters; a chapter whose revision
+cannot be verified writes no row (``anchor_unverifiable``). Hit-rate with
+fewer than 3 accumulated high-confidence anchors fails open (no downgrade)
+with explicit disclosure.
 """
 
 from __future__ import annotations
