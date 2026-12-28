@@ -352,15 +352,16 @@ def test_reentry_dispatches_only_the_audit_whose_report_is_no_report(
     assert wave.state.chapter_loop.step_index > LAST_AUDIT
 
 
-def test_precheck_counts_an_audit_whose_report_is_empty_among_the_dispatches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("damage", DAMAGED_REPORTS)
+def test_precheck_counts_an_audit_whose_report_is_no_report_among_the_dispatches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
-    """The pre-check sees group-craft going to dispatch and asks for its reads:
-    the chapter draft is missing, so the wave is held at an ESCALATION
-    checkpoint before anything is dispatched.
+    """The pre-check sees group-craft going to dispatch — also when its report
+    cannot be read — and asks for its reads: the chapter draft is missing, so
+    the wave is held at an ESCALATION checkpoint before anything is dispatched.
     """
     _land_core_circle(tmp_path, LEADER)
-    (tmp_path / chapter_output_paths(LEADER, CRAFT)[0]).write_bytes(EMPTY_REPORT)
+    (tmp_path / chapter_output_paths(LEADER, CRAFT)[0]).write_bytes(DAMAGED_REPORTS[damage])
 
     wave = _enter_wave(tmp_path, monkeypatch, chapter=LEADER, missing_reads=None)
 
