@@ -141,9 +141,13 @@ class TestFailureBranches:
         monkeypatch.setattr(dh, "write_parsed_outputs", _boom)
         result = _dispatch_fake(monkeypatch, tmp_path)
         assert not result.success
-        rec = _load_archive(tmp_path)  # 六类无 trace 返回位代表：归档仍在
+        rec = _load_archive(tmp_path)  # 写盘失败的返回位：归档仍在
         assert rec["response_blob"] is not None  # 有计费响应的失败
-        assert not (tmp_path / "trace.jsonl").exists()  # 该失败位不发 DISPATCH trace
+        # 本用例没有预置 trace 流，_emit_dispatch_trace 不新建 trace 面，所以没有文件；
+        # 失败出口本身照发一条 DISPATCH 轨迹事件（有流时），钉在
+        # tests/pipeline/test_dispatch_helper_cap_raise.py 的
+        # test_failure_exit_writes_one_dispatch_trace_event
+        assert not (tmp_path / "trace.jsonl").exists()
 
     def test_prompt_build_failure_no_archive_no_stats(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SHENBI_LLM_API_KEY", "test-key")
