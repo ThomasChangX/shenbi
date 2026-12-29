@@ -13,7 +13,7 @@ algorithm verbatim; every case asserts ``merge == reference``.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -139,6 +139,61 @@ _CASES = [
 @pytest.mark.parametrize(("staged", "live", "key"), _CASES)
 def test_merge_matches_the_per_row_form(staged: str, live: str, key: str) -> None:
     assert _merge(staged, live, key) == _reference(staged, live, key)
+
+
+#: The example database this repo commits. Hypothesis replays it before the
+#: property test below generates, and (6.168) deletes each entry that passes.
+_EXAMPLES = Path(__file__).resolve().parents[3] / ".hypothesis" / "examples"
+
+
+def _snapshot_examples(root: Path) -> dict[Path, bytes]:
+    """Every file under ``root``, by path and content."""
+    return {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def _restore_examples(snapshot: dict[Path, bytes]) -> None:
+    """Rewrite the snapshotted files that are gone. Nothing else is touched."""
+    for path, data in snapshot.items():
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _keep_committed_examples() -> Iterator[None]:
+    """Put the committed Hypothesis examples back once this module is done.
+
+    The replay is why the examples are committed; the deletion that follows it
+    is not: a checkout that ran the property test below ended with its 28
+    tracked example files gone. Snapshot them first and, at module teardown —
+    after a failure too — rewrite exactly what vanished. Files Hypothesis wrote
+    in the meantime (a fresh counterexample) stay where it put them.
+    """
+    snapshot = _snapshot_examples(_EXAMPLES)
+    yield
+    _restore_examples(snapshot)
+
+
+def test_restore_puts_back_only_what_vanished(tmp_path: Path) -> None:
+    """What a passing replay takes — the entry and the key directory it
+    emptied — comes back byte for byte; what a failing replay writes stays,
+    so a fresh counterexample still reaches the next commit.
+    """
+    examples = tmp_path / "examples"
+    kept = examples / "primary" / "kept"
+    gone = examples / "secondary" / "gone"
+    for path in (kept, gone):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"\x00" + path.name.encode())
+    snapshot = _snapshot_examples(examples)
+
+    gone.unlink()  # the passing replay
+    gone.parent.rmdir()  # ... and the key directory it emptied
+    fresh = examples / "primary" / "fresh"
+    fresh.write_bytes(b"fresh counterexample")
+    _restore_examples(snapshot)
+
+    assert _snapshot_examples(examples) == snapshot | {fresh: b"fresh counterexample"}
 
 
 _LINES = [
