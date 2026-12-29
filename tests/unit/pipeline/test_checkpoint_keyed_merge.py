@@ -12,7 +12,9 @@ algorithm verbatim; every case asserts ``merge == reference``.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -175,3 +177,75 @@ _keys = st.sampled_from(["章节", "事件", "角色A,角色B", "关系"])
 @pytest.mark.property
 def test_merge_matches_the_per_row_form_on_random_tables(staged: str, live: str, key: str) -> None:
     assert _merge(staged, live, key) == _reference(staged, live, key)
+
+
+#: A header whose separator sits below a gap of non-table lines. Markdown
+#: renders no table for it, but a truth file can carry one (an LLM-authored
+#: first write, a hand edit); new rows must still join the table body — below
+#: the separator — and keys must still be judged by the header's column.
+_GAP_CASES = [
+    pytest.param(
+        "| 章节 | 事件 |\n\n|---|---|\n",
+        "| 第1章 | 甲 |\n| 第1章 | 乙 |\n",
+        "事件",
+        "| 章节 | 事件 |\n\n|---|---|\n| 第1章 | 甲 |\n| 第1章 | 乙 |\n",
+        id="blank_line_between_header_and_separator",
+    ),
+    pytest.param(
+        "| 章节 | 事件 |\n\n\n|---|---|\n",
+        "| 第1章 | 甲 |\n| 第1章 | 乙 |\n",
+        "事件",
+        "| 章节 | 事件 |\n\n\n|---|---|\n| 第1章 | 甲 |\n| 第1章 | 乙 |\n",
+        id="two_blank_lines_between_header_and_separator",
+    ),
+    pytest.param(
+        "| 章节 | 事件 |\n（事件按章排列）\n|---|---|\n",
+        "| 第1章 | 甲 |\n| 第1章 | 乙 |\n",
+        "事件",
+        "| 章节 | 事件 |\n（事件按章排列）\n|---|---|\n| 第1章 | 甲 |\n| 第1章 | 乙 |\n",
+        id="text_line_between_header_and_separator",
+    ),
+    pytest.param(
+        "| 章节 | 事件 |\n\n|---|---|\n| 第1章 | 定稿 |\n\n## 备注\n正文\n",
+        "| 第1章 | 旧 |\n| 第2章 | 仅live |\n",
+        "章节",
+        "| 章节 | 事件 |\n\n|---|---|\n| 第1章 | 定稿 |\n| 第2章 | 仅live |\n\n## 备注\n正文\n",
+        id="new_rows_join_the_body_below_existing_rows",
+    ),
+]
+
+
+@pytest.mark.parametrize(("staged", "live", "key", "expected"), _GAP_CASES)
+def test_new_rows_land_below_the_separator_across_a_header_gap(
+    staged: str, live: str, key: str, expected: str
+) -> None:
+    """Both forms keep every live-only key, below the separator. Parity alone
+    would not tell: it holds as well when both forms drop the row.
+    """
+    assert _merge(staged, live, key) == expected
+    assert _reference(staged, live, key) == expected
+
+
+def test_commit_staging_keeps_live_only_keys_below_the_separator(tmp_path: Path) -> None:
+    """SDD #21 R3 commit half on a gapped table: the staged snapshot carries
+    no row for the live-only keys, and the commit keeps each of them, in the
+    table body.
+    """
+    live = tmp_path / "truth" / "events.md"
+    live.parent.mkdir(parents=True)
+    live.write_text(
+        "| 章节 | 事件 |\n\n|---|---|\n| 第1章 | 甲 |\n| 第1章 | 乙 |\n", encoding="utf-8"
+    )
+    staged = tmp_path / "staging" / "truth" / "events.md"
+    staged.parent.mkdir(parents=True)
+    staged.write_text("| 章节 | 事件 |\n\n|---|---|\n", encoding="utf-8")
+    (tmp_path / "staging" / ".staging-meta.json").write_text(
+        json.dumps({"truth/events.md": {"update_mode": "append_dedup", "key_field": "事件"}}),
+        encoding="utf-8",
+    )
+
+    checkpoint.commit_staging(tmp_path, ["truth/events.md"])
+
+    assert live.read_text(encoding="utf-8") == (
+        "| 章节 | 事件 |\n\n|---|---|\n| 第1章 | 甲 |\n| 第1章 | 乙 |\n"
+    )

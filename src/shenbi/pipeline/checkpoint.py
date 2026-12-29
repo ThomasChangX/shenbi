@@ -68,9 +68,14 @@ def _merge_staged_rows_keyed(staged_text: str, live_text: str, key_field: str) -
     table, collected once. The per-row ``has_markdown_row`` scan this
     replaces re-read the whole table for every live row. The output is
     byte-identical to that per-row form: ``_key_columns`` reads only the
-    first two table lines of the merged text, and an appended row can become
-    one of them only while the table holds fewer than two, which is exactly
-    when the key set is rebuilt.
+    first two table lines of the merged text, and a new row enters them only
+    while the table holds fewer than two — ``upsert_markdown_row`` places a
+    new-key row below the keyed table's separator (``_key_table_tail``), or
+    at EOF when no keyed table exists — which is exactly when the key set is
+    rebuilt. That placement is load-bearing (followups #10): a row inserted
+    between a gapped header and its separator became the second table line,
+    the lookup fell to the first column, and the per-row form dropped a live
+    row as a duplicate.
     """
     from shenbi.pipeline.truth_io import _key_columns  # pyright: ignore[reportPrivateUsage]
     from shenbi.pipeline.truth_io import _norm_key  # pyright: ignore[reportPrivateUsage]
