@@ -13,6 +13,9 @@ algorithm verbatim; every case asserts ``merge == reference``.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -141,11 +144,6 @@ def test_merge_matches_the_per_row_form(staged: str, live: str, key: str) -> Non
     assert _merge(staged, live, key) == _reference(staged, live, key)
 
 
-#: The example database this repo commits. Hypothesis replays it before the
-#: property test below generates, and (6.168) deletes each entry that passes.
-_EXAMPLES = Path(__file__).resolve().parents[3] / ".hypothesis" / "examples"
-
-
 def _snapshot_examples(root: Path) -> dict[Path, bytes]:
     """Every file under ``root``, by path and content."""
     return {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
@@ -159,19 +157,42 @@ def _restore_examples(snapshot: dict[Path, bytes]) -> None:
             path.write_bytes(data)
 
 
+def _examples_dir() -> Path | None:
+    """The directory of ``settings.database``, or ``None`` when it is not on disk.
+
+    That is the example database the property test below replays from before it
+    generates. Where it lives is Hypothesis's call: ``HYPOTHESIS_STORAGE_DIRECTORY``
+    when that is set, else a ``.hypothesis`` directory under the working
+    directory. So this asks Hypothesis instead of deriving a path from this
+    file: the two disagree whenever pytest runs from another directory, and a
+    guard watching a directory nothing replays from puts back nothing, without
+    a word.
+    """
+    return getattr(getattr(settings.default, "database", None), "path", None)
+
+
+_EXAMPLES = _examples_dir()
+
+#: What the database held when pytest imported this module. Collection imports
+#: every module on every worker before any of them runs a test, so this predates
+#: the replay on every worker; a snapshot at module setup would not. (A worker
+#: replacing a crashed one imports late, and finds what the replay left.)
+_AS_IMPORTED = {} if _EXAMPLES is None else _snapshot_examples(_EXAMPLES)
+
+
 @pytest.fixture(autouse=True, scope="module")
 def _keep_committed_examples() -> Iterator[None]:
     """Put the committed Hypothesis examples back once this module is done.
 
     The replay is why the examples are committed; the deletion that follows it
     is not: a checkout that ran the property test below ended with its 28
-    tracked example files gone. Snapshot them first and, at module teardown —
-    after a failure too — rewrite exactly what vanished. Files Hypothesis wrote
-    in the meantime (a fresh counterexample) stay where it put them.
+    tracked example files gone. At module teardown — after a failure too —
+    rewrite exactly what vanished, from the snapshot taken at import. Files
+    Hypothesis wrote in the meantime (a fresh counterexample) stay where it put
+    them.
     """
-    snapshot = _snapshot_examples(_EXAMPLES)
     yield
-    _restore_examples(snapshot)
+    _restore_examples(_AS_IMPORTED)
 
 
 def test_restore_puts_back_only_what_vanished(tmp_path: Path) -> None:
@@ -194,6 +215,94 @@ def test_restore_puts_back_only_what_vanished(tmp_path: Path) -> None:
     _restore_examples(snapshot)
 
     assert _snapshot_examples(examples) == snapshot | {fresh: b"fresh counterexample"}
+
+
+def test_the_guard_watches_the_database_hypothesis_hands_the_property_test() -> None:
+    """One rule for where the example database is, and it is Hypothesis's.
+
+    The guard asks ``settings.database`` where that is. A path derived from
+    this file instead parts ways with it whenever pytest runs from another
+    directory or ``HYPOTHESIS_STORAGE_DIRECTORY`` is set, and the guard then
+    puts back nothing, without a word. The end-to-end test below skips a
+    database that holds no examples; this keeps a misdirected guard from
+    slipping through that skip.
+    """
+    assert _examples_dir() == _EXAMPLES
+
+
+#: The property test's name, for the child pytest below to select.
+_PROPERTY_TEST = "test_merge_matches_the_per_row_form_on_random_tables"
+
+#: Seconds the child pytest gets. Under every recipe that runs this module the
+#: parent's own timeout is 60 s or more; the child has to fail first, as a test
+#: failure rather than a killed worker.
+_CHILD_TIMEOUT_S = 45.0
+
+
+@pytest.mark.parametrize(
+    "by_variable", [True, False], ids=["storage_variable", "working_directory"]
+)
+def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_found_it(
+    tmp_path: Path, request: pytest.FixtureRequest, by_variable: bool
+) -> None:
+    """End to end, seen from outside pytest: a run of the property test leaves
+    the example database byte for byte as it found it.
+
+    No test in this module can see that: the guard puts the examples back at
+    module teardown, after they are done. So this runs the property test in a
+    second pytest, against a private copy of the database (the live one may be
+    mid-replay on another xdist worker). The child runs from outside the
+    repository, and the copy sits where Hypothesis looks for its database
+    there: under ``HYPOTHESIS_STORAGE_DIRECTORY`` when that is set, else under
+    the working directory. The guard has to follow Hypothesis there to find it.
+    """
+    if _EXAMPLES is None:
+        pytest.skip("settings.database is not kept on disk in this session")
+    if all(path.parent == _EXAMPLES for path in _AS_IMPORTED):
+        pytest.skip(f"{_EXAMPLES} held no examples when pytest imported this module")
+    home = tmp_path / ("storage" if by_variable else ".hypothesis")
+    examples = home / "examples"
+    seeded = {}
+    for path, data in _AS_IMPORTED.items():
+        target = examples / path.relative_to(_EXAMPLES)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        seeded[target] = data
+    # The child is a session of its own: drop this process's xdist identity and
+    # coverage hooks, as tests/unit/test_xdist_scheduler_fix.py does.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST", "COV_CORE_"))}
+    if by_variable:
+        env["HYPOTHESIS_STORAGE_DIRECTORY"] = str(home)
+    profile = request.config.getoption("hypothesis-profile", default=None)
+
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"{Path(__file__).resolve()}::{_PROPERTY_TEST}",
+            "-c",
+            str(request.config.inipath),
+            "-p",
+            "no:xdist",
+            "-p",
+            "no:randomly",
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            *([f"--hypothesis-profile={profile}"] if profile else []),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=_CHILD_TIMEOUT_S,
+        check=False,
+    )
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _snapshot_examples(examples) == seeded
 
 
 _LINES = [
