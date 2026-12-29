@@ -179,6 +179,11 @@ _EXAMPLES = _examples_dir()
 #: replacing a crashed one imports late, and finds what the replay left.)
 _AS_IMPORTED = {} if _EXAMPLES is None else _snapshot_examples(_EXAMPLES)
 
+#: The Hypothesis profile of this session, read at import for the same reason:
+#: before any test could switch it. The child pytest in the end-to-end test
+#: below has to run the property test under this very profile.
+_PROFILE_AT_IMPORT = settings.get_current_profile_name()
+
 
 @pytest.fixture(autouse=True, scope="module")
 def _keep_committed_examples() -> Iterator[None]:
@@ -217,17 +222,43 @@ def test_restore_puts_back_only_what_vanished(tmp_path: Path) -> None:
     assert _snapshot_examples(examples) == snapshot | {fresh: b"fresh counterexample"}
 
 
-def test_the_guard_watches_the_database_hypothesis_hands_the_property_test() -> None:
-    """One rule for where the example database is, and it is Hypothesis's.
+def _entries(snapshot: dict[Path, bytes]) -> dict[Path, bytes]:
+    """The examples in a snapshot: what sits under a key directory. A file
+    lying loose in the database's root (the tracked ``.gitkeep``) is none.
+    """
+    return {path: data for path, data in snapshot.items() if path.parent != _EXAMPLES}
+
+
+def _is_checkout_database(request: pytest.FixtureRequest) -> bool:
+    """Whether the database Hypothesis handed this session is the one this
+    repository commits, under its root: the one the property test replays the
+    committed examples from. Only to tell it from a database the operator
+    pointed Hypothesis at; which directory the guard watches stays
+    ``_examples_dir()``'s call.
+    """
+    committed = request.config.rootpath / ".hypothesis" / "examples"
+    return _EXAMPLES is not None and _EXAMPLES.resolve() == committed.resolve()
+
+
+def test_the_guard_watches_the_database_hypothesis_hands_the_property_test(
+    request: pytest.FixtureRequest,
+) -> None:
+    """One rule for where the example database is, and it is Hypothesis's; and
+    when that is this checkout's own database, it held examples at import.
 
     The guard asks ``settings.database`` where that is. A path derived from
     this file instead parts ways with it whenever pytest runs from another
     directory or ``HYPOTHESIS_STORAGE_DIRECTORY`` is set, and the guard then
     puts back nothing, without a word. The end-to-end test below skips a
-    database that holds no examples; this keeps a misdirected guard from
-    slipping through that skip.
+    database that is not this checkout's and holds no examples; these two
+    assertions keep a misdirected guard, or one with nothing to put back,
+    from slipping through that skip.
     """
     assert _examples_dir() == _EXAMPLES
+    if _is_checkout_database(request):
+        assert _entries(_AS_IMPORTED), (
+            f"{_EXAMPLES} held no examples when pytest imported this module"
+        )
 
 
 #: The property test's name, for the child pytest below to select.
@@ -238,6 +269,32 @@ _PROPERTY_TEST = "test_merge_matches_the_per_row_form_on_random_tables"
 #: failure rather than a killed worker.
 _CHILD_TIMEOUT_S = 45.0
 
+#: The child pytest's reporter, written next to the private database copy. It
+#: has the child say so itself which profile it ran under and where its
+#: database was, as the child's own pytest and Hypothesis see them.
+_REPORTER = '''\
+import json
+from pathlib import Path
+
+from hypothesis import settings
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """The child's last word: the profile and the database it ran with."""
+    database = getattr(settings.default, "database", None)
+    path = getattr(database, "path", None)
+    Path(__file__).with_name("session.json").write_text(
+        json.dumps(
+            {
+                "profile": settings.get_current_profile_name(),
+                "profile_option": session.config.getoption("hypothesis_profile"),
+                "database": None if path is None else str(path),
+            }
+        ),
+        encoding="utf-8",
+    )
+'''
+
 
 @pytest.mark.parametrize(
     "by_variable", [True, False], ids=["storage_variable", "working_directory"]
@@ -245,8 +302,9 @@ _CHILD_TIMEOUT_S = 45.0
 def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_found_it(
     tmp_path: Path, request: pytest.FixtureRequest, by_variable: bool
 ) -> None:
-    """End to end, seen from outside pytest: a run of the property test leaves
-    the example database byte for byte as it found it.
+    """End to end, seen from outside pytest: a run of the property test, under
+    this session's Hypothesis profile and against the database this test points
+    it at, leaves that database byte for byte as it found it.
 
     No test in this module can see that: the guard puts the examples back at
     module teardown, after they are done. So this runs the property test in a
@@ -254,11 +312,24 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
     mid-replay on another xdist worker). The child runs from outside the
     repository, and the copy sits where Hypothesis looks for its database
     there: under ``HYPOTHESIS_STORAGE_DIRECTORY`` when that is set, else under
-    the working directory. The guard has to follow Hypothesis there to find it.
+    the working directory. The guard has to follow Hypothesis there to find
+    it, and the child has to replay under the profile this session runs: a
+    child that read another database would leave the copy as it found it
+    without any guard at all, and a child under another profile replays with
+    another budget and deadline than the run it stands in for. So the child
+    reports both, and both are checked. An empty copy would prove nothing
+    either; when the database is this checkout's own and held no examples,
+    that is a failure, not a skip — only a database the operator pointed
+    Hypothesis at may be empty.
     """
     if _EXAMPLES is None:
         pytest.skip("settings.database is not kept on disk in this session")
-    if all(path.parent == _EXAMPLES for path in _AS_IMPORTED):
+    if not _entries(_AS_IMPORTED):
+        if _is_checkout_database(request):
+            pytest.fail(
+                f"{_EXAMPLES} is this checkout's example database and held no examples when "
+                "pytest imported this module: the guard has nothing to put back"
+            )
         pytest.skip(f"{_EXAMPLES} held no examples when pytest imported this module")
     home = tmp_path / ("storage" if by_variable else ".hypothesis")
     examples = home / "examples"
@@ -268,12 +339,25 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         seeded[target] = data
+    reporter = tmp_path / "example_guard_reporter.py"
+    reporter.write_text(_REPORTER, encoding="utf-8")
     # The child is a session of its own: drop this process's xdist identity and
-    # coverage hooks, as tests/unit/test_xdist_scheduler_fix.py does.
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST", "COV_CORE_"))}
+    # coverage hooks, as tests/unit/test_xdist_scheduler_fix.py does. Where it
+    # keeps its database is this test's call, not the operator's: an inherited
+    # HYPOTHESIS_STORAGE_DIRECTORY would pull the child off the copy above.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("PYTEST", "COV_CORE_")) and k != "HYPOTHESIS_STORAGE_DIRECTORY"
+    }
     if by_variable:
         env["HYPOTHESIS_STORAGE_DIRECTORY"] = str(home)
-    profile = request.config.getoption("hypothesis-profile", default=None)
+    # The child finds the reporter on its path; this session's PYTHONPATH, if any, stays after it.
+    env["PYTHONPATH"] = str(tmp_path) + (
+        os.pathsep + env["PYTHONPATH"] if "PYTHONPATH" in env else ""
+    )
+    # pytest's dest name for --hypothesis-profile, which this session was given.
+    profile = request.config.getoption("hypothesis_profile", default=None)
 
     run = subprocess.run(
         [
@@ -283,6 +367,8 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
             f"{Path(__file__).resolve()}::{_PROPERTY_TEST}",
             "-c",
             str(request.config.inipath),
+            "-p",
+            "example_guard_reporter",
             "-p",
             "no:xdist",
             "-p",
@@ -300,8 +386,15 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
         timeout=_CHILD_TIMEOUT_S,
         check=False,
     )
+    session_path = tmp_path / "session.json"
 
     assert run.returncode == 0, run.stdout + run.stderr
+    assert session_path.exists(), run.stdout + run.stderr
+    session: dict[str, object] = json.loads(session_path.read_text(encoding="utf-8"))
+    assert session["profile"] == _PROFILE_AT_IMPORT, session
+    assert session["profile_option"] == profile, session
+    assert session["database"] is not None, session
+    assert Path(str(session["database"])).resolve() == examples.resolve(), session
     assert _snapshot_examples(examples) == seeded
 
 
