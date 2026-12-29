@@ -96,7 +96,11 @@ def test_replay_scope_limited_to_unfinished(tmp_path: Path, monkeypatch) -> None
     for rel in chapter_output_paths(1, OK_SKILL):
         out = tmp_path / rel
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("# done pre-crash\n", encoding="utf-8")
+        out.write_text(
+            "# done pre-crash\n\n逐项核对如下：设定一致、人物动机成立、对白自然、"
+            "节奏在带内、与章备忘相符，未发现需要修订的问题。\n",
+            encoding="utf-8",
+        )
     remaining = _filter_completed_audit_tasks(_tasks(tmp_path), tmp_path)
     assert [t.skill for t in remaining] == [FAILING_SKILL]
 

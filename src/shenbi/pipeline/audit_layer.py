@@ -100,10 +100,21 @@ _CRITICAL_GENRE_DIMS = frozenset(d for d in ("texture",) if d in GENRE_ACTIVATIO
 # than chapter number, so they return False here and are activated elsewhere.
 # ---------------------------------------------------------------------------
 def _accumulate_pattern_input(project_dir: Path, chapter: int) -> None:
-    """Spec #33 T1a-2: accumulate the skill's classification input JSON."""
+    """Spec #33 T1a-2: accumulate the skill's classification input JSON.
+
+    Nothing raises here: an input that cannot be decoded or parsed is logged
+    and skipped, and one that parses to another shape is logged and skipped
+    by the accumulation. This runs in the wave's close, where a raise would
+    cut the close short on every re-entry.
+    """
     import json
 
-    src = project_dir / "context" / f"chapter-pattern-input-{chapter}.json"
+    from shenbi.pipeline.helper_injection import (
+        PATTERN_INPUT_STEM,
+        accumulate_pattern_classification,
+    )
+
+    src = project_dir / "context" / f"{PATTERN_INPUT_STEM}{chapter}.json"
     if not src.exists():
         log.warning("pattern_input_missing", chapter=chapter)
         return
@@ -112,8 +123,6 @@ def _accumulate_pattern_input(project_dir: Path, chapter: int) -> None:
     except (OSError, ValueError) as exc:
         log.warning("pattern_input_unparseable", chapter=chapter, error=str(exc))
         return
-    from shenbi.pipeline.helper_injection import accumulate_pattern_classification
-
     accumulate_pattern_classification(project_dir, chapter, payload)
 
 

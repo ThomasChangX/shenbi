@@ -35,9 +35,21 @@ CORE_SKILLS = tuple(s.skill for s in cl.CHAPTER_STEPS if s.is_audit)
 FIRST_AUDIT = next(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
 LAST_AUDIT = max(i for i, s in enumerate(cl.CHAPTER_STEPS) if s.is_audit)
 
-CLEAN_REPORT = "## 判定: 通过\n"
-STARVED_REPORT = "**判定**: 待补（正文未提供）\n"
-PATTERN_REPORT = "## 判定: 通过\n\n既有报告，未被重写。\n"
+#: A clean report: past the generic gate's floor, with no verdict against it.
+CLEAN_REPORT = (
+    "## 判定: 通过\n\n逐项核对如下：设定一致、人物动机成立、对白自然、"
+    "节奏在带内、与章备忘相符，未发现需要修订的问题。\n"
+)
+#: Past the floor too: held by its starved verdict line alone.
+STARVED_REPORT = (
+    "**判定**: 待补（正文未提供）\n\n正文未注入，本项无从评估；"
+    "请核对输入产物后重派，不要据本报告下结论。\n"
+)
+#: Past the floor too: a chapter-pattern report that owes nothing.
+PATTERN_REPORT = (
+    "## 判定: 通过\n\n既有报告，未被重写。这一段只是为了让它长过通用门对报告的下限，"
+    "内容本身没有别的意思。\n"
+)
 PATTERN_INPUT = '[{"num": 12, "pattern": "决战"}]'
 
 _PASS: dict[str, str] = {"status": "PASS"}
@@ -233,7 +245,12 @@ def test_close_keeps_an_undispatched_skills_report_under_its_name(
     """
     project = _project(tmp_path)
     _land_core_circle(project, LEADER)
-    _land(project, LEADER, SENSITIVITY, "**BLOCKING** 敏感题材未按配置降级。\n")
+    _land(
+        project,
+        LEADER,
+        SENSITIVITY,
+        "## 敏感题材评审\n\n**BLOCKING** 敏感题材未按配置降级，第 3 段的冲突超出了配置的尺度。\n",
+    )
     (project / "audits" / f"chapter-{LEADER}-pov.md").unlink()  # only group-character owes
     wave = _enter_wave(project, monkeypatch)
 
@@ -257,7 +274,7 @@ def test_close_keeps_an_undispatched_groups_report_under_its_file_name(
         project,
         LEADER,
         "shenbi-review-group-craft",
-        "**BLOCKING** 问答体连用三段。\n",
+        "## 文本质地评审\n\n**BLOCKING** 问答体连用三段，第 2 场整场都是一问一答，节奏发闷。\n",
     )
     (project / "audits" / f"chapter-{LEADER}-pov.md").unlink()  # only group-character owes
     wave = _enter_wave(project, monkeypatch)

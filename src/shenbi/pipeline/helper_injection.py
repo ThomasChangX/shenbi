@@ -109,6 +109,36 @@ def inject_helper_precompute(skill: str, project_dir: Path, user_prompt: str) ->
 
 _PATTERN_TRUTH_FILE = "chapter_patterns.md"
 
+#: Stem of the classification input the skill writes under ``context/``, one
+#: file per dispatch chapter: ``<stem><N>.json``.
+PATTERN_INPUT_STEM = "chapter-pattern-input-"
+
+
+def is_classification_payload(payload: object) -> bool:
+    """Whether *payload* is a classification :func:`accumulate_pattern_classification`
+    can write: a non-empty list with one object per classified chapter, each
+    carrying a non-blank ``pattern`` (``num`` is optional and defaults to the
+    chapter).
+
+    The payload is JSON decoded at run time, so it can be anything the skill
+    wrote. This is the one shape rule for both sides: the accumulation
+    refuses what it cannot turn into truth rows, and the audit wave's
+    completion judge asks the same question to send a dispatch whose input
+    came out in another shape back to the skill. A "list of objects" alone
+    would let an empty list or an entry without a pattern through — nothing
+    the accumulation can write, yet judged complete and never re-dispatched;
+    a blank pattern would be written as an empty cell the pattern history
+    then reads back as a pattern of its own.
+    """
+    if not isinstance(payload, list) or not payload:
+        return False
+    return all(
+        isinstance(entry, dict)
+        and isinstance(entry.get("pattern"), str)
+        and entry["pattern"].strip()
+        for entry in payload
+    )
+
 
 def accumulate_pattern_classification(
     project_dir: Path, chapter: int, payload: list[dict[str, Any]]
@@ -119,23 +149,31 @@ def accumulate_pattern_classification(
     wave) once the skill's classification input JSON is on disk. Rows are
     ``| {N} | {pattern} |`` keyed on the chapter column; repeated runs for
     the same chapter dedup onto one row via insert_markdown_row semantics.
+
+    A payload outside :func:`is_classification_payload` is logged and left
+    alone: the dispatch's product is what is wrong, and this runs in the
+    wave's close, where a raise would cut the close short on every
+    re-entry. Inside it every entry carries its pattern, so every entry
+    becomes a row.
     """
     from shenbi.pipeline.truth_io import write_truth_file
 
-    written = False
+    if not is_classification_payload(payload):
+        log.warning(
+            "pattern_classification_payload_malformed",
+            chapter=chapter,
+            payload_type=type(payload).__name__,
+        )
+        return
     for entry in payload:
         num = entry.get("num", chapter)
-        if "pattern" in entry:
-            write_truth_file(
-                project_dir,
-                _PATTERN_TRUTH_FILE,
-                f"| {num} | {entry['pattern']} |",
-                mode="insert_markdown_row",
-                key_field="chapter",
-            )
-            written = True
-    if not written:
-        log.warning("pattern_classification_payload_unusable", chapter=chapter)
+        write_truth_file(
+            project_dir,
+            _PATTERN_TRUTH_FILE,
+            f"| {num} | {entry['pattern']} |",
+            mode="insert_markdown_row",
+            key_field="chapter",
+        )
 
 
 def _read_pattern_history(project_dir: Path) -> list[str]:
