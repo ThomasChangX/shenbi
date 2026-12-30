@@ -10,6 +10,7 @@ from shenbi.skill_utils.chapter_pattern.compute_pattern import (
     PATTERNS,
     check_distribution,
     classify_entropy,
+    classify_raw_entropy,
     compute_consecutive,
     compute_entropy,
     compute_normalized_entropy,
@@ -208,6 +209,31 @@ def test_classify_entropy_zero_falls_through() -> None:
 
     label, _ = classify_entropy(0.0)
     assert label == "严重单调"
+
+
+def test_classify_raw_entropy_matches_contract_thresholds() -> None:
+    """Raw-scale ratings mirror the skill contract table (H > 2.5 -> 优秀)."""
+    assert classify_raw_entropy(2.6)[0] == "优秀"
+    assert classify_raw_entropy(2.5)[0] == "健康"  # boundary falls through
+    assert classify_raw_entropy(2.0)[0] == "轻度单调"  # 2.0 not > 2.0
+    assert classify_raw_entropy(1.5)[0] == "中度单调"  # 1.5 not > 1.5
+    assert classify_raw_entropy(1.0)[0] == "严重单调"  # 1.0 not > 1.0
+    assert classify_raw_entropy(0.0)[0] == "严重单调"
+
+
+def test_entropy_scales_disagree_on_six_uniform_patterns() -> None:
+    """A 6-pattern uniform window is 优秀 raw but 健康 normalized.
+
+    The two scales are not interchangeable; the injection block must rate
+    `entropy` with the raw-scale table the skill contract documents.
+    """
+    patterns = PATTERNS[:6] * 3
+    raw, _ = compute_entropy(patterns)
+    normalized, _ = compute_normalized_entropy(patterns)
+    assert raw == pytest.approx(2.585, abs=1e-3)
+    assert normalized == pytest.approx(0.6986, abs=1e-4)
+    assert classify_raw_entropy(raw)[0] == "优秀"
+    assert classify_entropy(normalized)[0] == "健康"
 
 
 def test_check_consecutive_above_threshold_high_warning() -> None:

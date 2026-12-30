@@ -66,6 +66,20 @@ ENTROPY_THRESHOLDS = [
     (0.0, "严重单调", "几乎单一模式"),
 ]
 
+#: Thresholds on the raw Shannon entropy scale documented by the
+#: shenbi-chapter-pattern skill contract (the 「熵评级阈值」 table). These
+#: apply to the raw ``H`` returned by compute_entropy and are what the Helper
+#: Precompute block reports for its ``entropy`` key; they are not
+#: interchangeable with ENTROPY_THRESHOLDS. Entries are checked in order with
+#: a strict greater-than comparison.
+RAW_ENTROPY_THRESHOLDS = [
+    (2.5, "优秀", "模式分布高度多样"),
+    (2.0, "健康", "分布合理"),
+    (1.5, "轻度单调", "开始出现模式集中"),
+    (1.0, "中度单调", "模式明显集中"),
+    (0.0, "严重单调", "几乎单一模式"),
+]
+
 
 def compute_consecutive(patterns: list[str], window: int | None = None) -> dict[str, int]:
     """Compute longest consecutive runs per pattern and overall.
@@ -158,6 +172,14 @@ def compute_normalized_entropy(
 def classify_entropy(h: float) -> tuple[str, str]:
     """Classify a normalized entropy value in [0.0, 1.0]."""
     for threshold, label, desc in ENTROPY_THRESHOLDS:
+        if h > threshold:
+            return label, desc
+    return "严重单调", "几乎单一模式"
+
+
+def classify_raw_entropy(h: float) -> tuple[str, str]:
+    """Classify a raw Shannon entropy value (contract's raw-scale table)."""
+    for threshold, label, desc in RAW_ENTROPY_THRESHOLDS:
         if h > threshold:
             return label, desc
     return "严重单调", "几乎单一模式"
