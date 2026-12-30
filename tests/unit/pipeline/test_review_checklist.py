@@ -815,7 +815,7 @@ _RECORDED_CACHE_KEY_ORDER = [
 #: context/review-checklist-2.json as the pre-change code wrote it.
 _LEGACY_CACHE_TEXT = r"""{
   "chapter": 2,
-  "version": 3,
+  "version": 4,
   "word_count": 21,
   "transition_count": 1,
   "ai_marker_hits": {

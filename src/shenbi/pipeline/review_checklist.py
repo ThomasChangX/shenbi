@@ -106,10 +106,12 @@ class ReviewChecklist:
     ai_marker_hits: dict[str, int] = field(default_factory=dict)
     paragraph_cv: float | None = None
     #: Cache format/behaviour version. v3 (spec #127): cache stores the chapter
-    #: word_count and recomputes transition_budget on load — counting-caliber
-    #: changes (word_count_md_text / strip_narrative_body chain /
-    #: count_transition_words / segment_paragraphs) require a version bump.
-    version: int = 3
+    #: word_count and recomputes transition_budget on load. v4 (ticket 05):
+    #: count_transition_words switched to the explicit multi-character
+    #: dictionary — counting-caliber changes (word_count_md_text /
+    #: strip_narrative_body chain / count_transition_words /
+    #: segment_paragraphs) require a version bump.
+    version: int = 4
     ai_blacklist: list[str] = field(default_factory=list)
     fatigue_warnings: dict[str, Any] = field(default_factory=dict)
     voice_constraints: dict[str, Any] = field(default_factory=dict)

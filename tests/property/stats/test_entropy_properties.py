@@ -5,7 +5,11 @@ import math
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from shenbi.skill_utils.chapter_pattern.compute_pattern import PATTERNS, compute_entropy
+from shenbi.skill_utils.chapter_pattern.compute_pattern import (
+    PATTERNS,
+    compute_entropy,
+    compute_normalized_entropy,
+)
 
 # F647 (spec #32) 后的契约：熵对全标签求和（含词表外标签，如 LLM 判级回退的
 # “未分类”），分母为 len(input)。策略含词表外标签以覆盖该行为。
@@ -59,3 +63,19 @@ def test_single_pattern_zero_entropy(patterns: list[str]) -> None:
     if len(set(patterns)) == 1:
         entropy, _ = compute_entropy(patterns)
         assert entropy == 0.0
+
+
+@given(pattern_lists)
+@settings(max_examples=200, deadline=None)
+def test_normalized_entropy_bounded_unit_interval(patterns: list[str]) -> None:
+    """Normalized entropy stays in [0.0, 1.0] even with OOV labels."""
+    normalized, _ = compute_normalized_entropy(patterns)
+    assert 0.0 <= normalized <= 1.0
+
+
+@given(st.lists(st.sampled_from(PATTERNS), min_size=2, max_size=13, unique=True))
+@settings(max_examples=100, deadline=None)
+def test_normalized_entropy_uniform_distinct_reaches_ceiling(patterns: list[str]) -> None:
+    """A uniform draw over k distinct observations reaches the log2(k) ceiling."""
+    normalized, _ = compute_normalized_entropy(patterns)
+    assert abs(normalized - 1.0) <= 1e-4

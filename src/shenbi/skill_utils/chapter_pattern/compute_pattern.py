@@ -50,17 +50,30 @@ DEFAULT_MAX_CONSECUTIVE = 3
 
 DISTRIBUTION_MIN = {5: 3, 10: 5, 20: 8, 30: 10}
 
+#: Trailing chapter window for consecutive-run alerts so an early run stops
+#: warning forever once enough newer chapters have accumulated.
+CONSECUTIVE_WINDOW = 20
+
+#: Thresholds on the normalized entropy scale [0.0, 1.0] (see
+#: compute_normalized_entropy). Entries are checked in order with a strict
+#: greater-than comparison.
 ENTROPY_THRESHOLDS = [
-    (2.5, "优秀", "模式分布高度多样"),
-    (2.0, "健康", "分布合理"),
-    (1.5, "轻度单调", "开始出现模式集中"),
-    (1.0, "中度单调", "模式明显集中"),
+    (0.8, "优秀", "模式分布高度多样"),
+    (0.6, "健康", "分布合理"),
+    (0.4, "轻度单调", "开始出现模式集中"),
+    (0.2, "中度单调", "模式明显集中"),
     (0.0, "严重单调", "几乎单一模式"),
 ]
 
 
-def compute_consecutive(patterns: list[str]) -> dict[str, int]:
-    """Compute longest consecutive runs per pattern and overall."""
+def compute_consecutive(patterns: list[str], window: int | None = None) -> dict[str, int]:
+    """Compute longest consecutive runs per pattern and overall.
+
+    ``window`` restricts the analysis to the trailing ``window`` labels; by
+    default the whole history is inspected.
+    """
+    if window is not None and window > 0:
+        patterns = patterns[-window:]
     runs = defaultdict(list)
     current_pattern = None
     current_len = 0
@@ -117,7 +130,32 @@ def compute_entropy(patterns: list[str]) -> tuple[float, list[dict[str, Any]]]:
     return round(entropy, 4), terms
 
 
+def compute_normalized_entropy(
+    patterns: list[str], vocab_size: int | None = None
+) -> tuple[float, list[dict[str, Any]]]:
+    """Compute Shannon entropy normalized to the [0.0, 1.0] scale.
+
+    Divides raw entropy by ``log2(min(w, vocab_size))`` where ``w`` is the
+    number of observations. ``vocab_size`` defaults to the union of the
+    pattern vocabulary and any out-of-vocabulary labels present in the input;
+    the ratio is clamped to [0.0, 1.0] so an OOV label such as ``未分类``
+    cannot exceed the scale. A non-positive denominator returns 0.0.
+    """
+    raw_entropy, terms = compute_entropy(patterns)
+    n = len(patterns)
+    if vocab_size is None:
+        vocab_size = len(set(PATTERNS) | set(patterns))
+    if n == 0 or vocab_size <= 0:
+        return 0.0, terms
+    denom = math.log2(min(n, vocab_size))
+    if denom <= 0:
+        return 0.0, terms
+    normalized = max(0.0, min(1.0, raw_entropy / denom))
+    return round(normalized, 4), terms
+
+
 def classify_entropy(h: float) -> tuple[str, str]:
+    """Classify a normalized entropy value in [0.0, 1.0]."""
     for threshold, label, desc in ENTROPY_THRESHOLDS:
         if h > threshold:
             return label, desc
@@ -197,18 +235,20 @@ def main() -> None:
     patterns = extract_patterns(chapters)
     n = len(patterns)
     # Compute all analytics
-    consecutive = compute_consecutive(patterns)
+    consecutive = compute_consecutive(patterns, window=CONSECUTIVE_WINDOW)
     entropy_vals: dict[int | str, Any] = {}
     entropy_terms = {}
     for w in [5, 10, 20, 30]:
         if n >= w:
-            h, terms = compute_entropy(patterns[-w:])
+            h, terms = compute_normalized_entropy(patterns[-w:])
+            raw_h, _ = compute_entropy(patterns[-w:])
             label, desc = classify_entropy(h)
             entropy_vals[f"window_{w}"] = {
                 "chapters": f"{chapters[-w].get('num', '?')}-{chapters[-1].get('num', '?')}"
                 if chapters
                 else "?",
                 "entropy": h,
+                "raw_entropy": raw_h,
                 "rating": label,
                 "description": desc,
             }

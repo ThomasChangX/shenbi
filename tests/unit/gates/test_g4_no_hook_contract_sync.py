@@ -43,8 +43,18 @@ def _gate_tension_tokens() -> list[str]:
 
     multi = HOOK_MULTI_TENSION_RE.pattern.strip("()").split("|")
     singles = list(HOOK_SINGLE_TENSION)
-    assert len(multi) == 11 and len(singles) == 9, (multi, singles)
+    # Ticket 05: five high-frequency words (不过/依然/等待/不知/没说) retired -> 6 multi.
+    assert len(multi) == 6 and len(singles) == 9, (multi, singles)
     return [*multi, *singles]
+
+
+def test_retired_high_frequency_hook_words_not_in_multi_regex() -> None:
+    from shenbi.gates.g4.chapter_drafting import HOOK_MULTI_TENSION_RE
+
+    for word in ("不过", "依然", "等待", "不知", "没说"):
+        assert HOOK_MULTI_TENSION_RE.search(word) is None, word
+    for word in ("然而", "尚未", "未解", "没答", "未完", "代价"):
+        assert HOOK_MULTI_TENSION_RE.search(word) is not None, word
 
 
 def test_drafting_skill_decouples_variety_from_hard_marker() -> None:

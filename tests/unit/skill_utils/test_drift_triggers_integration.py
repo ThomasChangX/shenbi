@@ -95,10 +95,10 @@ def test_full_path_monotonic_decline_fires(tmp_path) -> None:
 def test_full_path_below_mean_2sigma_fires(tmp_path) -> None:
     """>=6 tight highs then a sustained deep dip → BELOW_MEAN_2SIGMA fires."""
     trend = tmp_path / "resonance_trend.md"
-    # 10 stable highs then a sustained deep dip: enough samples (>=6) for the σ
-    # rule, and the smoothed tail ([…, 6.7, 0, 0]) sits below mean−2σ for >=2.
-    rows = [_resonance_row(i, "高潮", 20, 75) for i in range(1, 11)]
-    rows += [_resonance_row(i, "高潮", 0, 30) for i in range(11, 14)]
+    # 12 stable highs then a sustained deep dip: enough samples (>=6) for the σ
+    # rule, and the smoothed tail sits below mean−2σ (sample stdev) for >=2.
+    rows = [_resonance_row(i, "高潮", 20, 75) for i in range(1, 13)]
+    rows += [_resonance_row(i, "高潮", 0, 30) for i in range(13, 16)]
     _write_resonance_trend(trend, rows)
 
     parsed = parse_trend(trend, dims=["情感落地"])

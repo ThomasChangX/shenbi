@@ -6,6 +6,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from shenbi.skill_utils.drift_detection.compute_drift import (
+    VOLUME_DECLINE_MIN_DELTA,
     detect_chapter_drift,
     detect_volume_drift,
 )
@@ -66,9 +67,9 @@ def test_excluding_all_decline_indices_suppresses_finding(series: list[float]) -
 @given(scores=scores_st.filter(lambda xs: len(xs) >= 2))
 @settings(max_examples=200, deadline=None)
 def test_volume_decline_iff_last_below_second_to_last(scores: list[float]) -> None:
-    """volume_decline 当且仅当末卷 < 倒数第二卷触发（compute_drift.py:138）。"""
+    """volume_decline 当且仅当末卷跌幅达到 VOLUME_DECLINE_MIN_DELTA 时触发。"""
     findings = detect_volume_drift(scores)
-    expected = scores[-1] < scores[-2]
+    expected = (scores[-2] - scores[-1]) >= VOLUME_DECLINE_MIN_DELTA
     assert bool(findings) == expected
 
 

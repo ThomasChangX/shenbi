@@ -112,13 +112,11 @@ ARM_TO_CANONICAL: dict[str, str] = {
 
 # 归因再推导（锚：chapter_drafting.py:728-731 预处理序＋:1220-1261 三臂——
 # narrative_window 与门同序是 C3 修订核心；漂移由一致性测试双向校验兜底）
-HOOK_TENSION_RE = re.compile(
-    r"(但|然而|却|不过|还|仍|依然|尚未|未解|不知|等待|没说|没答|瞒|藏|账|欠|谜|未完|代价)"
-)
+HOOK_TENSION_RE = re.compile(r"(但|然而|却|还|仍|尚未|未解|没答|瞒|藏|账|欠|谜|未完|代价)")
 # spec #118 T2 三态镜像：multi 判定取既有 hits−SINGLE_CHAR_TENSION 的纯函数
-# （audit-T3/I-2：不另立第三份 11 词副本——词表族保持 门 20 词＋门 11 词＋
-# 引擎内联 11 词 三份；镜像↔门词表逐字一致由 TestHookMirrorGateEquivalence
-# 的 pattern 钉执法）。
+# （audit-T3/I-2：镜像以门词表为准——ticket 05 退役 5 个高频多字词后，
+# 词表族为镜像 15 词（多字 6＋单字 9）＋门多字 6 词＋引擎内联 6 词；
+# 镜像↔门词表逐字一致由 TestHookMirrorGateEquivalence 的 pattern 钉执法）。
 SINGLE_CHAR_TENSION = frozenset("但却还仍瞒藏账欠谜")
 _Q_RE = re.compile(r"[？?]")
 _CJK_RE = CJK_EXT_CHAR_RE

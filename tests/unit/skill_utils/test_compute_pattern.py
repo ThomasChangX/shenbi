@@ -5,12 +5,14 @@ from __future__ import annotations
 import pytest
 
 from shenbi.skill_utils.chapter_pattern.compute_pattern import (
+    CONSECUTIVE_WINDOW,
     DEFAULT_MAX_CONSECUTIVE,
     PATTERNS,
     check_distribution,
     classify_entropy,
     compute_consecutive,
     compute_entropy,
+    compute_normalized_entropy,
     compute_transition_matrix,
 )
 
@@ -78,17 +80,17 @@ def test_compute_entropy_out_of_vocab_only_input_full_zero() -> None:
 
 
 def test_classify_entropy_returns_excellent_for_high_entropy() -> None:
-    label, _ = classify_entropy(2.6)
+    label, _ = classify_entropy(0.9)
     assert label == "优秀"
 
 
 def test_classify_entropy_returns_severe_for_low_entropy() -> None:
-    label, _ = classify_entropy(0.5)
+    label, _ = classify_entropy(0.1)
     assert label == "严重单调"
 
 
 def test_classify_entropy_returns_healthy_for_mid_range() -> None:
-    label, _ = classify_entropy(2.1)
+    label, _ = classify_entropy(0.7)
     assert label == "健康"
 
 
@@ -180,14 +182,15 @@ def test_classify_entropy_boundary_values() -> None:
     """Thresholds are exclusive on the upper bound: classify returns the
     lower bracket at an exact boundary value.
 
-    h > 2.5 -> 优秀; at h==2.5 it is 健康 (2.5 not > 2.5).
+    h > 0.8 -> 优秀; at h==0.8 it is 健康 (0.8 not > 0.8).
     """
-    assert classify_entropy(2.6)[0] == "优秀"
-    assert classify_entropy(2.5)[0] == "健康"  # boundary falls through
-    assert classify_entropy(2.0)[0] == "轻度单调"  # 2.0 not > 2.0
-    assert classify_entropy(1.5)[0] == "中度单调"  # 1.5 not > 1.5
-    assert classify_entropy(1.0)[0] == "严重单调"  # 1.0 not > 1.0
-    assert classify_entropy(0.5)[0] == "严重单调"
+    assert classify_entropy(0.9)[0] == "优秀"
+    assert classify_entropy(0.8)[0] == "健康"  # boundary falls through
+    assert classify_entropy(0.6)[0] == "轻度单调"  # 0.6 not > 0.6
+    assert classify_entropy(0.4)[0] == "中度单调"  # 0.4 not > 0.4
+    assert classify_entropy(0.3)[0] == "中度单调"
+    assert classify_entropy(0.2)[0] == "严重单调"  # 0.2 not > 0.2
+    assert classify_entropy(0.1)[0] == "严重单调"
 
 
 def test_check_consecutive_equal_threshold_med_warning() -> None:
@@ -297,3 +300,99 @@ def test_compute_consecutive_empty_label_does_not_crash() -> None:
     """Stage-8 audit: falsy pattern labels never enter the run loop — no max() on empty."""
     result = compute_consecutive(["引入", "", "引入"])
     assert result == {"引入": 1}
+
+
+# --- ticket 05 item 1: normalized entropy + trailing consecutive window ---
+
+
+def test_compute_entropy_uniform_five_patterns_raw_unchanged() -> None:
+    """compute_entropy keeps returning raw Shannon entropy."""
+    raw, _ = compute_entropy(list(PATTERNS[:5]))
+    assert raw == pytest.approx(2.3219, abs=1e-4)
+
+
+def test_compute_normalized_entropy_uniform_five_patterns_reaches_one() -> None:
+    """A uniform 5-pattern window hits the theoretical ceiling log2(5) -> 1.0."""
+    normalized, _ = compute_normalized_entropy(list(PATTERNS[:5]))
+    assert normalized == 1.0
+
+
+def test_compute_normalized_entropy_zero_for_empty_single_and_nonpositive_denom() -> None:
+    assert compute_normalized_entropy([])[0] == 0.0
+    assert compute_normalized_entropy(["引入"] * 5)[0] == 0.0
+    assert compute_normalized_entropy(["引入", "转折"], vocab_size=0)[0] == 0.0
+    assert compute_normalized_entropy(["引入", "转折"], vocab_size=1)[0] == 0.0
+
+
+def test_compute_normalized_entropy_clamps_out_of_vocab_label() -> None:
+    """An OOV label (未分类) must not push the ratio past the vocabulary ceiling."""
+    patterns = [*PATTERNS, "未分类"]
+    normalized_small_vocab, _ = compute_normalized_entropy(patterns, vocab_size=len(PATTERNS))
+    assert normalized_small_vocab == 1.0
+    normalized_default, _ = compute_normalized_entropy(patterns)
+    assert normalized_default == pytest.approx(1.0, abs=1e-4)
+
+
+def test_compute_consecutive_window_ignores_early_runs() -> None:
+    patterns = ["决战", "决战", "决战", *(["引入"] * 5)]
+    assert compute_consecutive(patterns)["决战"] == 3
+    windowed = compute_consecutive(patterns, window=5)
+    assert "决战" not in windowed
+    assert windowed["引入"] == 5
+
+
+def test_main_classifies_normalized_entropy_and_uses_trailing_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import json
+    import sys
+
+    from shenbi.skill_utils.chapter_pattern.compute_pattern import main
+
+    patterns = ["决战"] * 3 + [
+        "引入",
+        "升级",
+        "转折",
+        "揭示",
+        "日常",
+        "训练",
+        "探索",
+        "阴谋",
+        "逃亡",
+        "回忆",
+        "总结",
+    ] * 2
+    assert len(patterns) > CONSECUTIVE_WINDOW
+    data = json.dumps([{"num": i + 1, "pattern": p} for i, p in enumerate(patterns)])
+    monkeypatch.setattr(sys, "argv", ["compute_pattern.py", "-"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(data))
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    main()
+    result = json.loads(out.getvalue())
+    # early 决战 run is outside the trailing consecutive window
+    assert all(row["pattern"] != "决战" for row in result["max_consecutive"])
+    assert all(w["pattern"] != "决战" for w in result["consecutive_warnings"])
+
+
+def test_main_normalized_entropy_rating_uses_unit_scale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import json
+    import sys
+
+    from shenbi.skill_utils.chapter_pattern.compute_pattern import main
+
+    data = json.dumps([{"num": i + 1, "pattern": p} for i, p in enumerate(PATTERNS[:5])])
+    monkeypatch.setattr(sys, "argv", ["compute_pattern.py", "-"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(data))
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    main()
+    result = json.loads(out.getvalue())
+    window5 = result["entropy"]["window_5"]
+    assert window5["entropy"] == 1.0
+    assert window5["raw_entropy"] == pytest.approx(2.3219, abs=1e-4)
+    assert window5["rating"] == "优秀"

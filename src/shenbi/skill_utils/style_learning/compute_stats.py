@@ -6,6 +6,7 @@ Usage: python3 compute_stats.py <chapter_dir_or_files...> [--output stats.json]
 """
 
 import json
+import math
 import re
 import sys
 
@@ -48,6 +49,11 @@ AI_MARKERS = [
     "瞳孔微缩",
     "不是…而是",
 ]
+#: Bounded matcher for the AI-style 不是…而是 construction; the public output
+#: key stays the literal placeholder "不是…而是".
+_NOT_BUT_RE = re.compile(r"不是[^。！？\n]{1,30}而是")
+#: Minimum sentence length for the exact-equal-length parallelism rule.
+PARALLELISM_MIN_SENTENCE_LEN = 8
 TRANSITION_WORDS = ["然而", "不过", "此时", "突然", "终于", "于是", "与此同时", "与此同时"]
 
 
@@ -66,18 +72,33 @@ def segment_paragraphs(text: str) -> list[dict[str, Any]]:
     return paragraphs
 
 
-def compute_percentiles(values: list[int]) -> dict[str, int]:
-    """Compute P25, P50, P75, P95 from a sorted list."""
-    if not values:
-        return {"P25": 0, "P50": 0, "P75": 0, "P95": 0}
+def _linear_percentile(values: list[int], p: float) -> float:
+    """Linear-interpolation percentile (rank = (n - 1) * p)."""
     n = len(values)
+    if n == 1:
+        return float(values[0])
+    rank = (n - 1) * p
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
+    if lo == hi:
+        return float(values[lo])
+    return float(values[lo] + (rank - lo) * (values[hi] - values[lo]))
+
+
+def compute_percentiles(values: list[int]) -> dict[str, float]:
+    """Compute P25, P50, P75, P95 with linear interpolation.
+
+    Linear interpolation keeps P25 <= P50 <= P75 <= P95 for every n >= 2 and
+    makes P50 the same value as the median.
+    """
+    if not values:
+        return {"P25": 0.0, "P50": 0.0, "P75": 0.0, "P95": 0.0}
+    ordered = sorted(values)
     return {
-        "P25": values[max(0, int(n * 0.25) - 1)],
-        # P50 必须与 compute_sentence_stats 的 median（lengths[n//2]）同源；
-        # 旧式 int(n*0.50)-1 在 n≥2 时与 median 偏移 → P50≠median（spec 支柱五修复）。
-        "P50": values[n // 2],
-        "P75": values[max(0, int(n * 0.75) - 1)],
-        "P95": values[max(0, int(n * 0.95) - 1)],
+        "P25": round(_linear_percentile(ordered, 0.25), 4),
+        "P50": round(_linear_percentile(ordered, 0.50), 4),
+        "P75": round(_linear_percentile(ordered, 0.75), 4),
+        "P95": round(_linear_percentile(ordered, 0.95), 4),
     }
 
 
@@ -88,11 +109,11 @@ def compute_sentence_stats(sentences: list[tuple[str, int]]) -> dict[str, Any]:
     lengths = sorted([s[1] for s in sentences])
     n = len(lengths)
     mean = sum(lengths) / n
-    median = lengths[n // 2]
     variance = sum((x - mean) ** 2 for x in lengths) / n
     std = variance**0.5
     cv = std / mean if mean > 0 else 0
     percentiles = compute_percentiles(lengths)
+    median = percentiles["P50"]
     hist = {"1-10": 0, "11-20": 0, "21-30": 0, "31-50": 0, "51-80": 0, "81+": 0}
     for l in lengths:
         if l <= 10:
@@ -246,9 +267,8 @@ def detect_rhetoric(text: str) -> dict[str, int]:
     parallelism_count = 0
     for i in range(len(sent_lens) - 2):
         la, lb, lc = sent_lens[i], sent_lens[i + 1], sent_lens[i + 2]
-        if la > 0 and lb > 0 and lc > 0:
-            if abs(la - lb) / max(la, lb) < 0.3 and abs(lb - lc) / max(lb, lc) < 0.3:
-                parallelism_count += 1
+        if la >= PARALLELISM_MIN_SENTENCE_LEN and la == lb == lc:
+            parallelism_count += 1
     results["排比"] = parallelism_count
     shewen = len(re.findall(r"(为何|为什么|怎么|怎样|如何)[^？]{0,15}？", text))
     results["设问"] = shewen
@@ -286,7 +306,10 @@ def count_ai_markers(text: str) -> dict[str, int]:
     """Count AI-typical markers."""
     results: dict[str, int] = {}
     for marker in AI_MARKERS:
-        count = text.count(marker)
+        if marker == "不是…而是":
+            count = len(_NOT_BUT_RE.findall(text))
+        else:
+            count = text.count(marker)
         if count > 0:
             results[marker] = count
     return results
