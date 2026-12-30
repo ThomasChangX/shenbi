@@ -26,6 +26,7 @@ from typing import Any
 
 from shenbi.contracts.paths import PathContext
 from shenbi.logging import get_logger
+from shenbi.pipeline.audit_layer import read_audit_report
 from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill
 
 log = get_logger(__name__)
@@ -378,6 +379,9 @@ def collect_audit_issues(
     * ``file``     -- project-relative path of the audit report
     * ``category`` -- ``"unmet_goal"`` for BLOCKING (structural failure),
       ``"craft"`` for CRITICAL (surface-level quality)
+
+    A report that cannot be read as text is named in a warning and
+    contributes no issue.
     """
     project_dir = Path(project_dir)
     audit_dir = project_dir / AUDIT_DIR
@@ -390,7 +394,9 @@ def collect_audit_issues(
 
     for audit_file in sorted(audit_dir.glob(f"{prefix}*.md")):
         rel = f"{AUDIT_DIR}/{audit_file.name}"
-        content = audit_file.read_text(encoding="utf-8")
+        content = read_audit_report(audit_file)
+        if content is None:
+            continue
         if _SEVERITY_BLOCKING_RE.search(content):
             blocking_found = True
             issues.append({"severity": "BLOCKING", "category": "unmet_goal", "file": rel})
