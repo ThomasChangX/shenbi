@@ -40,7 +40,7 @@ import pytest
 from shenbi.contracts import load_contract
 from shenbi.pipeline.chapter_loop import build_resonance_trend_row
 from shenbi.pipeline.checkpoint import commit_staging
-from shenbi.pipeline.dispatch_helper import DispatchResult, dispatch_via_api
+from shenbi.pipeline.dispatch_helper import DispatchContext, DispatchResult, dispatch_via_api
 
 FIXTURES = Path("tests/fixtures")
 
@@ -167,7 +167,7 @@ def _settle_chapter(monkeypatch: pytest.MonkeyPatch, project: Path, chapter: int
         "shenbi-state-settling",
         project,
         f"settle truth files after drafting chapter {chapter}",
-        uses_staging=True,
+        ctx=DispatchContext(uses_staging=True),
     )
     assert isinstance(result, DispatchResult)
     assert result.success, f"state-settling dispatch failed for chapter {chapter}: {result.stderr}"

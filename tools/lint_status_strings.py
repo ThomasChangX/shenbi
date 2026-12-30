@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import json
 import re
 import sys
 from collections.abc import Iterable
@@ -45,6 +44,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from shenbi.contracts.enums import REVISION_MODE_ALIASES
+from shenbi.contracts.severity import LEGACY_SEVERITY_MAP
+from shenbi.gates.shared import iter_json_docs
 from tools.status_vocab_registry import parse_registry, reconcile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -56,14 +57,7 @@ STRICT_TREE_KEYS = frozenset({"severity", "mode"})
 # Consumer-side legacy aliases (registry 消费侧容错映射 summary).
 _LEGACY_ALIASES: dict[str, str] = {
     **REVISION_MODE_ALIASES,
-    "blocking": "high",
-    "critical": "high",
-    "critical_per_audit": "high",
-    "warning": "medium",
-    "minor": "low",
-    "info": "low",
-    "none": "low",
-    "observation": "low",
+    **LEGACY_SEVERITY_MAP,
     "DONE": "done",
     "completed": "complete",
 }
@@ -182,21 +176,7 @@ def scan_face(violations: list[str], strict: bool, vocab_union: frozenset[str]) 
 
 
 def _iter_json_docs(text: str) -> list[object]:
-    docs: list[object] = []
-    dec = json.JSONDecoder()
-    idx = 0
-    while idx < len(text):
-        while idx < len(text) and text[idx].isspace():
-            idx += 1
-        if idx >= len(text):
-            break
-        try:
-            obj, end = dec.raw_decode(text, idx)
-        except json.JSONDecodeError:
-            return docs
-        docs.append(obj)
-        idx = end
-    return docs
+    return iter_json_docs(text)
 
 
 def _walk_json_values(node: object, out: list[tuple[str, str]]) -> None:

@@ -6,7 +6,12 @@ Constructed structural inputs (G0.9 exemption).
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
+
+import pytest
+from structlog.testing import capture_logs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
@@ -108,3 +113,112 @@ def test_catchphrase_window_appearance_conditioned(tmp_path: Path) -> None:
     )
     rows2 = lint_volume(d, 1)
     assert not any("白霜" in r for r in rows2), rows2
+
+
+# --- cards are read the way the character index reads them ---
+
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+    pytest.param("", id="no-name-key"),
+]
+
+_VOLUME_MAP_NAMING_THE_STEM = (
+    "## 第一卷：测试（第1—6章）\n\n"
+    "**金句、母题物象与梗位**: 梗位复用：「班味的内核全球统一」｜金句：x\n\n"
+    "  | 第1章 | 开篇 | 双钩 |\n  | 第3章 | 转折 | lao-tuo 客串 |\n\n"
+    "## 第二卷：后（第7—20章）\n"
+)
+
+
+def _voice_card(name_line: str) -> str:
+    return f"---\n{name_line}\nvoice_profile:\n  catchphrases:\n    - 别烂在肚里。\n---\n卡。\n"
+
+
+def _damage(path: Path, damage: str) -> None:
+    """Put a card that cannot be read at *path*: a directory, or GBK bytes."""
+    if damage == "unreadable":
+        path.mkdir()
+    else:
+        path.write_bytes(_voice_card("name: 坏卡").encode("gbk"))
+
+
+def _warned_paths(logs: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Path of every warning that names a file."""
+    return sorted(
+        str(entry["path"])
+        for entry in logs
+        if entry.get("log_level") == "warning" and "path" in entry
+    )
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_volume_catchphrase_window_addresses_the_character_by_the_file_stem(
+    tmp_path: Path, name_line: str
+) -> None:
+    """A card whose ``name`` is blank is addressed by its file stem: the node
+    rows of the volume map name that stem, so the character is present in the
+    volume, and the row names that stem.
+    """
+    d = _mk_project(tmp_path)
+    (d / "characters" / "major" / "lao-tuo.md").write_text(_voice_card(name_line), encoding="utf-8")
+    (d / "outline" / "volume_map.md").write_text(_VOLUME_MAP_NAMING_THE_STEM, encoding="utf-8")
+    (d / "chapters" / "chapter-1.md").write_text("正文。", encoding="utf-8")
+
+    rows = lint_volume(d, 1)
+
+    assert [r for r in rows if r.startswith("[配角声口]")] == [
+        "[配角声口] lao-tuo 卷内登场但口癖 0 次"
+    ]
+
+
+@pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+def test_volume_skips_an_unreadable_card_with_a_warning(tmp_path: Path, damage: str) -> None:
+    """A major card that cannot be read is skipped with a warning that names
+    it by its path. The other cards are still linted.
+    """
+    d = _mk_project(tmp_path)
+    (d / "characters" / "major" / "lao-tuo.md").write_text(
+        _voice_card("name: 老驼"), encoding="utf-8"
+    )
+    _damage(d / "characters" / "major" / "broken.md", damage)
+    (d / "chapters" / "chapter-1.md").write_text("正文。", encoding="utf-8")
+
+    with capture_logs() as logs:
+        rows = lint_volume(d, 1)
+
+    assert any("老驼" in r and "口癖 0 次" in r for r in rows), rows
+    assert "characters/major/broken.md" in _warned_paths(logs)
+
+
+def test_volume_relationship_map_is_not_a_character_card(tmp_path: Path) -> None:
+    """relationships.md is the relationship map: a catchphrase in its
+    frontmatter is not a character's and never exceeds the per-volume cap.
+    """
+    d = _mk_project(tmp_path)
+    (d / "characters" / "major" / "relationships.md").write_text(
+        "---\nname: relationships\nvoice_profile:\n  catchphrases:\n    - 班味的内核全球统一\n---\n",
+        encoding="utf-8",
+    )
+    (d / "chapters" / "chapter-1.md").write_text(
+        "「班味的内核全球统一」「班味的内核全球统一」「班味的内核全球统一」", encoding="utf-8"
+    )
+
+    assert lint_volume(d, 1) == []
+
+
+def test_chapter_density_skips_an_unreadable_protagonist_card(tmp_path: Path) -> None:
+    """A protagonist card that is not UTF-8 contributes no catchphrase and is
+    reported by its path; the density row is still produced.
+    """
+    d = _mk_project(tmp_path)
+    (d / "characters" / "protagonist.md").write_bytes("---\nname: 林烽\n---\n".encode("gbk"))
+    (d / "chapters" / "chapter-1.md").write_text("他推门。", encoding="utf-8")
+
+    with capture_logs() as logs:
+        rows = lint_chapter(d, 1)
+
+    assert rows == ["[声口] ch1(v1) 密度 0/2 缺——WARN 域(v1)"]
+    assert "characters/protagonist.md" in _warned_paths(logs)

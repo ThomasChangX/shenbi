@@ -3,7 +3,7 @@
 F216 (spec #53 C15): cli argv matrix (usage rc=1, F267 prompt join, rc
 passthrough) and executor G1-fail / G2-fail / dispatch-failure / SHENBI_G1_SKIP_READS
 filter branches. Seams are stubbed at module boundaries (run_g1/run_g2/detect_mode/
-dispatch_internal); the logic under test is executor.dispatch itself.
+dispatch_codex); the logic under test is executor.dispatch itself.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ import pytest
 
 import shenbi.dispatcher.cli as dcli
 from shenbi.dispatcher import executor
+
+CODEX_PATCH = "shenbi.dispatcher.modes.codex.dispatch_codex"
 
 
 class TestCliMainArgvMatrix:
@@ -59,10 +61,8 @@ class TestExecutorFailureBranches:
 
     def test_g2_failure_returns_1(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self._stub_green_g1(monkeypatch)
-        monkeypatch.setattr(executor, "detect_mode", lambda: "internal")
-        monkeypatch.setattr(
-            "shenbi.dispatcher.modes.internal.dispatch_internal", lambda *a, **kw: 0
-        )
+        monkeypatch.setattr(executor, "detect_mode", lambda: "codex")
+        monkeypatch.setattr(CODEX_PATCH, lambda *a, **kw: 0)
         monkeypatch.setattr(executor, "run_g2", lambda files, ft, rd: {"status": "FAIL"})
         # tmp_path has no pipeline-state.json → non-pipeline → G2 enforced
         rc = executor.dispatch("shenbi-worldbuilding", "generative", tmp_path, "test")
@@ -72,10 +72,8 @@ class TestExecutorFailureBranches:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         self._stub_green_g1(monkeypatch)
-        monkeypatch.setattr(executor, "detect_mode", lambda: "internal")
-        monkeypatch.setattr(
-            "shenbi.dispatcher.modes.internal.dispatch_internal", lambda *a, **kw: 3
-        )
+        monkeypatch.setattr(executor, "detect_mode", lambda: "codex")
+        monkeypatch.setattr(CODEX_PATCH, lambda *a, **kw: 3)
         g2_calls: list[list[str]] = []
 
         def fake_g2(files: list[str], ft: str, rd: Path) -> dict[str, str]:

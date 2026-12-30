@@ -356,12 +356,12 @@ def test_commit_site_applies_before_write_loop(tmp_path: Path):
         ),
         encoding="utf-8",
     )
-    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
+    from shenbi.orchestration.checkpoint_flow import commit_staging_for_checkpoint
     from shenbi.pipeline.state import CheckpointData, CheckpointType
 
     cp = CheckpointData(type=CheckpointType.STATE_SETTLE, chapter=20)
     with pytest.raises(FactsOpRejectedError):
-        _commit_staging_for_checkpoint(tmp_path, cp)
+        commit_staging_for_checkpoint(tmp_path, cp)
     assert (tmp_path / "truth" / "prop_registry.md").exists() is False  # 写循环未跑
     assert (staged / "state-settling-decisions.json").is_file()  # staging 保留
 

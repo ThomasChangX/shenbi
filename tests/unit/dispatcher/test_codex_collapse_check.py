@@ -38,3 +38,11 @@ def test_collapse_check_str_keys_normalized(tmp_path):
 def test_collapse_check_non_numeric_dropped(tmp_path):
     result = _record_collapse_check(tmp_path, "sk", "generative", {"1": 90, "2": 95, "junk": "x"})
     assert result["collapse_suspected"] is False  # 两有效维度不同值
+
+
+def test_codex_imports_scoring_normalization_single_source():
+    from shenbi import scoring
+    from shenbi.dispatcher.modes import codex
+
+    assert "_normalize_scores" not in vars(codex)
+    assert vars(codex).get("normalize_scores") is scoring.normalize_scores

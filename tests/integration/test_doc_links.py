@@ -8,14 +8,26 @@ on every PR as part of the ordinary pytest suite.
 
 External http(s) links are out of scope (they were already ignored by the
 old mlc-config.json); checking them would gate PRs on third-party uptime.
+
+Frozen historical evidence is not link-checked: specs/, plans/, audit-runs/
+and design/ under docs/superpowers/. The 2026-12 cutover retired the SDD
+flow documents and froze these directories in place as source material, so
+their links to those documents are expected to dangle. They are no longer
+checked alongside living content. Everything else under docs/ is checked.
 """
 
+import posixpath
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Subdirectories of docs/superpowers/ that hold frozen historical evidence.
+# Their files are not link-checked; see the module docstring.
+FROZEN_HISTORY_SUBDIRS = ("specs", "plans", "audit-runs", "design")
 
 _CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
 # Markdown link targets: [text](target) — image syntax ![alt](src) matches too.
@@ -64,9 +76,16 @@ def _markdown_docs() -> list[str]:
     Scoped to docs/ and repo-root *.md. Test fixtures (tests/fixtures/) and
     archived round output (tests/rounds/archived/) are test data with
     intentionally illustrative content — not documentation — so they are
-    excluded from link-checking.
+    excluded from link-checking. So are the frozen history directories under
+    docs/superpowers/ (FROZEN_HISTORY_SUBDIRS), for the reason given in the
+    module docstring.
     """
-    docs = [p for p in (REPO_ROOT / "docs").rglob("*.md")]
+    frozen = tuple(REPO_ROOT / "docs" / "superpowers" / sub for sub in FROZEN_HISTORY_SUBDIRS)
+    docs = [
+        p
+        for p in (REPO_ROOT / "docs").rglob("*.md")
+        if not any(p.is_relative_to(d) for d in frozen)
+    ]
     root = [p for p in REPO_ROOT.glob("*.md")]
     return sorted(str(p.relative_to(REPO_ROOT)) for p in docs + root)
 
@@ -115,3 +134,75 @@ class TestCheckInternalLinks:
         (tmp_path / "dir").mkdir()
         d.write_text("[dir](dir/)\n", encoding="utf-8")
         assert check_internal_links(d) == []
+
+
+class TestMarkdownDocs:
+    """Unit tests for the documentation file list (synthetic tmp_path inputs —
+    G0.9 does not apply: these are unit-test inputs, not tests/fixtures/
+    artifacts).
+    """
+
+    def test_only_frozen_history_dirs_are_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # repo-root markdown, the rest of docs/, files directly under
+        # docs/superpowers/, its other subdirectories and look-alike siblings
+        # of the frozen directories are collected; the four frozen directories
+        # themselves are skipped, at any depth.
+        collected = [
+            "CONTRIBUTING.md",
+            "README.md",
+            "docs/framework/gates.md",
+            "docs/index.md",
+            "docs/superpowers/overview.md",
+            "docs/superpowers/reports/report.md",
+            "docs/superpowers/specs-extra/spec.md",
+        ]
+        skipped = [
+            "docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/README-sandbox.md",
+            "docs/superpowers/design/overview.md",
+            "docs/superpowers/plans/plan.md",
+            "docs/superpowers/specs/INDEX.md",
+            "docs/superpowers/specs/archive/old.md",
+        ]
+        for rel in collected + skipped:
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# doc\n", encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+        assert _markdown_docs() == collected
+
+    def test_broken_link_outside_frozen_dirs_is_still_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The skip is scoped to the four frozen directories. Every file below
+        # links to the same retired document: reported in living content, not
+        # reported in the frozen directories.
+        retired = "docs/superpowers/seat-probe-catalog.md"
+        frozen = [
+            "docs/superpowers/audit-runs/2026-12-04-panel-1/fixtures/README-sandbox.md",
+            "docs/superpowers/design/overview.md",
+            "docs/superpowers/plans/plan.md",
+            "docs/superpowers/specs/INDEX.md",
+        ]
+        living = [
+            "docs/framework/gates.md",
+            "docs/superpowers/overview.md",
+            "docs/superpowers/reports/report.md",
+        ]
+        targets = {
+            rel: posixpath.relpath(retired, posixpath.dirname(rel)) for rel in frozen + living
+        }
+        for rel, target in targets.items():
+            path = tmp_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"[retired]({target})\n", encoding="utf-8")
+        monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+        # The frozen files do hold a broken link, so the empty result below is
+        # the skip at work and not an intact fixture.
+        for rel in frozen:
+            assert check_internal_links(tmp_path / rel) == [f"{Path(rel).name}: [{targets[rel]}]"]
+        broken = {doc: check_internal_links(tmp_path / doc) for doc in _markdown_docs()}
+        assert broken == {rel: [f"{Path(rel).name}: [{targets[rel]}]"] for rel in living}

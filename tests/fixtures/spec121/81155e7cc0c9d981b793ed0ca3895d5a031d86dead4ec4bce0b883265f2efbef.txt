@@ -1,0 +1,31 @@
+{
+  "$schema": "shenbi-decisions-v1",
+  "skill": "shenbi-state-settling",
+  "chapter": 49,
+  "produced_at": "2026-11-09T04:31:11Z",
+  "selections": [
+    {"target": "truth/current_state.md", "selected": ["第 49 章快照", "第 50 章快照"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/particle_ledger.md", "selected": ["钱-36文", "墨半锭", "对勘表清样", "押货队十八担折耗", "到站时辰申时初", "私账页角记", "残页入匣", "船资差额", "口粮一升二合", "半升", "点查", "急递半字", "因由格"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/emotional_arcs.md", "selected": ["那罕（林烽）·第 49 章", "那罕（林烽）·第 50 章"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/subplot_board.md", "selected": ["班期对勘·两处不对", "页角三短一长", "遗物匣·驿站残页入匣", "急递·半与齐", "老陈漏点", "半升·无息"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/pending_hooks.md", "selected": ["MH01", "MH02", "CP-001"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/chapter_summaries.md", "selected": ["第 49 章", "第 50 章"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/character_matrix.md", "selected": ["那罕（林烽）×押货队领头", "那罕（林烽）×周书吏", "第49章状态增量", "第50章状态增量"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/timeline.md", "selected": ["第 49 章", "第 50 章"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/prop_registry.md", "selected": ["墨（松烟半锭）", "残页（班期表一角·帖木哥批注）", "班期对勘表", "半升米（老陈半月粮）"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/name_registry.md", "selected": ["人物·押货队领头", "书吏·周", "术语·三短一长", "术语·对勘表", "术语·漏点"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []},
+    {"target": "truth/recall_registry.md", "selected": ["萤", "老驼"], "basis": "adjacent_to_target_chapter", "severity": "low", "omitted": []}
+  ],
+  "adjustments": [
+    {"issue_id": "ch49-遗物匣格位", "severity": "low", "handling": "explicit_callout", "rationale": "正文「第三格／空着的那一格」与第35章四格四件口径不一，已在证据与摘要中标明，正文不改。"},
+    {"issue_id": "ch50-周书吏与第48章追查来人同人未明", "severity": "low", "handling": "explicit_callout", "rationale": "姓名仅本章给出，正文未点明与第48章追查来人是同一人，name_registry 备注存疑待后章确认。"},
+    {"issue_id": "ch50-老陈漏点因由格空白", "severity": "low", "handling": "defer_to_next_chapter", "rationale": "因由格按正文留空，待后章交代老陈下落与其是否「病」，结算不作推断。"}
+  ],
+  "facts_ops": {
+    "props": [
+      {"op": "acquire", "prop": "墨（松烟半锭）", "to": "那罕（林烽）", "chapter": 49, "evidence": "chapters/chapter-49.md 第2场（货郎挑子·墨半锭三十六文）"},
+      {"op": "acquire", "prop": "半升米（老陈半月粮）", "to": "老陈（石沟驿喂马的）", "chapter": 50, "evidence": "chapters/chapter-50.md 第3场（石压袋口搁在老陈门坎）"}
+    ],
+    "rationale": "残页为既有持有物、仅移入遗物匣，owner 未变，不另发 op，prop_registry 行只作事件登记。"
+  }
+}

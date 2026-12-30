@@ -45,7 +45,7 @@ contract:
 
 **已退役正文**（历史描述，现行职责由 shenbi-review-group-factual 承接）：历史上面向检查设定冲突、战力体系崩坏、数值一致性、知识库污染。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 3、4、5 或 18 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 3、4、5 或 18 时激活。
 
 > 与 `shenbi-review-continuity` 区别：连续性审计检查"章内时空/事件逻辑"，本审计检查"章与世界观底层规则的一致性"。
 

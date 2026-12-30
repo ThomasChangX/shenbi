@@ -5,7 +5,6 @@ Spec: docs/superpowers/specs/archive/2026-07-01-novel-pipeline-design.md Section
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,15 +15,11 @@ from shenbi.pipeline.state import (
     PipelineState,
     ReviewDecision,
 )
-from shenbi.safe_write import safe_write
+from shenbi.safe_write import now_iso, safe_write
 
 log = get_logger(__name__)
 
 STATE_FILENAME = "pipeline-state.json"
-
-
-def _now_iso() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 def load_state(project_dir: Path | str) -> PipelineState:
@@ -83,7 +78,7 @@ def set_checkpoint(
         artifact=artifact,
         context=context,
         options=options,
-        created_at=_now_iso(),
+        created_at=now_iso(),
     )
 
 
@@ -112,7 +107,7 @@ def clear_checkpoint(state: PipelineState, decision: ReviewDecision) -> None:
             "type": cp.type.value,
             "chapter": cp.chapter,
             "decision": decision.value,
-            "resolved_at": _now_iso(),
+            "resolved_at": now_iso(),
             "consumed": False,
         }
     )

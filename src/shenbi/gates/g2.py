@@ -18,7 +18,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from shenbi.contracts.schemas.adapt import decisions_err_to_g2_failures
-from shenbi.contracts.schemas.decisions import DecisionsDoc
+from shenbi.contracts.schemas.decisions import DecisionsDoc, RevisionDecisionsDoc
 from shenbi.gates.shared import (
     resolve_input_path,
     CHAPTER_WORD_CEILING,
@@ -123,9 +123,13 @@ def gate_G2(
                 if parse_failures:
                     mf.extend(parse_failures)
                     continue
-                # G2.dec.2/.3 — schema version, required keys, P2.5 rationale (DecisionsDoc)
+                # G2.dec.2/.3 — schema version, required keys, P2.5 rationale
+                # revision-decisions sidecars validate against RevisionDecisionsDoc
+                # (shenbi-revision-decisions-v1); others validate against DecisionsDoc.
+                is_revision_sidecar = Path(fp).name.endswith("-revision-decisions.json")
+                schema_cls = RevisionDecisionsDoc if is_revision_sidecar else DecisionsDoc
                 try:
-                    DecisionsDoc.model_validate(data)
+                    schema_cls.model_validate(data)
                     checks.append({"id": "G2.dec", "file": fp, "s": GateStatus.PASS})
                 except ValidationError as e:
                     mf.extend(decisions_err_to_g2_failures(e, fp))

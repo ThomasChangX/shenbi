@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,6 +21,7 @@ from shenbi.pipeline.truth_io import (
     upsert_markdown_row,
     write_truth_file,
 )
+from shenbi.safe_write import safe_write
 
 
 def test_replace_mode_overwrites_existing():
@@ -198,7 +203,13 @@ class TestWriteTruthFileValidation:
     def test_unknown_mode_raises_valueerror(self, tmp_path: Path):
         """Unrecognized mode must raise ValueError immediately."""
         with pytest.raises(ValueError, match="Unknown mode"):
-            write_truth_file(tmp_path, "test.md", "data", mode="invalid_mode")
+            # Deliberate fifth value: the runtime guard covers untyped callers.
+            write_truth_file(
+                tmp_path,
+                "test.md",
+                "data",
+                mode="invalid_mode",  # pyright: ignore[reportArgumentType]
+            )
 
     def test_upsert_yaml_missing_key_field_raises(self, tmp_path: Path):
         """upsert_yaml without key_field must raise ValueError."""
@@ -491,6 +502,94 @@ def test_insert_mode_rejects_dict_data(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         write_truth_file(
             tmp_path, "trend.md", {"chapter": 1}, mode="insert_markdown_row", key_field="chapter"
+        )
+
+
+def _count_truth_io(monkeypatch: pytest.MonkeyPatch, target: Path) -> dict[str, int]:
+    """Count whole-table reads (Path.read_text) and writes (safe_write) of *target*."""
+    from shenbi.pipeline import truth_io
+
+    counts = {"read": 0, "write": 0}
+    real_read = Path.read_text
+
+    def counting_read(self: Path, *a: object, **k: object) -> str:
+        if self == target:
+            counts["read"] += 1
+        return real_read(self, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", counting_read)
+    real_write = safe_write
+
+    def counting_write(path: Path, data: object, *a: object, **k: object) -> None:
+        if Path(path) == target:
+            counts["write"] += 1
+        real_write(path, data, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(truth_io, "safe_write", counting_write)
+    return counts
+
+
+def test_upsert_markdown_row_list_of_units_reads_and_writes_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list of row units merges in ONE locked read-modify-write."""
+    write_truth_file(tmp_path, "trend.md", "| chapter | x |\n|---|---|\n| 1 | a |", mode="replace")
+    target = tmp_path / "truth" / "trend.md"
+    counts = _count_truth_io(monkeypatch, target)
+
+    units: list[Any] = ["| 1 | b |", "| 2 | c |"]
+    write_truth_file(tmp_path, "trend.md", units, mode="upsert_markdown_row", key_field="chapter")
+
+    assert counts == {"read": 1, "write": 1}
+    lines = target.read_text(encoding="utf-8").split("\n")
+    assert [ln for ln in lines if ln.startswith("|")] == [
+        "| chapter | x |",
+        "|---|---|",
+        "| 1 | b |",
+        "| 2 | c |",
+    ]
+
+
+@pytest.mark.parametrize(
+    "units",
+    [
+        ["| 1 | b |", "| 2 | c |", "| 1 | d |"],
+        ["| chapter | x |\n", "| 3 | e |\r", "| 4 | f |\r"],
+        ["| 5 |  g  |", "  ", "|  | h |"],
+    ],
+    ids=["plain_rows", "header_and_crlf_rows", "padded_blank_and_empty_key_rows"],
+)
+def test_upsert_markdown_row_list_lands_byte_identical_to_unit_by_unit_writes(
+    tmp_path: Path, units: list[Any]
+) -> None:
+    step_by_step, one_go = tmp_path / "step", tmp_path / "one"
+    for project in (step_by_step, one_go):
+        write_truth_file(
+            project, "trend.md", "| chapter | x |\n|---|---|\n| 1 | a |", mode="replace"
+        )
+    for unit in units:
+        write_truth_file(
+            step_by_step, "trend.md", unit, mode="upsert_markdown_row", key_field="chapter"
+        )
+    write_truth_file(one_go, "trend.md", units, mode="upsert_markdown_row", key_field="chapter")
+    assert (one_go / "truth" / "trend.md").read_bytes() == (
+        step_by_step / "truth" / "trend.md"
+    ).read_bytes()
+
+
+def test_upsert_markdown_row_empty_unit_list_touches_nothing(tmp_path: Path) -> None:
+    write_truth_file(tmp_path, "trend.md", [], mode="upsert_markdown_row", key_field="chapter")
+    assert not (tmp_path / "truth" / "trend.md").exists()
+
+
+def test_upsert_markdown_row_list_keeps_rejecting_non_str_units(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="str or dict"):
+        write_truth_file(
+            tmp_path,
+            "trend.md",
+            [{"chapter": 1}],  # pyright: ignore[arg-type]
+            mode="upsert_markdown_row",
+            key_field="chapter",
         )
 
 
@@ -1239,3 +1338,82 @@ total_chapters: 118
         assert i_det < i_c4 < i_plan, "new section lands inside 线索详情"
         row = next(l for l in out.splitlines() if l.startswith("| C4 |"))
         assert "PLANTED" in row
+
+
+# ---------------------------------------------------------------------------
+# mode is a four-valued Literal: the type checker rejects a fifth value at the
+# call site. The runtime check above stays for untyped callers.
+# ---------------------------------------------------------------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+_MODES = ("replace", "upsert_yaml", "upsert_markdown_row", "insert_markdown_row")
+
+_MODE_CALL = (
+    "from pathlib import Path\n"
+    "from shenbi.pipeline.truth_io import write_truth_file\n"
+    "\n"
+    "def f(p: Path) -> None:\n"
+)
+
+
+def _mypy_stdout(calls: str) -> str:
+    """Type-check ``_MODE_CALL + calls`` with the repo's mypy; return its stdout.
+
+    ``--follow-imports=silent`` still resolves the real ``write_truth_file``
+    signature and only hides errors inside the imported modules. The cache is
+    off, so the run writes no ``.mypy_cache``.
+    """
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--follow-imports=silent",
+            f"--cache-dir={os.devnull}",
+            "-c",
+            _MODE_CALL + calls,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=_REPO_ROOT,
+        timeout=60,
+    )
+    return proc.stdout
+
+
+def _error_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if "error:" in line]
+
+
+def test_type_checker_accepts_the_four_modes() -> None:
+    """Control: mypy resolves the real signature and accepts every runtime mode."""
+    calls = "".join(f"    write_truth_file(p, 'x.md', 'data', mode='{mode}')\n" for mode in _MODES)
+    stdout = _mypy_stdout(calls)
+    assert "Success: no issues found" in stdout
+    assert _error_lines(stdout) == []
+
+
+def test_type_checker_sees_the_mode_parameter() -> None:
+    """Control: a wrong type for ``mode`` is reported on that argument."""
+    errors = _error_lines(_mypy_stdout("    write_truth_file(p, 'x.md', 'data', mode=123)\n"))
+    assert any(
+        'Argument "mode" to "write_truth_file" has incompatible type' in line
+        and "[arg-type]" in line
+        for line in errors
+    ), errors
+
+
+def test_type_checker_rejects_a_fifth_mode_value() -> None:
+    """A fifth value fails type checking on the ``mode`` argument, and the
+    expected type names exactly the four runtime modes.
+    """
+    stdout = _mypy_stdout("    write_truth_file(p, 'x.md', 'data', mode='append')\n")
+    errors = _error_lines(stdout)
+    assert errors, stdout
+    line = errors[0]
+    assert 'Argument "mode" to "write_truth_file" has incompatible type' in line, line
+    assert "append" in line, line
+    expected_type = "Literal[" + ", ".join(repr(mode) for mode in _MODES) + "]"
+    assert f'expected "{expected_type}"' in line, line

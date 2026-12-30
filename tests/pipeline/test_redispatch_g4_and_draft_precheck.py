@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shenbi.pipeline import cli as cli_mod
+from shenbi.orchestration import checkpoint_flow
 from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
 
 
@@ -78,12 +78,12 @@ def test_redispatch_g4_failure_is_budgeted_retry_not_checkpoint(tmp_path, monkey
         {"status": "PASS", "must_fix": []},
     ]
     monkeypatch.setattr(
-        cli_mod,
+        checkpoint_flow,
         "run_gate_g4",
         lambda *a, **kw: gate_results.pop(0),
     )
 
-    assert cli_mod._execute_pending_re_dispatches(state, tmp_path) is True
+    assert checkpoint_flow.execute_pending_re_dispatches(state, tmp_path) is True
     # attempt 1: G4 fail -> stays queued with attempts=1, no STATE_SETTLE raise
     assert len(state.pending_re_dispatches) == 1
     entry = state.pending_re_dispatches[0]
@@ -96,7 +96,7 @@ def test_redispatch_g4_failure_is_budgeted_retry_not_checkpoint(tmp_path, monkey
 
     clear_checkpoint(state, ReviewDecision.APPROVE)
     # attempt 2: dispatch ok + G4 pass -> consumed + checkpoint re-raised for review
-    assert cli_mod._execute_pending_re_dispatches(state, tmp_path) is True
+    assert checkpoint_flow.execute_pending_re_dispatches(state, tmp_path) is True
     assert state.pending_re_dispatches == []
     cp = state.pending_checkpoint
     assert cp is not None and cp.type == CheckpointType.STATE_SETTLE
@@ -115,7 +115,7 @@ def test_redispatch_draft_missing_blocks_without_dispatch(tmp_path, monkeypatch)
 
     monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", _must_not_dispatch)
 
-    assert cli_mod._execute_pending_re_dispatches(state, tmp_path) is True
+    assert checkpoint_flow.execute_pending_re_dispatches(state, tmp_path) is True
     assert state.pending_re_dispatches == []
     cp = state.pending_checkpoint
     assert cp is not None and cp.type == CheckpointType.ESCALATION

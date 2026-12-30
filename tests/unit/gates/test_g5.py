@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from structlog.testing import capture_logs
 
 from shenbi.gates.g5 import gate_G5
 
@@ -121,8 +123,8 @@ class TestG5ErrorPaths:
         project_dir = tmp_path / "project"
         char_dir = project_dir / "characters"
         char_dir.mkdir(parents=True)
-        (char_dir / "a.md").write_text("name: 林青\nrole: 剑客\n", encoding="utf-8")
-        (char_dir / "b.md").write_text("name: 林青\nrole: 法师\n", encoding="utf-8")
+        (char_dir / "a.md").write_text("---\nname: 林青\nrole: 剑客\n---\n", encoding="utf-8")
+        (char_dir / "b.md").write_text("---\nname: 林青\nrole: 法师\n---\n", encoding="utf-8")
         result = _result_dict(gate_G5("genesis", str(round_dir), str(project_dir)))
         assert result["status"] == "FAIL"
         assert any("G5.3:char_role_conflict:林青" in mf for mf in result["must_fix"])
@@ -257,3 +259,176 @@ class TestGenesisContextDelta:
             if "genesis-context/*.md" in c.get("missing", [])
         }
         assert hit == target_pairs
+
+
+# --- G5.3 reads character cards the way the character index does ---
+
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+    pytest.param("", id="no-name-key"),
+]
+
+
+def _card_project(tmp_path: Path, cards: dict[str, str]) -> Path:
+    """A project whose characters/ holds *cards* (file name -> text)."""
+    project_dir = tmp_path / "project"
+    char_dir = project_dir / "characters"
+    char_dir.mkdir(parents=True)
+    for filename, text in cards.items():
+        (char_dir / filename).write_text(text, encoding="utf-8")
+    return project_dir
+
+
+def _damage(path: Path, damage: str) -> None:
+    """Put a card that cannot be read at *path*: a directory, or GBK bytes."""
+    if damage == "unreadable":
+        path.mkdir()
+    else:
+        path.write_bytes("---\nname: 坏卡\nrole: 路人\n---\n".encode("gbk"))
+
+
+def _g53_char_conflicts(project_dir: Path) -> list[str]:
+    """Every ``char_role_conflict`` entry G5.3 puts in must_fix."""
+    round_dir = project_dir / "round"
+    round_dir.mkdir()
+    result = _result_dict(gate_G5("genesis", str(round_dir), str(project_dir)))
+    return [mf for mf in result["must_fix"] if mf.startswith("G5.3:char_role_conflict:")]
+
+
+def _warned_paths(logs: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Path of every warning that names a file."""
+    return sorted(
+        str(entry["path"])
+        for entry in logs
+        if entry.get("log_level") == "warning" and "path" in entry
+    )
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_g53_blank_card_name_addresses_the_character_by_the_file_stem(
+    tmp_path: Path, name_line: str
+) -> None:
+    """A card whose ``name`` is blank is addressed by its file stem, the way
+    the character index addresses it: it conflicts with another card that
+    declares that stem as its name.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {
+            "wu_ming.md": f"---\n{name_line}\nrole: 剑客\n---\n",
+            "copy.md": "---\nname: wu_ming\nrole: 法师\n---\n",
+        },
+    )
+
+    conflicts = _g53_char_conflicts(project_dir)
+
+    assert len(conflicts) == 1
+    assert conflicts[0].startswith("G5.3:char_role_conflict:wu_ming:")
+
+
+@pytest.mark.parametrize(
+    "name_line", _BLANK_NAME_LINES[:4], ids=["empty", "null", "empty-quotes", "blank"]
+)
+def test_g53_two_blank_name_cards_do_not_conflict_under_one_dirty_key(
+    tmp_path: Path, name_line: str
+) -> None:
+    """Two blank-name cards with different roles are two characters, each
+    addressed by its own stem. They used to collide under one key read off the
+    ``name:`` line (``role:``, ``null``, the quotes), which raised a role
+    conflict that does not exist.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {
+            "jia.md": f"---\n{name_line}\nrole: 剑客\n---\n",
+            "yi.md": f"---\n{name_line}\nrole: 法师\n---\n",
+        },
+    )
+
+    assert _g53_char_conflicts(project_dir) == []
+
+
+@pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+def test_g53_unreadable_card_is_skipped_with_a_warning(tmp_path: Path, damage: str) -> None:
+    """A card that cannot be read is skipped with a warning that names it by
+    its path relative to the project directory. The other cards are still
+    checked.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {
+            "a.md": "---\nname: 林青\nrole: 剑客\n---\n",
+            "b.md": "---\nname: 林青\nrole: 法师\n---\n",
+        },
+    )
+    _damage(project_dir / "characters" / "broken.md", damage)
+
+    with capture_logs() as logs:
+        conflicts = _g53_char_conflicts(project_dir)
+
+    assert len(conflicts) == 1
+    assert conflicts[0].startswith("G5.3:char_role_conflict:林青:")
+    assert "characters/broken.md" in _warned_paths(logs)
+
+
+def test_g53_relationship_map_is_not_a_character_card(tmp_path: Path) -> None:
+    """characters/relationships.md is the relationship map. Its ``name`` and
+    ``role`` lines are not a character's, so a card that declares the same
+    name does not conflict with it.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {
+            "relationships.md": "---\nname: relationships\nrole: 图谱\n---\n",
+            "copy.md": "---\nname: relationships\nrole: 剑客\n---\n",
+        },
+    )
+
+    assert _g53_char_conflicts(project_dir) == []
+
+
+def _g53(project_dir: Path) -> tuple[dict[str, Any], list[str]]:
+    """The G5.3 check row and every ``G5.3`` entry of must_fix."""
+    round_dir = project_dir / "round"
+    round_dir.mkdir()
+    result = _result_dict(gate_G5("genesis", str(round_dir), str(project_dir)))
+    row = next(c for c in result["checks"] if c.get("id") == "G5.3")
+    return row, [mf for mf in result["must_fix"] if mf.startswith("G5.3:")]
+
+
+def test_g53_sampling_disclosure_does_not_count_the_relationship_map(tmp_path: Path) -> None:
+    """G5.3 samples the text of at most six character files for term variants.
+    The relationship map is not one of them: six cards next to it are the
+    whole set, nothing is left out of the sample, and the check row carries
+    no ``files_sampled``.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {f"card{i}.md": f"---\nname: 角色{i}\nrole: 配角\n---\n" for i in range(6)}
+        | {"relationships.md": "---\nname: relationships\n---\n"},
+    )
+
+    row, _must_fix = _g53(project_dir)
+
+    assert "files_sampled" not in row
+
+
+def test_g53_terminology_scan_does_not_read_the_relationship_map(tmp_path: Path) -> None:
+    """Term variants mixed only in the relationship map are not a conflict
+    between character files.
+    """
+    project_dir = _card_project(
+        tmp_path,
+        {
+            "hero.md": "---\nname: 主角\nrole: 剑客\n---\n他推门。\n",
+            "relationships.md": "---\nname: relationships\n---\n灵能灵能灵力灵力灵能灵力\n",
+        },
+    )
+
+    row, must_fix = _g53(project_dir)
+
+    assert row["s"] == "PASS"
+    assert must_fix == []

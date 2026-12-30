@@ -25,8 +25,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from shenbi.exceptions import TruthFileParseError
-from shenbi.pipeline.dispatch_helper import write_parsed_outputs
+from shenbi.exceptions import IncrementShapeError, TruthFileParseError
+from shenbi.pipeline import truth_io
+from shenbi.pipeline.dispatch_helper import (
+    increment_units,
+    route_append_dedup_write,
+    write_parsed_outputs,
+)
+from shenbi.pipeline.truth_io import write_truth_file
+from shenbi.safe_write import safe_write
 
 FIXTURES = Path("tests/fixtures")
 
@@ -396,3 +403,172 @@ class TestDriftGuidanceAuditDriftWholeFileRewrite:
         assert result.count("drift_items:") == 1
         assert result.count("chapter: 5") == 1
         assert _front_frontmatter(result)["chapter"] == 5
+
+
+class TestLiveTruthIncrementSingleReadWrite:
+    """A live ``truth/`` increment makes ONE whole-table read and ONE whole-table
+    write, and lands byte-identical to writing its units one by one.
+    """
+
+    _TARGET = "truth/chapter_summaries.md"
+    # Full-width rows under the registered chapter_summaries header: a new
+    # row then joins the keyed table's tail (ragged rows end that table early).
+    _HEADER = (
+        "| 章节 | 一句话事件 | 出场角色 | 推进的支线 | 新增／回收伏笔 | 结尾钩子 |\n"
+        "|---|---|---|---|---|---|\n"
+    )
+    _FILLED = (
+        "---\ntype: truth\ncategory: state\nstatus: filled\n---\n\n"
+        + _HEADER
+        + "| 第1章 | 初 | 甲 | 支线 | 无 | 无 |\n| 第2章 | 甲 | 乙 | 支线 | 无 | 无 |\n"
+    )
+    _SHELL = "---\ntype: truth\nstatus: initialized\n---\n\n# 章节摘要\n\n（待填充）\n"
+    _CREATION = (
+        "---\ntype: truth\n---\n\n# 章节摘要\n\n"
+        + _HEADER
+        + "| 第1章 | 甲 | 乙 | 支线 | 无 | 无 |\n"
+    )
+
+    @staticmethod
+    def _count_target_io(monkeypatch: pytest.MonkeyPatch, target: Path) -> dict[str, int]:
+        """Count whole-table reads (Path.read_text) and writes (safe_write) of *target*."""
+        counts = {"read": 0, "write": 0}
+        real_read = Path.read_text
+
+        def counting_read(self: Path, *a: object, **k: object) -> str:
+            if self == target:
+                counts["read"] += 1
+            return real_read(self, *a, **k)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", counting_read)
+        real_write = safe_write
+
+        def counting_write(path: Path, data: object, *a: object, **k: object) -> None:
+            if Path(path) == target:
+                counts["write"] += 1
+            real_write(path, data, *a, **k)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(truth_io, "safe_write", counting_write)
+        return counts
+
+    def test_multi_unit_increment_reads_and_writes_the_table_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        target = tmp_path / self._TARGET
+        target.parent.mkdir(parents=True)
+        target.write_text(self._FILLED, encoding="utf-8")
+        counts = self._count_target_io(monkeypatch, target)
+
+        route_append_dedup_write(
+            tmp_path,
+            self._TARGET,
+            "| 第2章 | 改 | 乙 | 支线 | 无 | 无 |\n"
+            "| 第3章 | 乙 | 丙 | 支线 | 无 | 无 |\n"
+            "| 第4章 | 丙 | 丁 | 支线 | 无 | 无 |\n",
+            key_field="章节",
+        )
+
+        assert counts == {"read": 1, "write": 1}
+        lines = target.read_text(encoding="utf-8").split("\n")
+        assert [ln for ln in lines if ln.startswith("| 第")] == [
+            "| 第1章 | 初 | 甲 | 支线 | 无 | 无 |",
+            "| 第2章 | 改 | 乙 | 支线 | 无 | 无 |",
+            "| 第3章 | 乙 | 丙 | 支线 | 无 | 无 |",
+            "| 第4章 | 丙 | 丁 | 支线 | 无 | 无 |",
+        ]
+
+    @pytest.mark.parametrize(
+        "increment",
+        [
+            "| 第2章 | 改 |\n| 第3章 | 乙 |\n| 第4章 | 丙 |\n",
+            "| 章节 | 一句话事件 |\n|---|---|\n| 第3章 | 乙 |\n| 第4章 | 丙 |\n",
+            "| 第3章 | 乙 |\r\n| 第4章 | 丙 |\r\n",
+            "| 第3章 |   乙   |\n|   第4章   | 丙 |\n",
+            "| 第3章 | 乙一 |\n| 第3章 | 乙二 |\n| 第3章 | 乙三 |\n",
+            "| 第2章 | 改 |\n| 第3章 | 乙 |\n| 第2章 | 再改 |\n",
+            "## 第5章备注\n- 一条\n| 第6章 | 己 |\n",
+        ],
+        ids=[
+            "rows",
+            "header_and_rows",
+            "crlf_rows",
+            "padded_cells",
+            "duplicate_keys",
+            "repeated_key",
+            "section_block_plus_row",
+        ],
+    )
+    def test_lands_byte_identical_to_unit_by_unit_writes(
+        self, tmp_path: Path, increment: str
+    ) -> None:
+        step_by_step, one_go = tmp_path / "step", tmp_path / "one"
+        for project in (step_by_step, one_go):
+            target = project / self._TARGET
+            target.parent.mkdir(parents=True)
+            target.write_text(self._FILLED, encoding="utf-8")
+        for unit in increment_units(increment):
+            write_truth_file(
+                step_by_step,
+                "chapter_summaries.md",
+                unit,
+                mode="upsert_markdown_row",
+                key_field="章节",
+            )
+        route_append_dedup_write(one_go, self._TARGET, increment, key_field="章节")
+        assert (one_go / self._TARGET).read_bytes() == (step_by_step / self._TARGET).read_bytes()
+
+    def test_first_write_on_a_missing_base_lands_byte_identical(self, tmp_path: Path) -> None:
+        step_by_step, one_go = tmp_path / "step", tmp_path / "one"
+        increment = "| 第1章 | 甲 |\n| 第2章 | 乙 |\n| 第1章 | 改 |\n"
+        for unit in increment_units(increment):
+            write_truth_file(
+                step_by_step,
+                "chapter_summaries.md",
+                unit,
+                mode="upsert_markdown_row",
+                key_field="章节",
+            )
+        route_append_dedup_write(one_go, self._TARGET, increment, key_field="章节")
+        assert (one_go / self._TARGET).read_bytes() == (step_by_step / self._TARGET).read_bytes()
+        assert (one_go / self._TARGET).read_text(encoding="utf-8").startswith("---\n")
+
+    def test_creation_form_on_shell_base_reads_and_writes_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        target = tmp_path / self._TARGET
+        target.parent.mkdir(parents=True)
+        target.write_text(self._SHELL, encoding="utf-8")
+        counts = self._count_target_io(monkeypatch, target)
+
+        route_append_dedup_write(tmp_path, self._TARGET, self._CREATION, key_field="章节")
+
+        assert counts == {"read": 1, "write": 1}
+        assert "| 第1章 | 甲 |" in target.read_text(encoding="utf-8")
+
+    def test_scaffold_on_filled_base_is_rejected_before_any_write(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        target = tmp_path / self._TARGET
+        target.parent.mkdir(parents=True)
+        target.write_text(self._FILLED, encoding="utf-8")
+        counts = self._count_target_io(monkeypatch, target)
+
+        with pytest.raises(IncrementShapeError):
+            route_append_dedup_write(tmp_path, self._TARGET, self._CREATION, key_field="章节")
+
+        assert counts["write"] == 0
+        assert counts["read"] == 1
+        assert target.read_text(encoding="utf-8") == self._FILLED
+
+    def test_increment_without_units_writes_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / self._TARGET
+        target.parent.mkdir(parents=True)
+        target.write_text(self._FILLED, encoding="utf-8")
+        counts = self._count_target_io(monkeypatch, target)
+
+        route_append_dedup_write(tmp_path, self._TARGET, "\n|---|---|\n\n", key_field="章节")
+
+        assert counts["write"] == 0
+        assert target.read_text(encoding="utf-8") == self._FILLED

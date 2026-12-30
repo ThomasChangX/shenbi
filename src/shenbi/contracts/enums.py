@@ -7,6 +7,8 @@ from enum import StrEnum
 from typing import Any, Literal
 
 Severity = Literal["BLOCKING", "CRITICAL", "MINOR"]
+# decisions sidecar severity domain (selections[].severity / adjustments[].severity)
+SeverityLevel = Literal["low", "medium", "high"]
 Verdict = Literal["通过", "有瑕疵", "不通过"]
 CPZone = Literal["GREEN", "ORANGE", "RED"]
 ActorRole = Literal["GENERATOR", "SCORER", "GATE", "SKILL", "HUMAN", "SYSTEM"]
@@ -16,8 +18,18 @@ TriggerFailureStage = Literal["dispatch", "g4", "g3", "governance"]
 ScoredBy = Literal["file", "interactive", "subagent"]
 # spec #34 T902: resonance 判定词表（原 g4/review_resonance._VERDICTS 裸 tuple 收编）
 ResonanceVerdict = Literal["通过", "阻断", "待人机复核"]
-# spec #34 T903: revision-decisions severity 生产域（容错映射见 status-vocab.md）
-RevisionSeverity = Literal["low", "medium", "high"]
+# spec #34 T903: revision-decisions severity 生产域（与 SeverityLevel 单源同义）
+RevisionSeverity = SeverityLevel
+# 弧兑现审核裁决词表（收编 g4/review_arc_payoff._VERDICTS 裸 tuple）
+ArcPayoffVerdict = Literal["放行", "阻断", "暂缓"]
+# 跨卷桥状态词表（truth/bridge_tracker.md）
+BridgeStatus = Literal["PENDING", "ACTIVATED", "DEFERRED"]
+# genre-config custom_rules[].enforcement 词表
+RuleEnforcement = Literal["blocking", "warning"]
+# genre-config primary_platform 词表
+PlatformName = Literal["qidian", "fanqie"]
+# 共鸣分动态地板来源词表（pipeline/resonance_policy.py）
+FloorSource = Literal["p25", "config_fallback", "window_starved"]
 
 
 # spec #34 T910: 修订 mode 单一域（route.py/revision_router.py 双域合一；旧值 no_op 读侧归一 no-revision）
@@ -50,6 +62,10 @@ RevisionStatus = Literal[
 ]
 # spec #34 T909: genre-config approval 值域（与 pipeline ReviewDecision 命令域分立）
 ApprovalDecision = Literal["approved", "rejected"]
+
+# spec #125: re-dispatch queue entry annotation (serialized in pipeline-state.json) —
+# why an entry was held back in a drain. Single source for the value set.
+RedispatchDeferredReason = Literal["checkpoint_raised", "prior_failure"]
 # spec #34 T204: write-semantics mode 值域（G0.16 此前只查存在性不查合法性）
 # spec #95 T6a: merge_prose 载体=场景级替换清单（`场景n: <全文>`；applier 见
 # pipeline/prose_patch.py——确定性整体替换，未匹配场景键 fail-loud 拒收）
@@ -97,7 +113,13 @@ ALL_ENUMS: dict[str, Any] = {
     "TriggerFailureStage": TriggerFailureStage,
     "ScoredBy": ScoredBy,
     "ResonanceVerdict": ResonanceVerdict,
+    "SeverityLevel": SeverityLevel,
     "RevisionSeverity": RevisionSeverity,
+    "ArcPayoffVerdict": ArcPayoffVerdict,
+    "BridgeStatus": BridgeStatus,
+    "RuleEnforcement": RuleEnforcement,
+    "PlatformName": PlatformName,
+    "FloorSource": FloorSource,
     "RevisionMode": RevisionMode,
     "ResonancePolicyMode": ResonancePolicyMode,
     "RevisionStatus": RevisionStatus,
@@ -105,6 +127,7 @@ ALL_ENUMS: dict[str, Any] = {
     "NovelStatus": NovelStatus,
     "WriteMode": WriteMode,
     "FailureClass": FailureClass,
+    "RedispatchDeferredReason": RedispatchDeferredReason,  # spec #125
 }
 
 #: plan_format 版本集（spec #82 r7/F2——三处令牌比较消费常量（cp :247/:251/:259），

@@ -3,8 +3,8 @@
 # `just check` (spec #63 C25); this hook adds push-time ergonomics only.
 # Faces 2-5 are constructive (call the just sub-recipes); the remaining
 # hook-only faces are the spec #92 T4 exception table: pip-audit (4b),
-# mkdocs conditional (4c), dead-code warn (6); 8/9 are command-level
-# copies of check's inline codegen face.
+# mkdocs conditional (4c), dead-code warn (6); 8/9 run check's inline
+# codegen commands in --check mode (read-only, no tracked-file rewrites).
 # Install: pre-commit install --hook-type pre-push
 set -euo pipefail
 
@@ -24,7 +24,8 @@ just type
 # 4b. Security audit (security workflow; not in just check)
 echo "--- pip-audit (uv.lock full set, mirroring CI security.yml — spec #41 R1) ---"
 uv export --frozen --all-groups --all-extras --no-emit-project -o /tmp/req-audit.txt
-uv run pip-audit -r /tmp/req-audit.txt --no-deps --disable-pip
+# Temporary exceptions (2026-12-24 advisories; registered in tools/supply_chain_exceptions.json)
+uv run pip-audit -r /tmp/req-audit.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808
 
 # 4c. mkdocs link check (only when docs changes)
 # 触发：检测待 push 的 docs 变更。pre-push 阶段已 commit，--cached 和 HEAD diff 都恒空，
@@ -68,16 +69,15 @@ if [ "$UNUSED_COUNT" -gt 5 ]; then
     echo "Review with: grep -rn 'reportUnusedFunction' src/shenbi/"
 fi
 
-# 8. Contract sync idempotency — command-level copy of check's inline
-# codegen face (spec #92 T4: constructive ⊆ check by identical commands)
+# 8. Contract sync idempotency — same --check command as check's inline
+# codegen face (spec #92 T4: constructive ⊆ check by identical commands;
+# --check renders and compares only, never writes tracked files)
 echo "--- contract-sync idempotency ---"
-uv run shenbi-sync-contracts >/dev/null
-git diff --exit-code -- tests/tiers/deps.json docs/framework/ skills/ .codex-plugin/
+uv run shenbi-sync-contracts --check
 
-# 9. Auto-check docs idempotency — command-level copy of check's inline
-# codegen face (spec #92 T4)
+# 9. Auto-check docs idempotency — same --check command as check's inline
+# codegen face (spec #92 T4; --check compares only, never writes)
 echo "--- autocheck-docs idempotency ---"
-uv run python tools/generate_autocheck_docs.py >/dev/null
-git diff --exit-code -- skills/
+uv run python tools/generate_autocheck_docs.py --check
 
 echo "=== pre-push: all checks passed ==="

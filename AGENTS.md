@@ -13,7 +13,7 @@ shenbi/
 │   ├── exceptions.py       # Typed exception hierarchy
 │   ├── logging.py          # structlog configuration
 │   ├── scoring.py          # Rubric-based 0-100 scorer
-│   └── phase_runner.py     # T2/T3 phase state machine
+│   └── phase_runner.py     # T2 phase state machine (T3 pipelines use the one under pipeline/: state.py, machine.py, transitions.py)
 ├── tests/                  # Test code only (unit, integration, property, benchmark)
 │   ├── fixtures/           # Real skill outputs (no mocks)
 │   └── baselines/          # Differential testing baselines
@@ -46,7 +46,7 @@ Use entry points (not `python3 tests/X.py`):
 - `shenbi-validate G0 <seed>` — Gate 0: environment check
 - `shenbi-validate G2 <files> <type>` — Gate 2: output validation
 - `shenbi-validate G4 <skill> <files>` — Gate 4: skill-specific structural check
-- `shenbi-score <rubric> <scores.json> --test-type generative` — Score output
+- `shenbi-score score <rubric> <scores.json> --test-type generative` — Score output
 - `shenbi-phase start <phase> --round-dir <dir>` — Phase state machine
 - `shenbi-dispatch <skill> <test_type> <round_dir> <prompt>` — Sub-agent dispatch
 - `pipeline override-resonance <dir> <chapter> --overall N [--dims 情感落地=a,…] [--note …]` — Mark a resonance trend row human_overridden (spec #106 T3)
@@ -106,7 +106,7 @@ missing from the file, the escape hatch returns the full file + logs WARN.
 
 ### Testing
 
-Three-tier framework: **T1** per-skill (generative/bug-hunt/clean), **T2** phase chains, **T3** end-to-end pipelines. All scored 0–100 via `shenbi-score` with `--test-type` dimension filtering.
+Three-tier framework: **T1** per-skill (generative/bug-hunt/clean), **T2** phase chains, **T3** end-to-end pipelines. All scored 0–100 via `shenbi-score score` with `--test-type` dimension filtering.
 
 Thresholds: **≥94** for tier advancement, **≥90** for individual test pass, **100** as convergence target. Gates G0–G7 enforce quality at every stage—no gate can be skipped. Scoring MUST use an independent subagent (G3.4); dispatcher-scored results are invalid.
 
@@ -138,3 +138,25 @@ When processing PR review comments and CI failures, follow these rules in order:
 3. **Reply AND resolve every review thread after fixing.** Fixing code ≠ closing a review comment. After every fix is pushed: (a) reply individually to each thread via `gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies -f body="..."`, (b) **resolve the conversation** via GraphQL (there is no REST endpoint): `gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: "PRRT_..."}) { thread { isResolved } } }'` — get thread IDs via `gh api graphql -f query='{ repository(owner:"...",name:"...") { pullRequest(number:N) { reviewThreads(first:20) { nodes { id isResolved path } } } } }'`. (c) Confirm zero unresolved threads before reporting completion. Replying without resolving leaves the PR visually blocked.
 
 4. **Fix blocking infrastructure before feature work.** If the pre-push hook itself is broken (blocking ALL pushes, not just yours), fix it first — don't `--no-verify` around it. Example: `tools/pre-push-check.sh` had `--cov-fail-under=85` on the second pytest invocation (should be `--no-cov`), which overwrote `coverage.xml` with 17% and blocked every push.
+
+<!-- agent-ops:begin -->
+## Agent ops
+
+领票、写报告、读任何记录之前，先读 `docs/agents/ops-flow.md`；拿不准一个动作会不会被拒时，也读它。
+
+票外发现写进报告的那一节，不进发现账、不写处置记录；一轮的票收齐后由和实现者不同血统的只读席位评估长期影响和修理的利弊，评估通过（对系统长期有帮助、好处比代价大）的，协调者可以开票并准入（同一次提交写决策记录，`evidence` 引维护者 2026-12-18 的原话，注明代理操作、可推翻）；没通过的留在那一节。涉及提交闸自己的文件、准入规矩或流程页本身的，仍要维护者点名。完成定义以 `docs/agents/ops-flow.md` 开头那一节为准，优先于技能里的说法。
+<!-- agent-ops:end -->
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local Markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles use the skill's default label strings. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+single-context: `GLOSSARY.md` at the repo root plus `docs/adr/`. See `docs/agents/domain.md`.

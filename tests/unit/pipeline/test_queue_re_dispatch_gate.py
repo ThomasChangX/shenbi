@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from shenbi.pipeline.cli import _execute_pending_re_dispatches
+from shenbi.orchestration import checkpoint_flow
+from shenbi.orchestration.checkpoint_flow import execute_pending_re_dispatches
 from shenbi.pipeline.dispatch_helper import DispatchResult
+from shenbi.pipeline.machine import set_checkpoint
 from shenbi.pipeline.state import CheckpointType, PipelineState
 
 
@@ -51,7 +53,7 @@ class TestRetryFeedbackWiring:
             "shenbi.pipeline.dispatch_helper.dispatch_skill",
             return_value=DispatchResult(False, -1, "", stderr),
         ):
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
         remaining = state.pending_re_dispatches
         assert len(remaining) == 1, "under cap: entry survives for a retry"
         fb = remaining[0].get("feedback") or ""
@@ -67,7 +69,7 @@ class TestRetryFeedbackWiring:
             "shenbi.pipeline.dispatch_helper.dispatch_skill",
             return_value=DispatchResult(False, -1, "", "boom"),
         ):
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
         fb = state.pending_re_dispatches[0]["feedback"]
         assert fb.startswith("修订：回收灯座划痕的埋设"), (
             "human feedback stays the lead instruction"
@@ -86,7 +88,7 @@ class TestQueueDrainSuccessGate:
             "shenbi.pipeline.dispatch_helper.dispatch_skill",
             return_value=DispatchResult(False, -1, "", "still failing"),
         ):
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
         cp = state.pending_checkpoint
         assert cp is not None and cp.type == CheckpointType.ESCALATION, (
             "surviving queue entries must surface an escalation checkpoint"
@@ -101,7 +103,7 @@ class TestQueueDrainSuccessGate:
             "shenbi.pipeline.dispatch_helper.dispatch_skill",
             return_value=DispatchResult(False, -1, "", "deterministic death"),
         ):
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
         assert state.pending_re_dispatches == [], "cap entry dropped"
         cp = state.pending_checkpoint
         assert cp is not None and cp.type == CheckpointType.ESCALATION, (
@@ -123,11 +125,11 @@ class TestQueueDrainSuccessGate:
                 return_value=DispatchResult(True, 0, "", ""),
             ),
             patch(
-                "shenbi.pipeline.cli.run_gate_g4",
+                "shenbi.orchestration.checkpoint_flow.run_gate_g4",
                 return_value={"status": "PASS", "must_fix": []},
             ),
         ):
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
         assert state.pending_re_dispatches == []
         cp = state.pending_checkpoint
         assert cp is None or cp.type == CheckpointType.NONE, (
@@ -143,6 +145,37 @@ class TestQueueDrainSuccessGate:
             "shenbi.pipeline.dispatch_helper.dispatch_skill",
             return_value=DispatchResult(True, 0, "", ""),
         ):
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
         cp = state.pending_checkpoint
         assert cp is not None and cp.type == CheckpointType.STATE_SETTLE
+
+
+class TestSlotGuard:
+    """spec #125 rule 4: a pending checkpoint holds the queue.
+
+    The guard sits AFTER the empty-queue early return — a pending checkpoint
+    with an empty queue is the loop-top's normal state and must stay silent.
+    """
+
+    def test_pending_checkpoint_holds_a_non_empty_queue(self, tmp_path):
+        state = _state(tmp_path)
+        set_checkpoint(state, CheckpointType.ESCALATION, chapter=1, context="stuck")
+        calls: list[str] = []
+
+        def _dispatch(skill, project_dir, prompt, **kwargs):
+            calls.append(skill)
+            return DispatchResult(True, 0, "", "")
+
+        with patch("shenbi.pipeline.dispatch_helper.dispatch_skill", _dispatch):
+            assert execute_pending_re_dispatches(state, tmp_path) is True
+        assert calls == []  # nothing dispatched behind a pending checkpoint
+        assert [e["skill"] for e in state.pending_re_dispatches] == ["shenbi-state-settling"]
+        assert state.pending_checkpoint.type == CheckpointType.ESCALATION
+        assert state.pending_checkpoint.context == "stuck"
+
+    def test_pending_checkpoint_with_empty_queue_returns_false(self, tmp_path):
+        state = PipelineState.default(str(tmp_path))
+        set_checkpoint(state, CheckpointType.ESCALATION, chapter=1)
+        with patch.object(checkpoint_flow.log, "warning") as warn:
+            assert execute_pending_re_dispatches(state, tmp_path) is False
+        warn.assert_not_called()  # spec (i): the loop top's normal state stays silent

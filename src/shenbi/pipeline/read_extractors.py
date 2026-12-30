@@ -805,7 +805,7 @@ def extract_volume_opening_protocol(content: str) -> str:
     """Project genre-config.json onto the hot-protocol read face (spec #95 T2/R3).
 
     Serves the top-level scalars planning/drafting consume (chapter_word /
-    fatigueWords / pacing / chapterTypes) plus the ``market_params.
+    fatigue_words / pacing / chapter_types) plus the ``market_params.
     volume_opening_protocol`` subkey — the top-level field filter cannot
     reach subkeys (contracts/fields.py top-key limit), so the protocol rides
     an extractor. Returns ``""`` on unparseable JSON (loud full-text + WARN
@@ -825,7 +825,7 @@ def extract_volume_opening_protocol(content: str) -> str:
         return ""
     proto = (data.get("market_params") or {}).get("volume_opening_protocol")
     lines: list[str] = ["> [extractor:volume_opening_protocol] genre-config 投影："]
-    for key in ("chapter_word", "fatigueWords", "pacing", "chapterTypes"):
+    for key in ("chapter_word", "fatigue_words", "pacing", "chapter_types"):
         if key in data:
             lines.append(f"{key}: {json.dumps(data[key], ensure_ascii=False)}")
     if isinstance(proto, dict) and proto:

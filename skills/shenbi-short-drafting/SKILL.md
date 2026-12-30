@@ -10,9 +10,9 @@ contract:
   - truth/author_intent.md
   - file: genre-config.json
     fields:
-    - fatigueWords
+    - fatigue_words
     - pacing
-    - chapterTypes
+    - chapter_types
   - file: style/style_profile.md
     fields:
     - 11. 综合画像

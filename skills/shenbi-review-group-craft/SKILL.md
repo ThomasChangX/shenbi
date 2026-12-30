@@ -76,7 +76,7 @@ Evaluate the provided chapter from three independent dimensions. Score each sepa
 
 This dimension supersedes the deprecated `shenbi-review-texture` skill.
 
-> Activation: conditioned on `genre-config.json` `auditDimensions` including dimension 17.
+> Activation: conditioned on `genre-config.json` `audit_dimensions` including dimension 17.
 
 > Distinction from pacing: pacing checks "chapter type sequence" and "buildup-release cycle periodicity"; texture checks "paragraph-level" quality.
 > Distinction from anti-ai: texture checks **extreme** segment lengths (>500/<20 chars) and **breathing** (readability); anti-ai checks segment length **regularity/uniformity** (low CV = AI generation signal).
@@ -145,7 +145,7 @@ This dimension supersedes the deprecated `shenbi-review-texture` skill.
 
 This dimension supersedes the deprecated `shenbi-review-reader-pull` skill.
 
-> Activation: conditioned on `genre-config.json` `auditDimensions` including dimension 32.
+> Activation: conditioned on `genre-config.json` `audit_dimensions` including dimension 32.
 
 #### 铁律
 
@@ -234,7 +234,7 @@ Execute checks in order. 第 1/4/5 项已由框架在派发 prompt 的「审查�
 1. 段落等长检测 (Coefficient of Variation) — 读注入 `paragraph_cv`
 2. "不是...而是..."句式检测
 3. 破折号检测 — 预算制（spec #71）：每章 ≤2 处 `——`/`──`。仅两种合法用法：咏叹收束（长句末尾情绪延宕）、对话打断（话被截断）。>2 处 = ERROR；≤2 处但属解释补充用法（"他深吸一口气——这不可能"类）= ERROR；合法用法 ≤2 = pass
-4. 转折词密度 — 读注入 `transition_count`，对照 `transition_budget`（= G4 `TRANSITION_CAP_PER_1000` 派生：`ceil(CAP×max(wc,1)/1000)`；计数 ≥ 预算即 ERROR——预算为首个失败计数；单一阈值来源，spec #119 T2）
+4. 转折词密度 — 读注入 `transition_count`，**计数 ≥ 预算即 ERROR**；预算为评审侧首个失败计数，且 ≤ 门侧首个失败计数（可能小 1，保守向），以注入值为准，不要自行计算
 5. AI 标记词 — 读注入 `ai_marker_hits`（词表见 `ai_blacklist`）
 6. 疲劳词（from `genre-config.json`，词表已注入 `fatigue_warnings`）
 7. 元叙事/编剧旁白

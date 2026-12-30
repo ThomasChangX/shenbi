@@ -53,7 +53,7 @@ _FRONTMATTER_PARTS = 3
 EXAMPLE_FIXTURES: dict[str, list[Path] | None] = {
     "plans/chapter-N-plan.md": [FIXTURES_DIR / "chapter-plan-example.md"],
     "style/style_profile.md": [FIXTURES_DIR / "style-profile-example.md"],
-    # probe17 real output carries the OPTIONAL chapter_word/tropeInventory
+    # probe17 real output carries the OPTIONAL chapter_word/trope_inventory
     # blocks (the older example predates them); any-match keeps both valid.
     "genre-config.json": [
         FIXTURES_DIR / "genre-config-example.json",

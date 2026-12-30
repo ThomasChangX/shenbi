@@ -88,20 +88,20 @@ digraph genre_config {
 {
   "version": "1.0",
   "updated": "YYYY-MM-DD",
-  "fatigueWords": {
-    "禁用": ["心中暗道", "不由得想到", "..."],
-    "慎用": ["眼中闪过一丝", "不禁感慨", "..."],
-    "替换建议": {
+  "fatigue_words": {
+    "forbidden": ["心中暗道", "不由得想到", "..."],
+    "caution": ["眼中闪过一丝", "不禁感慨", "..."],
+    "replacements": {
       "微微一笑": ["嘴角轻扬", "唇角微勾"]
     }
   },
   "pacing": {
-    "softRange": 0.15,
-    "hardRange": 0.30,
-    "minChaptersPerCycle": 8,
-    "maxChaptersPerCycle": 15
+    "soft_range": 0.15,
+    "hard_range": 0.30,
+    "min_chapters_per_cycle": 8,
+    "max_chapters_per_cycle": 15
   },
-  "tropeInventory": {
+  "trope_inventory": {
     "overuse_threshold": 3,
     "tropes": [
       {
@@ -113,10 +113,10 @@ digraph genre_config {
       }
     ]
   },
-  "chapterTypes": {
-    "battle": { "maxConsecutive": 2, "warningThreshold": 3 },
-    "dialogue": { "maxConsecutive": 3, "warningThreshold": 4 },
-    "memorial": { "maxConsecutive": 1, "warningThreshold": 2 },
+  "chapter_types": {
+    "battle": { "max_consecutive": 2, "warning_threshold": 3 },
+    "dialogue": { "max_consecutive": 3, "warning_threshold": 4 },
+    "memorial": { "max_consecutive": 1, "warning_threshold": 2 },
     "...": "..."
   },
   "primary_platform": "qidian",
@@ -144,7 +144,7 @@ digraph genre_config {
     "chapter_header_style": "english",
     "note": "每章目标字数（total_chars 口径，剥 SCENE 标记行）。#72 双平台：起点粒度原生生成（primary_platform=qidian，2800-4000 带，default=3200）；番茄发布层以场景为原子组更（fanqie_update 1800-2800，见 release_split v2）——1800 更下限为 #72 用户决策（旧检索的 2000 红线系 2200 单档时代口径，双平台决策取代）。这是章数数学的唯一基线：G0.3 用 ceil(target_word_count / default) 推章数；G2/G4 每章硬地板读 min、天花板读 max（#72 口径统一，大章概念退役——战役/审判大节拍由发布层场景组更承接）。从 novel.json 的 target_word_count 与 target_total_chapters（预算章数）共同推导，保量校验：default × 0.95 ≥ target/target_total_chapters（分母=预算章数；禁止卷间缓冲章等任何虚增章数充当分母——probe8 实测幽灵章教训）。"
   },
-  "auditDimensions": {
+  "audit_dimensions": {
     "antiAi": true,
     "character": true,
     "motivation": true,
@@ -152,7 +152,7 @@ digraph genre_config {
     "continuity": true,
     "...": "..."
   },
-  "customRules": [
+  "custom_rules": [
     {
       "id": "rule-001",
       "description": "...",
@@ -189,16 +189,16 @@ digraph genre_config {
 
 | 字段 | 默认 | 说明 |
 |------|------|------|
-| softRange | 0.15 | 字数软区间 ±15% |
-| hardRange | 0.30 | 字数硬上限 ±30% |
-| minChaptersPerCycle | 8 | 节奏循环最小章节数 |
-| maxChaptersPerCycle | 15 | 节奏循环最大章节数 |
+| soft_range | 0.15 | 字数软区间 ±15% |
+| hard_range | 0.30 | 字数硬上限 ±30% |
+| min_chapters_per_cycle | 8 | 节奏循环最小章节数 |
+| max_chapters_per_cycle | 15 | 节奏循环最大章节数 |
 
 ### 3. 章节类型
 
 每个章节类型定义：
-- `maxConsecutive`: 连续出现该类型章节的最大数
-- `warningThreshold`: 触发警告的连续数
+- `max_consecutive`: 连续出现该类型章节的最大数
+- `warning_threshold`: 触发警告的连续数
 
 ### 4. 审计维度
 
@@ -267,13 +267,13 @@ cp genre-config.json genre-config.json.bak
 
 ```json
 {
-  "fatigueWords": {
-    "禁用": {
+  "fatigue_words": {
+    "forbidden": {
       "before": ["心中暗道"],
       "after": ["心中暗道", "眸光一闪"]
     }
   },
-  "auditDimensions": {
+  "audit_dimensions": {
     "foreshadowing": {
       "before": false,
       "after": true
@@ -321,33 +321,33 @@ cp genre-config.json genre-config.json.bak
 |------|------|------|------|
 | version | string | 是 | 格式 `"N.N"` |
 | updated | string | 是 | 格式 `"YYYY-MM-DD"` |
-| fatigueWords.禁用 | string[] | 是 | ≤ 50 项，每项在替换建议中有 ≥ 1 替换 |
-| fatigueWords.慎用 | string[] | 是 | 每项在替换建议中有 ≥ 1 替换 |
-| fatigueWords.替换建议 | object | 是 | key 对应禁用/慎用词，value 为 string[] |
-| pacing.softRange | number | 是 | 0-1 |
-| pacing.hardRange | number | 是 | 0-1 |
-| pacing.minChaptersPerCycle | integer | 是 | ≥ 1 |
-| pacing.maxChaptersPerCycle | integer | 是 | ≥ minChaptersPerCycle |
-| chapterTypes | object | 是 | 6-10 个类型，每个含 maxConsecutive + warningThreshold |
-| auditDimensions | object | 是 | 5-10 个维度，值均为 boolean |
-| customRules | array | 否 | 每项含 id/description/enforcement/example，enforcement ∈ {warning, blocking} |
+| fatigue_words.forbidden | string[] | 是 | ≤ 50 项，每项在 replacements 中有 ≥ 1 替换 |
+| fatigue_words.caution | string[] | 是 | 每项在 replacements 中有 ≥ 1 替换 |
+| fatigue_words.replacements | object | 是 | key 对应禁用/慎用词，value 为 string[] |
+| pacing.soft_range | number | 是 | 0-1 |
+| pacing.hard_range | number | 是 | 0-1 |
+| pacing.min_chapters_per_cycle | integer | 是 | ≥ 1 |
+| pacing.max_chapters_per_cycle | integer | 是 | ≥ min_chapters_per_cycle |
+| chapter_types | object | 是 | 6-10 个类型，每个含 max_consecutive + warning_threshold |
+| audit_dimensions | object | 是 | 5-10 个维度，值均为 boolean |
+| custom_rules | array | 否 | 每项含 id/description/enforcement/example，enforcement ∈ {warning, blocking} |
 | approval | object | 是 | **REQUIRED**。含 reviewer/decision/date，decision ∈ {approved, rejected}。缺失即不合格 |
 
-**顶层字段**：8 必填（version, updated, fatigueWords, pacing, chapterTypes, auditDimensions, customRules, approval——tropeInventory 为可选基线块而非必填）+ 4 可选（tropeInventory——每条 trope 必含 name/role/plan/signatures/rewrite_hint，块内必含 overuse_threshold 数值；chapter_word——章数数学/字数地板的同源基线块，见上文模板；可选子键 chapter_header_style：english（缺省，z11 F1301 契约头形不变）|two_line_zh（spec #84——章文件两行式中文章头，dispatch_helper 注入器按首个字面 META-END 感知判据）；primary_platform——#72 双平台发布层键 qidian|fanqie，缺省时消费方回退 v1 默认；market_params——#73 市场参数块：payoff_density（window∈[1,10]/min≥1）/hook_grading（max_consecutive_micro∈[1,3]）两键块在场必齐（spec #82 起 emotion_band 退役——死键，存量容忍新项目勿写；新增九键 spec #82：cold_streak_cap max∈[1,12]/hot_hook_floor window∈[1,50] min≥1/payoff_magnitude_floor window∈[1,50] min 小中大或数值/temperature_profile window∈[1,50] hot_ratio_min∈(0,1]/hook_max_age max∈[1,50]/hook_defer_budget per_volume∈[0,20]/hook_rotation·quote_anchor shadow 位/retention_anchor from_ch≥1 to_ch null 或 ≥from_ch——全部可选、shadow 默认 true 首束 WARN 试运行；spec #83 §10 shadow 位键 post_transition_cross（POST 转折词交叉门 cd.post_transition_cross 的转正旗标，束4 后入枚举）；spec #95 T2 新增 volume_opening_protocol——卷期开卷热协议（扁平标量子键，热开篇/倒计时等；planning/drafting 经 volume_opening_protocol extractor 常驻注入，冷三连 cp.cold_opening_triple shadow WARN 挂此键）——全部可选、shadow 默认 true），voice_density_min/meme_quota 数值域随 #76 定档——顶层缺块合法（存量兼容），块内缺子键或越域 FAIL）。
+**顶层字段**：8 必填（version, updated, fatigue_words, pacing, chapter_types, audit_dimensions, custom_rules, approval——trope_inventory 为可选基线块而非必填）+ 4 可选（trope_inventory——每条 trope 必含 name/role/plan/signatures/rewrite_hint，块内必含 overuse_threshold 数值；chapter_word——章数数学/字数地板的同源基线块，见上文模板；可选子键 chapter_header_style：english（缺省，z11 F1301 契约头形不变）|two_line_zh（spec #84——章文件两行式中文章头，dispatch_helper 注入器按首个字面 META-END 感知判据）；primary_platform——#72 双平台发布层键 qidian|fanqie，缺省时消费方回退 v1 默认；market_params——#73 市场参数块：payoff_density（window∈[1,10]/min≥1）/hook_grading（max_consecutive_micro∈[1,3]）两键块在场必齐（spec #82 起 emotion_band 退役——死键，存量容忍新项目勿写；新增九键 spec #82：cold_streak_cap max∈[1,12]/hot_hook_floor window∈[1,50] min≥1/payoff_magnitude_floor window∈[1,50] min 小中大或数值/temperature_profile window∈[1,50] hot_ratio_min∈(0,1]/hook_max_age max∈[1,50]/hook_defer_budget per_volume∈[0,20]/hook_rotation·quote_anchor shadow 位/retention_anchor from_ch≥1 to_ch null 或 ≥from_ch——全部可选、shadow 默认 true 首束 WARN 试运行；spec #83 §10 shadow 位键 post_transition_cross（POST 转折词交叉门 cd.post_transition_cross 的转正旗标，束4 后入枚举）；spec #95 T2 新增 volume_opening_protocol——卷期开卷热协议（扁平标量子键，热开篇/倒计时等；planning/drafting 经 volume_opening_protocol extractor 常驻注入，冷三连 cp.cold_opening_triple shadow WARN 挂此键）——全部可选、shadow 默认 true），voice_density_min/meme_quota 数值域随 #76 定档——顶层缺块合法（存量兼容），块内缺子键或越域 FAIL）。
 
 ### 可自动检查的计数规则
 
 | 检查项 | 规则 | 不合格条件 |
 |--------|------|----------|
-| 顶层键集 | 8 必填 + 可选 tropeInventory/chapter_word/primary_platform/market_params，不得有未知键 | 缺必填键或出现未知键 |
+| 顶层键集 | 8 必填 + 可选 trope_inventory/chapter_word/primary_platform/market_params，不得有未知键 | 缺必填键或出现未知键 |
 | approval 字段存在 | 必须 | 缺失 |
 | approval.decision | approved 或 rejected | 其他值 |
 | 禁用词数 | ≤ 50 | > 50 |
-| 禁用词替换全覆盖 | 每条禁用词在替换建议中有 ≥ 1 替换项 | 存在无替换的禁用词 |
-| 慎用词替换全覆盖 | 每条慎用词在替换建议中有 ≥ 1 替换项 | 存在无替换的慎用词 |
+| 禁用词替换全覆盖 | 每条禁用词在 replacements 中有 ≥ 1 替换项 | 存在无替换的禁用词 |
+| 慎用词替换全覆盖 | 每条慎用词在 replacements 中有 ≥ 1 替换项 | 存在无替换的慎用词 |
 | 章节类型数 | 6-10 | < 6 或 > 10 |
 | 审计维度数 | 5-10 | < 5 或 > 10 |
-| 禁用维度理由 | auditDimensions 中每个设为 false 的维度必须在 customRules 中有对应的禁用理由规则 | 存在 false 维度无对应规则 |
+| 禁用维度理由 | audit_dimensions 中每个设为 false 的维度必须在 custom_rules 中有对应的禁用理由规则 | 存在 false 维度无对应规则 |
 
 ## 汇总
 
@@ -359,8 +359,8 @@ cp genre-config.json genre-config.json.bak
 
 | Section | 字段 | 变更类型 | 原因 |
 |---------|------|---------|------|
-| fatigueWords | 禁用 | 新增 | audit_drift X |
-| auditDimensions | foreshadowing | 启用 | Phase 3 |
+| fatigue_words | forbidden | 新增 | audit_drift X |
+| audit_dimensions | foreshadowing | 启用 | Phase 3 |
 | ... | ... | ... | ... |
 
 ### 配置一致性
@@ -432,4 +432,4 @@ cp genre-config.json genre-config.json.bak
 
 ### 主文件 genre-config.json 键集（write-audit 越权红线）
 
-顶层仅十二键（camelCase）：`version` / `updated` / `fatigueWords` / `pacing` / `chapterTypes` / `auditDimensions` / `customRules` / `tropeInventory` / `chapter_word` / `primary_platform` / `market_params` / `approval`（后四者为可选）。修改变更走既有键内更新，**不得自造顶层键、不得改键名大小写风格**；变更说明长文写入 `approval` 审批区块，不进 sidecar。
+顶层仅十二键（snake_case）：`version` / `updated` / `fatigue_words` / `pacing` / `chapter_types` / `audit_dimensions` / `custom_rules` / `trope_inventory` / `chapter_word` / `primary_platform` / `market_params` / `approval`（后四者为可选）。修改变更走既有键内更新，**不得自造顶层键、不得改键名大小写风格**；变更说明长文写入 `approval` 审批区块，不进 sidecar。

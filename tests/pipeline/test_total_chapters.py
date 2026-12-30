@@ -8,8 +8,8 @@ import json
 import shutil
 from pathlib import Path
 
+from shenbi.orchestration.checkpoint_flow import read_total_chapters
 from shenbi.pipeline._shared import update_total_chapters
-from shenbi.pipeline.cli import _read_total_chapters
 from shenbi.pipeline.genesis import genesis_finalize_volume_map
 from shenbi.pipeline.state import PipelineState
 from shenbi.pipeline.triggers import check_triggers
@@ -34,7 +34,7 @@ def test_update_total_chapters_writes_planned_total(tmp_path):
     """
     proj = _mk_project(tmp_path)
     assert update_total_chapters(proj) == 100
-    assert _read_total_chapters(proj) == 100
+    assert read_total_chapters(proj) == 100
 
 
 def test_genesis_finalize_hook(tmp_path):
@@ -58,7 +58,7 @@ def test_midbook_heal_unlocks_guard(tmp_path):
     boundary trigger reachable.
     """
     proj = _mk_project(tmp_path)
-    total = _read_total_chapters(proj)
+    total = read_total_chapters(proj)
     assert total == 0
     # Reproduce the cli.py guard sequence (where the heal inserts):
     if total <= 0:
@@ -74,7 +74,7 @@ def test_heal_wired_in_orchestrate(tmp_path, monkeypatch):
     """Wiring: the heal's insertion in _orchestrate_to_checkpoint actually
     feeds total==100 into check_triggers (not just the inline replica).
     """
-    from shenbi.pipeline import cli as cli_mod
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline.state import PipelinePhase
 
     proj = _mk_project(tmp_path)
@@ -102,7 +102,7 @@ def test_heal_wired_in_orchestrate(tmp_path, monkeypatch):
 
     monkeypatch.setattr("shenbi.pipeline.chapter_loop.run_chapter_step", fake_run)
     monkeypatch.setattr("shenbi.pipeline.triggers.check_triggers", fake_check)
-    cli_mod._orchestrate_to_checkpoint(state, proj)
+    checkpoint_flow.orchestrate_to_checkpoint(state, proj)
     assert calls.get("total_seen") == 100  # heal wrote it before the guard
     assert calls.get("run", 0) >= 1
 

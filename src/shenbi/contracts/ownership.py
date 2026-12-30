@@ -41,15 +41,15 @@ class FileOwnership:
 GENRE_KEYS = frozenset(
     {
         "approval",
-        "auditDimensions",
-        "chapterTypes",
+        "audit_dimensions",
+        "chapter_types",
         "chapter_word",
-        "customRules",
+        "custom_rules",
         "market_params",
-        "fatigueWords",
+        "fatigue_words",
         "pacing",
         "primary_platform",
-        "tropeInventory",
+        "trope_inventory",
         "updated",
         "version",
     }

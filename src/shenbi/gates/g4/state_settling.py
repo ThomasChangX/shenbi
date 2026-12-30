@@ -70,6 +70,18 @@ _HOOKS_VOLATILE_RE = re.compile(
     r"^- (?:" + "|".join(re.escape(f) for f in HOOKS_VOLATILE_FIELDS) + r")\s*[:：]"
 )
 
+#: spec #121 T3: a volatile field carrying a fullwidth chapter tag — the settle
+#: writer's own variant of the cumulative evidence line (zero teaching surface;
+#: 60 live rows across 18 chapters at ch49). Only a tag naming a chapter the
+#: staged settle OWNS is volatile (``exempt_chapters``); other chapters' tagged
+#: lines stay base mass. Digits may be spaced on either side; a suffix note
+#: after the chapter word is tolerated up to the closing fullwidth paren.
+_HOOKS_TAGGED_VOLATILE_RE = re.compile(
+    r"^- (?:"
+    + "|".join(re.escape(f) for f in HOOKS_VOLATILE_FIELDS)
+    + r")（第\s*(\d+)\s*章[^）]*）\s*[:：]"
+)
+
 #: The MH detail blocks combine stable and volatile fields on one line
 #: (``- type: … ｜ dimension: … ｜ lifecycle_state: …``); a legitimate
 #: lifecycle transition mutates that line. Normalize the volatile VALUE to a
@@ -77,13 +89,17 @@ _HOOKS_VOLATILE_RE = re.compile(
 _HOOKS_LIFECYCLE_VALUE_RE = re.compile(r"lifecycle_state\s*[:：][^｜]*")
 
 
-def _hooks_content_stream(text: str) -> list[str]:
+def _hooks_content_stream(text: str, exempt_chapters: frozenset[int] = frozenset()) -> list[str]:
     """Content stream for pending_hooks with volatile-field exemption."""
     out: list[str] = []
     for line in _content_stream(text):
         s = line.strip()
         if _HOOKS_VOLATILE_RE.match(s):
             continue
+        if exempt_chapters:
+            tagged = _HOOKS_TAGGED_VOLATILE_RE.match(s)
+            if tagged and int(tagged.group(1)) in exempt_chapters:
+                continue
         out.append(_HOOKS_LIFECYCLE_VALUE_RE.sub("lifecycle_state:~", line))
     return out
 
@@ -95,7 +111,11 @@ _PLACEHOLDER_LINE_RE = re.compile(r"^（待填充")
 
 
 def _dropped_content_lines(
-    live_text: str, staged_text: str, samples: int = 3, hooks: bool = False
+    live_text: str,
+    staged_text: str,
+    samples: int = 3,
+    hooks: bool = False,
+    exempt_chapters: frozenset[int] = frozenset(),
 ) -> list[str]:
     """Live content lines that do not survive (in order) in the staged file.
 
@@ -118,7 +138,9 @@ def _dropped_content_lines(
     burned attempts). Section scoping restores line identity.
     """
     if hooks:
-        return _dropped_hook_section_lines(live_text, staged_text, samples)
+        return _dropped_hook_section_lines(
+            live_text, staged_text, samples, exempt_chapters=exempt_chapters
+        )
     return _format_drops(
         _seq_drops(
             [l for l in _content_stream(live_text) if not _PLACEHOLDER_LINE_RE.match(l.strip())],
@@ -162,10 +184,15 @@ def _split_hook_sections(stream: list[str]) -> dict[str, list[str]]:
     return sections
 
 
-def _dropped_hook_section_lines(live_text: str, staged_text: str, samples: int) -> list[str]:
+def _dropped_hook_section_lines(
+    live_text: str,
+    staged_text: str,
+    samples: int,
+    exempt_chapters: frozenset[int] = frozenset(),
+) -> list[str]:
     """Section-scoped dropped-line report for pending_hooks (phase3 esc#1)."""
-    live_secs = _split_hook_sections(_hooks_content_stream(live_text))
-    staged_secs = _split_hook_sections(_hooks_content_stream(staged_text))
+    live_secs = _split_hook_sections(_hooks_content_stream(live_text, exempt_chapters))
+    staged_secs = _split_hook_sections(_hooks_content_stream(staged_text, exempt_chapters))
     missing: list[str] = []
     for key, live_lines in live_secs.items():
         if not live_lines and not key:
@@ -595,7 +622,20 @@ def _dropped_hook_rows(live_text: str, staged_text: str) -> list[str]:
     return issues
 
 
-def _check_hooks_structure(pf: Path) -> list[str]:
+def _hooks_exempt_chapters(pf: Path, project_dir: str | None) -> frozenset[int]:
+    """Chapters whose tagged volatile bullets the staged pending_hooks owns.
+
+    spec #121 T3: the sidecar chapter plus its bundle members — the same set
+    the matrix face exempts via ``_bundle_exempt_chapters``. No sidecar means
+    nothing is exempt (conservative, like ``_current_settle_chapter``).
+    """
+    chapter = _current_settle_chapter(pf)
+    if chapter is None:
+        return frozenset()
+    return frozenset(_bundle_exempt_chapters(project_dir, chapter))
+
+
+def _check_hooks_structure(pf: Path, project_dir: str | None = None) -> list[str]:
     """Content-preservation guard for a STAGED pending_hooks.
 
     Probe2 ch1/ch2 settles (2026-10-01): the settle writer damaged
@@ -629,7 +669,12 @@ def _check_hooks_structure(pf: Path) -> list[str]:
         "(钩子基底行被丢；合并基底=staged 副本，被丢行不会自 live 自动恢复——"
         "按上方三段式指令原样重发基底行，本章新内容以 named-field colon bullets "
         f"记入对应钩分节；稳定字段不得改写：{hooks_stable_fields_hint()})"
-        for detail in _dropped_content_lines(live_text, staged_text, hooks=True)
+        for detail in _dropped_content_lines(
+            live_text,
+            staged_text,
+            hooks=True,
+            exempt_chapters=_hooks_exempt_chapters(pf, project_dir),
+        )
     )
     # Hook-row findings carry their own row-scoped remediation text.
     issues.extend(
@@ -1220,7 +1265,7 @@ def g4_state_settling(
             # Structural preservation vs the live sibling (probe2 ch1/ch2:
             # the settle writer damaged pending_hooks twice under a
             # token-only check — see _check_hooks_structure).
-            mf.extend(_check_hooks_structure(pf))
+            mf.extend(_check_hooks_structure(pf, project_dir=project_dir))
 
         # #75 registry tables: shape checks only — the invariant math lives
         # in G4.xc (gates/g4/cross_chapter.py), which derives anchors/owners

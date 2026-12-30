@@ -1,0 +1,113 @@
+{
+  "label": {
+    "estimand": "A/B/C/D tier rate",
+    "sample": "n=12,reps=300,draws=100",
+    "model": "sim-20261203",
+    "parser": "quote-block-v1"
+  },
+  "tiers": {
+    "rho_obs=0.5": {
+      "rho_obs": 0.5,
+      "d_common": 0.0,
+      "d_diff": 0.0,
+      "mean_rho": 0.4748484848484849,
+      "bias": -0.02515151515151509,
+      "q025": -0.02132867132867132,
+      "q975": 0.8568181818181817,
+      "tiers": {
+        "A": 0.18666666666666668,
+        "B": 0.19666666666666666,
+        "C": 0.6166666666666667,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "observed_spearman",
+        "sample": "n=12,reps=300,draws=100",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "rho_obs": 0.5,
+        "d_common": 0.0,
+        "d_diff": 0.0
+      }
+    },
+    "rho_obs=0.6": {
+      "rho_obs": 0.6,
+      "d_common": 0.0,
+      "d_diff": 0.0,
+      "mean_rho": 0.5637062937062938,
+      "bias": -0.03629370629370621,
+      "q025": 0.12919580419580423,
+      "q975": 0.8671328671328673,
+      "tiers": {
+        "A": 0.2966666666666667,
+        "B": 0.24666666666666667,
+        "C": 0.45666666666666667,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "observed_spearman",
+        "sample": "n=12,reps=300,draws=100",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "rho_obs": 0.6,
+        "d_common": 0.0,
+        "d_diff": 0.0
+      }
+    },
+    "rho_obs=0.7": {
+      "rho_obs": 0.7,
+      "d_common": 0.0,
+      "d_diff": 0.0,
+      "mean_rho": 0.6584848484848486,
+      "bias": -0.041515151515151394,
+      "q025": 0.26538461538461544,
+      "q975": 0.9127622377622377,
+      "tiers": {
+        "A": 0.47,
+        "B": 0.2,
+        "C": 0.33,
+        "D": 0.0
+      },
+      "edge_cell": 0,
+      "label": {
+        "estimand": "observed_spearman",
+        "sample": "n=12,reps=300,draws=100",
+        "model": "sim-20261203",
+        "parser": "quote-block-v1",
+        "rho_obs": 0.7,
+        "d_common": 0.0,
+        "d_diff": 0.0
+      }
+    }
+  },
+  "legacy": {
+    "label": {
+      "sample": "replaced-12",
+      "model": "E1-sim",
+      "parser": "quote-block-v1",
+      "estimand": "ICC firing rate (E1-sim)"
+    },
+    "icc_power": {
+      "0.2": 18.2,
+      "0.3": 15.8,
+      "0.4": 11.0,
+      "0.5": 6.3,
+      "0.7": 1.2
+    },
+    "icc_point_rule": {
+      "0.7": 19.5
+    },
+    "independent_icc_0.2": 24.6,
+    "A_rates": {
+      "true=0.5": 15.3,
+      "true=0.6": 28.0,
+      "true=0.7": 43.7
+    },
+    "bias_nominal": [
+      0.038,
+      0.05
+    ]
+  }
+}

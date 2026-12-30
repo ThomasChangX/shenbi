@@ -104,7 +104,7 @@ def _append_audit_trail(
         append_jsonl(project_dir / AUDIT_TRAIL_NAME, entry)
 
 
-_AUDIT_DIM_ROOTS = frozenset({"auditDimensions", "audit_dimensions"})
+_AUDIT_DIM_ROOTS = frozenset({"audit_dimensions"})
 
 
 def _touches_audit_dimensions(key: str) -> bool:
@@ -134,7 +134,7 @@ def _validate_changes(
         merged, malformed = resolve_audit_dimensions(staged)
         if malformed:
             raise ConfigError(
-                "auditDimensions must be an object mapping dimension -> bool, "
+                "audit_dimensions must be an object mapping dimension -> bool, "
                 "got a scalar/list value; refusing to apply."
             )
         for dim in AUDIT_SAFETY_MATRIX:
@@ -260,7 +260,7 @@ def govern_genre_config_change(
     new_dims, new_bad = resolve_audit_dimensions(new_config)
     if new_bad:
         raise ConfigError(
-            "auditDimensions must be an object mapping dimension -> bool; "
+            "audit_dimensions must be an object mapping dimension -> bool; "
             "refusing ungoverned overwrite."
         )
     changed: list[tuple[str, Any, Any]] = []
@@ -280,7 +280,7 @@ def govern_genre_config_change(
                     f">= {RATIONALE_MIN_CHARS} char rationale explaining the "
                     f"alternative detection mechanism."
                 )
-            changed.append((f"auditDimensions.{dim}", old_v, new_v))
+            changed.append((f"audit_dimensions.{dim}", old_v, new_v))
     for key, old_v, new_v in changed:
         _append_audit_trail(project_dir, key, old_v, new_v, rationale)
 

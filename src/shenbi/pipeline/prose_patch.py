@@ -57,13 +57,26 @@ def parse_scene_replacements(payload: str) -> list[ScenePatch]:
 #: 章内场景分隔标记（与 scene_splitter 同一判据：独立行 ``<!--SCENE-->``）。
 _SCENE_MARKER_LINE = re.compile(r"^<!--SCENE-->$", re.MULTILINE)
 
+#: 末场景之后的尾部元数据块起点（行首）：生产形章尾 META 块的左界，或不带
+#: 包裹的 ``## POST_WRITE_SELF_CHECK`` 节——都是 ``gates.shared`` 不计入正文的东西。
+_TRAILING_META_RE = re.compile(r"^(?:<!--META-BEGIN-->|## POST_WRITE_SELF_CHECK)", re.MULTILINE)
+
+
+def _last_scene_end(chapter_text: str, seg_start: int) -> int:
+    """末场景段的段尾：尾部元数据块之前（最后一个非空白字符之后），没有元数据块时到文末。"""
+    meta = _TRAILING_META_RE.search(chapter_text, seg_start)
+    if meta is None:
+        return len(chapter_text)
+    return seg_start + len(chapter_text[seg_start : meta.start()].rstrip())
+
 
 def apply_scene_replacements(chapter_text: str, patches: list[ScenePatch]) -> ApplyResult:
     """Apply patches to *chapter_text*: only listed scenes are replaced.
 
     场景序号=``<!--SCENE-->`` 分隔序（1 起）。未匹配序号收集进 ``unmatched``
-    （fail-loud——不静默）。PRE/POST/章题不在场景段内,原样保留；场景钩随场景
-    全文替换自然重生成（场景文含钩行——drafting 契约）。
+    （fail-loud——不静默）。PRE/POST/章题不在场景段内,原样保留（末场景段截在
+    尾部 META 块或 POST 节之前）；场景钩随场景全文替换自然重生成（场景文含
+    钩行——drafting 契约）。
     """
     if not patches:
         return ApplyResult(new_text=chapter_text, unmatched=())
@@ -75,11 +88,14 @@ def apply_scene_replacements(chapter_text: str, patches: list[ScenePatch]) -> Ap
             unmatched=tuple(f"场景{p.scene_no}" for p in patches),
         )
 
-    # 场景段：marker[i] 之后到 marker[i+1]（或文末）——段序号 1 起
+    # 场景段：marker[i] 之后到 marker[i+1]；末段到尾部元数据块之前（或文末）——段序号 1 起
     segments: list[tuple[int, int]] = []  # (start, end) 字符界
     for i, m in enumerate(marks):
         seg_start = m.end()
-        seg_end = marks[i + 1].start() if i + 1 < len(marks) else len(chapter_text)
+        if i + 1 < len(marks):
+            seg_end = marks[i + 1].start()
+        else:
+            seg_end = _last_scene_end(chapter_text, seg_start)
         segments.append((seg_start, seg_end))
 
     by_no = {p.scene_no: p for p in patches}
@@ -94,7 +110,10 @@ def apply_scene_replacements(chapter_text: str, patches: list[ScenePatch]) -> Ap
         if patch is None:
             continue  # 未列场景不动（R7 契约）
         out.append(chapter_text[cursor:seg_start])
-        out.append("\n" + patch.scene_text + "\n")
+        # 末场景截在尾部元数据块之前时，段后原文以换行起头：替换段不再自带尾换行，
+        # 场景与元数据块之间的空行照旧。
+        own_newline = "" if chapter_text.startswith("\n", seg_end) else "\n"
+        out.append("\n" + patch.scene_text + own_newline)
         cursor = seg_end
     out.append(chapter_text[cursor:])
     return ApplyResult(new_text="".join(out), unmatched=())

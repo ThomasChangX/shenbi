@@ -1,6 +1,7 @@
 """Pytest global fixtures and configuration."""
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -8,10 +9,21 @@ import pytest
 import structlog
 from hypothesis import settings
 
+from tests.support import xdist_scheduler_fix
+
 settings.register_profile("ci", max_examples=1000, deadline=None)
 settings.register_profile("dev", max_examples=100, deadline=200)
 settings.register_profile("debug", max_examples=10, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
+
+# Test-environment guard: the suite must never reach a real LLM. ``just``
+# exports SHENBI_LLM_API_KEY from .env (justfile ``set dotenv-load``), which
+# routes dispatch_skill() to the live API — one unpatched test billed real
+# tokens, ran 70-140s, crossed the pytest-timeout limit and killed its xdist
+# worker (2026-11-24 root cause of the "xdist probabilistic hang"). Strip the
+# key before any shenbi module import so the test env matches CI; tests that
+# exercise the API route set it explicitly via monkeypatch.setenv.
+os.environ.pop("SHENBI_LLM_API_KEY", None)
 
 # Session-start default: route ALL framework logs to stderr. structlog's
 # library-default state is PrintLogger -> stdout with logger caching, so a
@@ -25,6 +37,57 @@ settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
 from shenbi.logging import configure_logging  # noqa: E402
 
 configure_logging()
+
+# Second test-environment guard, same shape: the suite must never spawn an
+# IDE agent CLI. With the key stripped, dispatch_skill() falls through to
+# _find_ide_cli(), which looks for ``codex`` then ``zcode`` on PATH — on a
+# machine that has either installed, an unpatched dispatch started the real
+# process (2026-12-25: four ``zcode exec`` launches in one pre-fix run; CI
+# has neither command, so only local runs diverged). Hide both from that one
+# lookup for the whole session; a test that exercises the IDE route on purpose
+# requests ``ide_cli_permitted`` and stubs ``shutil.which`` as before. Only
+# this lookup is covered: the standalone ``shenbi-dispatch`` command probes
+# PATH itself (dispatcher.executor.detect_mode) and is left alone.
+from shenbi.pipeline import dispatch_helper  # noqa: E402
+
+_find_ide_cli = dispatch_helper._find_ide_cli
+_IDE_CLI_VISIBLE = False
+
+
+def _session_find_ide_cli() -> list[str] | None:
+    """Stand-in for ``dispatch_helper._find_ide_cli``: ``None`` unless permitted."""
+    if not _IDE_CLI_VISIBLE:
+        return None
+    return _find_ide_cli()
+
+
+dispatch_helper._find_ide_cli = _session_find_ide_cli
+
+
+@pytest.fixture
+def ide_cli_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let ``_find_ide_cli`` see ``codex`` / ``zcode`` on PATH for this test only.
+
+    Request it from a test that tests the IDE route's own lookup or the route
+    choice between "IDE CLI available" and "no backend"; it restores the
+    session-wide hide on teardown.
+    """
+    monkeypatch.setattr(sys.modules[__name__], "_IDE_CLI_VISIBLE", True)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Carry pytest-xdist's crash-replacement fixes into every distributed run.
+
+    A worker dying under ``--dist loadscope`` deadlocked the session (see
+    tests/support/xdist_scheduler_fix.py). Loading the backport here means no
+    xdist entry point — a just recipe, the pre-push hook or a direct
+    ``pytest -n`` call — depends on being remembered.
+    """
+    if config.pluginmanager.hasplugin("xdist"):
+        # Registered for its session hook (the stall watchdog); configure is
+        # not replayed for a plugin registered this late, so install here.
+        config.pluginmanager.register(xdist_scheduler_fix, "xdist_scheduler_fix")
+        xdist_scheduler_fix.install()
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +121,7 @@ def sample_worldbuilding_output(tmp_project_dir: Path) -> Path:
     """Minimal worldbuilding output for testing downstream skills."""
     base = tmp_project_dir
     (base / "novel.json").write_text(
-        '{"title": "Test", "genre": ["test"], "language": "zh", "target_words": 100000}'
+        '{"title": "Test", "genre": ["test"], "language": "zh", "target_word_count": 100000}'
     )
     (base / "world").mkdir()
     (base / "world" / "story_bible.md").write_text("# Bible\n## A\nx\n## B\nx\n## C\nx\n## D\nx\n")

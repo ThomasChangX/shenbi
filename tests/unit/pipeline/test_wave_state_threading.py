@@ -38,8 +38,8 @@ class TestWaveThreading:
     def test_dispatch_with_retry_forwards_state(self, tmp_path: Path, monkeypatch):
         captured: dict[str, Any] = {}
 
-        def _capture(*, state=None, **kw):
-            captured["state"] = state
+        def _capture(*, ctx=None, **kw):
+            captured["state"] = ctx.state if ctx is not None else None
             return _FakeResult()
 
         monkeypatch.setattr(pd, "dispatch_skill", _capture)
@@ -51,8 +51,8 @@ class TestWaveThreading:
     def test_dispatch_with_retry_stateless_default(self, tmp_path: Path, monkeypatch):
         captured: dict[str, Any] = {}
 
-        def _capture(*, state=None, **kw):
-            captured["state"] = state
+        def _capture(*, ctx=None, **kw):
+            captured["state"] = ctx.state if ctx is not None else None
             return _FakeResult()
 
         monkeypatch.setattr(pd, "dispatch_skill", _capture)
@@ -62,8 +62,8 @@ class TestWaveThreading:
     def test_parallel_wave_entry_forwards_state(self, tmp_path: Path, monkeypatch):
         captured: dict[str, Any] = {}
 
-        def _capture(*, state=None, **kw):
-            captured["state"] = state
+        def _capture(*, ctx=None, **kw):
+            captured["state"] = ctx.state if ctx is not None else None
             return _FakeResult()
 
         monkeypatch.setattr(pd, "dispatch_skill", _capture)
@@ -75,8 +75,8 @@ class TestWaveThreading:
     def test_serial_subwave_forwards_state(self, tmp_path: Path, monkeypatch):
         captured: dict[str, Any] = {}
 
-        def _capture(*, state=None, **kw):
-            captured["state"] = state
+        def _capture(*, ctx=None, **kw):
+            captured["state"] = ctx.state if ctx is not None else None
             return _FakeResult()
 
         monkeypatch.setattr(pd, "dispatch_skill", _capture)

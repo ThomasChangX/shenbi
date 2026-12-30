@@ -28,7 +28,7 @@ from shenbi.pipeline._shared import (  # pyright: ignore[reportPrivateUsage]
     load_volume_context as _load_volume_context,
 )
 from shenbi.pipeline.truth_index import (
-    build_index,
+    build_index_cached,
     extract_entities_from_plan,
     query_index,
 )
@@ -243,7 +243,7 @@ def assemble_context(project_dir: Path | str, chapter_plan_path: str) -> Context
     plan_text = (project_dir / chapter_plan_path).read_text(encoding="utf-8")
     chapter_role = _parse_chapter_role(plan_text)
 
-    index = build_index(project_dir)
+    index = build_index_cached(project_dir)
     route_a = _route_a(index, plan_text)
     route_b, degraded = _route_b(project_dir, plan_text)
     route_c = _route_c(project_dir)

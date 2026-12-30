@@ -120,7 +120,7 @@ def test_staging_write_visible_to_audit(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(wa, "audit_writes", capture)
 
-    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, uses_staging=True)
+    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, ctx=dh.DispatchContext(uses_staging=True))
 
     assert result.success is True
     rec = _last_ledger_record(tmp_path)
@@ -144,7 +144,7 @@ def test_staging_rogue_key_write_blocked(tmp_path: Path, monkeypatch: pytest.Mon
         _fake_api_staged_writing(json.dumps(staged_cfg, ensure_ascii=False)),
     )
 
-    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, uses_staging=True)
+    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT, ctx=dh.DispatchContext(uses_staging=True))
 
     assert result.success is False
     assert result.returncode == 2
@@ -169,7 +169,7 @@ def test_staging_wins_over_live_on_same_key(
         "dispatch_via_api",
         _fake_api_staged_writing(json.dumps(staged_cfg, ensure_ascii=False)),
     )
-    dh.dispatch_skill(SKILL, tmp_path, PROMPT, uses_staging=True)
+    dh.dispatch_skill(SKILL, tmp_path, PROMPT, ctx=dh.DispatchContext(uses_staging=True))
     rec = _last_ledger_record(tmp_path)
     assert any("rogueKey" in v for v in rec["violations"])
 
@@ -291,6 +291,94 @@ def test_audit_infra_crash_preserves_dispatch_result(
     # fail-open 但必须 LOUD:infra 错误事件确实发声到 stderr —— caplog 捕不到
     # structlog(自定义 PrintLoggerFactory),必须 capsys.
     assert "write_audit_infra_error" in capsys.readouterr().err
+
+
+# -- 放行留痕(spec #94 T5):审计基础设施崩溃后,除错误日志外还要留下机器可查的
+# 「审计已跳过」记录(账本一行 + trace 一条),事后查得出这次派发没被审计 --
+
+
+def _dispatch_with_crashed_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> dh.DispatchResult:
+    """API 路由派发一次,审计链在 audit_writes 处崩掉;返回派发结果."""
+    monkeypatch.setenv("SHENBI_LLM_API_KEY", "test-key")
+    _seed_genre_config(tmp_path)
+    monkeypatch.setattr(dh, "dispatch_via_api", _fake_api_writing(lambda c: None))
+
+    def boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("audit infra broken")
+
+    import shenbi.audit.write_audit as wa
+    from shenbi.logging import configure_logging
+
+    configure_logging()
+    monkeypatch.setattr(wa, "audit_writes", boom)
+    return dh.dispatch_skill(SKILL, tmp_path, PROMPT)
+
+
+def _ledger_records(audit_dir: Path) -> list[dict[str, Any]]:
+    lines = (audit_dir / "write-audit.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(ln) for ln in lines]
+
+
+def _trace_actions(audit_dir: Path) -> list[dict[str, Any]]:
+    lines = (audit_dir / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(ln) for ln in lines]
+
+
+def test_audit_infra_crash_leaves_machine_checkable_skip_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """放行不变,但账本和 trace 各留一条 audit_skipped 记录:事后查得出这次派发没被审计."""
+    result = _dispatch_with_crashed_audit(tmp_path, monkeypatch)
+
+    assert result.success is True  # 放行语义不变
+    assert result.returncode == 0
+    assert "write_audit_infra_error" in capsys.readouterr().err
+
+    records = _ledger_records(tmp_path)
+    assert len(records) == 1, "崩溃的审计不写结论行,只写跳过标记"
+    skipped = records[0]
+    assert skipped["audit_skipped"] is True
+    assert skipped["skill"] == SKILL
+    assert skipped["exc_type"] == "RuntimeError"
+    assert "audit infra broken" in skipped["exc_msg"]
+    assert "blocked" not in skipped  # 没有审计结论:不冒充通过,也不冒充拦截
+
+    events = _trace_actions(tmp_path)
+    assert [e["action"] for e in events] == ["AUDIT_SKIPPED"]
+    assert events[0]["skill"] == SKILL
+
+
+def test_normal_audit_leaves_no_skip_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """对照:审计正常跑完时账本是结论行(trace 记 AUDIT_PASS),没有任何 audit_skipped 标记."""
+    monkeypatch.setenv("SHENBI_LLM_API_KEY", "test-key")
+    _seed_genre_config(tmp_path)
+    monkeypatch.setattr(dh, "dispatch_via_api", _fake_api_writing(lambda c: None))
+
+    result = dh.dispatch_skill(SKILL, tmp_path, PROMPT)
+
+    assert result.success is True
+    records = _ledger_records(tmp_path)
+    assert [rec.get("audit_skipped", False) for rec in records] == [False]
+    assert records[-1]["blocked"] is False
+    assert [e["action"] for e in _trace_actions(tmp_path)] == ["AUDIT_PASS"]
+
+
+def test_skip_marker_write_failure_still_preserves_dispatch_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """标记自己也写不进账本时(账本路径被目录占住):仍然放行,再叫一声."""
+    (tmp_path / "write-audit.jsonl").mkdir()  # append 撞上 IsADirectoryError
+    result = _dispatch_with_crashed_audit(tmp_path, monkeypatch)
+
+    assert result.success is True
+    assert result.returncode == 0
+    err = capsys.readouterr().err
+    assert "write_audit_infra_error" in err
+    assert "write_audit_skip_marker_failed" in err
 
 
 # -- 账本位置:显式 round_dir 优先(与 legacy 路由 rd 推导一致)--

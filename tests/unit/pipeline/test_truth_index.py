@@ -7,16 +7,34 @@ Route A extracts named entities deterministically from truth files.
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
+from shenbi.pipeline import truth_index
 from shenbi.pipeline.truth_index import (
     IndexEntry,
+    TruthIndex,
     build_index,
     extract_entities_from_plan,
     query_index,
+    read_character_card,
 )
+
+
+def _write_card(project: Path, filename: str, frontmatter: str) -> None:
+    """Write ``characters/<filename>`` with *frontmatter* between the fences."""
+    path = project / "characters" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{frontmatter}---\n", encoding="utf-8")
+
+
+def _warnings(logs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [entry for entry in logs if entry.get("log_level") == "warning"]
 
 
 @pytest.fixture
@@ -78,6 +96,137 @@ class TestBuildIndex:
         assert idx.characters == {}
         assert idx.hooks == {}
         assert idx.rules == {}
+
+
+class TestCharacterCardReading:
+    """Character cards are read here the same way the review checklist reads
+    them for its voice constraints (``review_checklist``).
+    """
+
+    @pytest.mark.parametrize(
+        "name_line",
+        ["name:", "name: null", "name: ~", 'name: ""', 'name: "   "'],
+        ids=["empty", "null", "tilde", "empty-quotes", "blank"],
+    )
+    def test_empty_name_falls_back_to_the_file_stem(self, tmp_path: Path, name_line: str):
+        p = tmp_path / "project"
+        _write_card(p, "wu_ming.md", f"{name_line}\nrole: protagonist\n")
+        assert list(build_index(p).characters) == ["wu_ming"]
+
+    @pytest.mark.parametrize(
+        ("frontmatter", "expected"),
+        [("role: protagonist\n", "wu_ming"), ("name: 123\n", "123")],
+        ids=["no-name-key", "non-string-name"],
+    )
+    def test_other_cards_keep_their_name(self, tmp_path: Path, frontmatter: str, expected: str):
+        p = tmp_path / "project"
+        _write_card(p, "wu_ming.md", frontmatter)
+        assert list(build_index(p).characters) == [expected]
+
+    @pytest.mark.parametrize(
+        ("name_line", "expected"),
+        [
+            ("name: 灯（未出场·末世女主）", "灯"),
+            ("name: 陈烬", "陈烬"),
+            ("name: （未出场·末世女主）", "（未出场·末世女主）"),
+        ],
+        ids=["parenthetical", "normal", "parenthetical-only"],
+    )
+    def test_trailing_note_is_not_part_of_the_name(
+        self, tmp_path: Path, name_line: str, expected: str
+    ):
+        """A trailing parenthetical note is dropped from the addressable name;
+        a name that is only a note keeps its original text.
+        """
+        p = tmp_path / "project"
+        _write_card(p, "deng.md", f"{name_line}\nrole: major\n")
+        assert list(build_index(p).characters) == [expected]
+        card = read_character_card(p, p / "characters" / "deng.md")
+        assert card is not None
+        assert card.name == expected
+
+    def test_unparseable_card_is_skipped_with_a_warning(self, tmp_path: Path):
+        """A card whose frontmatter is not valid YAML is left out of the index
+        with one warning naming the card relative to the project directory.
+        The other cards are still indexed.
+        """
+        p = tmp_path / "project"
+        _write_card(p, "broken.md", "name: 角: 色\nrole: protagonist\n")
+        _write_card(p, "chenjin.md", "name: 陈烬\nrole: protagonist\n")
+        with capture_logs() as logs:
+            idx = build_index(p)
+        assert list(idx.characters) == ["陈烬"]
+        warnings = _warnings(logs)
+        assert len(warnings) == 1
+        assert "characters/broken.md" in warnings[0].values()
+
+    @pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+    def test_unreadable_card_is_skipped_with_a_warning(self, tmp_path: Path, damage: str):
+        """A card that cannot be read, or that is not UTF-8, is left out of the
+        index with one warning naming the card relative to the project
+        directory. The other cards are still indexed. ``unreadable`` puts a
+        directory where the card should be, so reading it raises OSError;
+        ``not-utf8`` writes GBK bytes.
+        """
+        p = tmp_path / "project"
+        broken = p / "characters" / "broken.md"
+        broken.parent.mkdir(parents=True)
+        if damage == "unreadable":
+            broken.mkdir()
+        else:
+            broken.write_bytes("---\nname: 坏卡\nrole: protagonist\n---\n".encode("gbk"))
+        _write_card(p, "chenjin.md", "name: 陈烬\nrole: protagonist\n")
+        with capture_logs() as logs:
+            idx = build_index(p)
+        assert list(idx.characters) == ["陈烬"]
+        warnings = _warnings(logs)
+        assert len(warnings) == 1
+        assert "characters/broken.md" in warnings[0].values()
+
+
+class TestWhichFilesAreCharacterCards:
+    """characters/relationships.md is the relationship map. It is left out of
+    every character-card reading, and it is not read at all.
+    """
+
+    def test_relationship_map_is_left_out_of_the_index(self, tmp_path: Path):
+        p = tmp_path / "project"
+        _write_card(p, "relationships.md", "name: relationships\n")
+        _write_card(p, "chenjin.md", "name: 陈烬\n")
+        assert list(build_index(p).characters) == ["陈烬"]
+
+    def test_relationship_map_is_not_read(self, tmp_path: Path):
+        """A relationship map that is not UTF-8 raises no card warning: the
+        file is skipped before it is read.
+        """
+        p = tmp_path / "project"
+        (p / "characters").mkdir(parents=True)
+        (p / "characters" / "relationships.md").write_bytes("关系图谱".encode("gbk"))
+        _write_card(p, "chenjin.md", "name: 陈烬\n")
+        with capture_logs() as logs:
+            names = list(build_index(p).characters)
+        assert names == ["陈烬"]
+        assert _warnings(logs) == []
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("characters/protagonist.md", True),
+            ("characters/major/lao-tuo.md", True),
+            ("characters/nameless.md", True),
+            ("characters/relationships.md", False),
+            ("characters/major/relationships.md", False),
+            ("characters/protagonist.txt", False),
+            ("characters/relationships.json", False),
+        ],
+    )
+    def test_is_character_card(self, path: str, expected: bool):
+        """A character card is a ``.md`` file whose stem is not
+        ``relationships``.
+        """
+        from shenbi.pipeline.truth_index import is_character_card
+
+        assert is_character_card(Path(path)) is expected
 
 
 class TestQueryIndex:
@@ -287,3 +436,53 @@ def test_m2_plan_reference_filter_full_form(tmp_path: Path) -> None:
     idx = build_index(p)
     result = extract_entities_from_plan(idx, "回收 CP-004")
     assert result["hooks"] == ["CP-004"]
+
+
+def _bump_mtime(path: Path) -> None:
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+
+_CACHED_BUILDER = "build_index_cached"
+
+
+def _build_index_cached(project_dir: Path) -> TruthIndex:
+    """The cached builder, fetched by name so this file also type-checks before it exists."""
+    return getattr(truth_index, _CACHED_BUILDER)(project_dir)
+
+
+class TestBuildIndexCached:
+    """build_index_cached hands back the built index until an input file changes."""
+
+    def test_unchanged_inputs_reuse_the_index_object(self, project_with_truth: Path) -> None:
+        first = _build_index_cached(project_with_truth)
+        assert _build_index_cached(project_with_truth) is first
+        assert _build_index_cached(project_with_truth) is first
+
+    def test_changed_input_file_rebuilds(self, project_with_truth: Path) -> None:
+        first = _build_index_cached(project_with_truth)
+        hooks = project_with_truth / "truth" / "pending_hooks.md"
+        hooks.write_text(
+            "---\nhooks:\n  - id: H01\n    content: sword\n"
+            "  - id: H02\n    content: dragon\n---\n# Hooks\n",
+            encoding="utf-8",
+        )
+        _bump_mtime(hooks)
+        second = _build_index_cached(project_with_truth)
+        assert second is not first
+        assert set(second.hooks) == {"H01", "H02"}
+
+    def test_added_character_card_rebuilds(self, project_with_truth: Path) -> None:
+        first = _build_index_cached(project_with_truth)
+        _write_card(project_with_truth, "villain.md", "name: Villain\n")
+        second = _build_index_cached(project_with_truth)
+        assert second is not first
+        assert "Villain" in second.characters
+
+    def test_another_project_is_never_served_the_cached_index(
+        self, project_with_truth: Path, tmp_path: Path
+    ) -> None:
+        assert _build_index_cached(project_with_truth).characters
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        assert _build_index_cached(empty).characters == {}

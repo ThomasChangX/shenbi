@@ -19,9 +19,9 @@ read). State file: ``observability/escape-hatch-state.json`` under the
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +58,7 @@ def update_escape_hatch_state(project_dir: Path, reads_manifest: list[dict[str, 
         with truth_file_flock(_state_path(project_dir)):
             state = _read_state(project_dir)
             streaks: dict[str, Any] = state.setdefault("streaks", {})
-            now = datetime.now(UTC).isoformat()
+            now = now_iso()
             mutated = False
             for entry in fields_entries:
                 key = _entry_key(str(entry["path"]), list(entry["fields"]))

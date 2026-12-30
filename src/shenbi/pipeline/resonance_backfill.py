@@ -73,12 +73,13 @@ def backfill_resonance(project_dir: Path | str, chapters: list[int] | None) -> d
             continue
         # Guard 2 (dispatch side): paid maintenance dispatch, user-command only.
         # 函数级局部 import（F947：monkeypatch 源模块属性即生效）
-        from shenbi.pipeline.dispatch_helper import dispatch_skill
+        from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill
 
         dispatch_result = dispatch_skill(
             "shenbi-review-resonance",
             project_dir,
             f"Backfill resonance review for chapter {ch} (pending trend row).",
+            ctx=DispatchContext(),
         )
         report = project_dir / "audits" / f"chapter-{ch}-resonance.md"
         if not dispatch_result.success or not report.exists():

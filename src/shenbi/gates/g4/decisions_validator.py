@@ -186,7 +186,7 @@ def make_composite_checker(
         decisions_result = decisions_checker(decisions_files, rd, project_dir, repo_root)
 
         # Parse both results and aggregate.
-        # CRITICAL: fail() emits key "must_fix" (not "failures") — see shared.py:113.
+        # CRITICAL: fail() emits key "must_fix" (not "failures") — see ``fail`` in gates/shared.py.
         existing_data: dict[str, Any] = {}
         decisions_data: dict[str, Any] = {}
         try:

@@ -18,15 +18,16 @@ default:
 install group="dev":
     uv sync --group "$1"
 
-# Run all checks (single source of truth — CI calls this; see spec #63 C25)
+# Run all checks (single source of truth — CI calls this; see spec #63 C25).
+# The three generators run in check mode and only compare, so this recipe
+# never rewrites a tracked file.
 check:
     uv lock --check
     just lint
     just type
-    uv run shenbi-sync-contracts >/dev/null
-    uv run python tools/generate_autocheck_docs.py
-    uv run shenbi-generate-plugins
-    git diff --exit-code -- tests/tiers/deps.json docs/framework/ skills/ .codex-plugin/
+    uv run shenbi-sync-contracts --check
+    uv run python tools/generate_autocheck_docs.py --check
+    uv run shenbi-generate-plugins --check
     just test-ci
 
 # Lint face: lint tools + ruff (spec #92 T4)
@@ -41,6 +42,8 @@ lint:
     uv run python tools/lint_bare_subprocess_json.py
     uv run python tools/check_severity_vocab.py
     uv run python tools/lint_repo_consistency.py
+    uv run python tools/lint_glossary_terms.py
+    uv run python tools/lint_consistency_guards.py
     uv run python tools/lint_key_reconciliation.py --strict
     uv run python tools/lint_decisions_sources.py
     uv run python tools/lint_truth_format_single_source.py
@@ -52,10 +55,12 @@ lint:
     uv run python tools/lint_increment_teaching.py
     uv run python tools/lint_threshold_reconciliation.py --strict
     uv run python tools/lint_dead_code_allowlist.py
+    uv run python tools/lint_line_refs.py
     uv run python tools/lint_private_imports.py --check
     uv run python tools/lint_audit_run.py
     uv run python tools/lint_artifact_contamination.py
     uv run python tools/lint_gate_status_comparisons.py
+    uv run python tools/lint_staging_checkpoint_sites.py
     uv run python tools/count_active_specs.py
     uv run python tools/check_fixture_mirror.py
     uv run python tools/lint_no_forbid_with_computed_field.py src/shenbi/contracts
@@ -80,8 +85,13 @@ type:
 
 # CI-shaped test face: both pytest legs + module coverage (spec #92 T4).
 # Coverage threshold lives in pyproject [tool.coverage.report] fail_under (single source).
+# --max-worker-restart=0: a timed-out test must fail once, visibly. It is the
+# second of two guards. tests/support/xdist_scheduler_fix.py repairs pytest-xdist
+# 3.8.0's crash-replacement path in the scheduler itself; this flag keeps a crash
+# from starting a replacement at all in the CI-shaped run, so no scheduler bug
+# can turn a timeout into a hang.
 test-ci:
-    uv run pytest -n auto --dist loadscope -m "not last" --hypothesis-profile=ci --timeout=120 --cov=shenbi --cov-branch --cov-report=json:coverage.json --cov-report=xml:tests/coverage/coverage.xml --cov-report=term-missing
+    uv run pytest -n auto --dist loadscope --max-worker-restart=0 -m "not last" --hypothesis-profile=ci --timeout=120 --cov=shenbi --cov-branch --cov-report=json:coverage.json --cov-report=xml:tests/coverage/coverage.xml --cov-report=term-missing
     uv run python tools/check_module_coverage.py coverage.json
     uv run pytest -p no:xdist -m "last" --no-cov --hypothesis-profile=ci --timeout=60
 
@@ -91,10 +101,11 @@ module-coverage:
 
 # Run the fast test suite (all not-last tests; spec #92 T3 merged test/test-all;
 # -p no:randomly pins order until the pytest-randomly flake root-fix spec lands).
-# NOTE: no --dist loadscope here — macOS xdist's loadscope scheduler hits a
-# probabilistic INTERNALERROR (WorkerController KeyError) under just-nesting;
-# default load grouping completes reliably (known 束7 flake family, root-fix
-# specced separately).
+# Default load grouping on purpose: --dist loadscope used to end in
+# INTERNALERROR (KeyError on a still-collecting replacement worker, pytest-xdist
+# #1425) whenever a worker died — the "束7 flake family". That path is now
+# patched in tests/support/xdist_scheduler_fix.py; default load stays because
+# it never needed the patch.
 test *args:
     uv run pytest -n auto -m "not last" --no-cov -p no:randomly "$@"
 

@@ -57,16 +57,21 @@ def is_review_skill(skill: str) -> bool:
 
 
 import json
-import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import yaml
 
-from shenbi.truth_format import split_frontmatter  # spec #85 T6
 from shenbi.logging import get_logger
+from shenbi.pipeline.truth_index import (
+    CharacterCard,
+    is_character_card,
+    read_character_card,
+)
 from shenbi.safe_write import safe_write
+from shenbi.truth_format import split_frontmatter  # spec #85 T6
 
 log = get_logger(__name__)
 
@@ -97,12 +102,14 @@ class ReviewChecklist:
     chapter: int
     transition_budget: int = 0
     transition_count: int = 0
+    word_count: int = 0
     ai_marker_hits: dict[str, int] = field(default_factory=dict)
     paragraph_cv: float | None = None
-    #: Cache format/behaviour version. v2 (spec #105 T4c): the ending window
-    #: widened 3 -> 10 — older in-flight caches carrying 3-entry windows must
-    #: be recomputed instead of served.
-    version: int = 2
+    #: Cache format/behaviour version. v3 (spec #127): cache stores the chapter
+    #: word_count and recomputes transition_budget on load — counting-caliber
+    #: changes (word_count_md_text / strip_narrative_body chain /
+    #: count_transition_words / segment_paragraphs) require a version bump.
+    version: int = 3
     ai_blacklist: list[str] = field(default_factory=list)
     fatigue_warnings: dict[str, Any] = field(default_factory=dict)
     voice_constraints: dict[str, Any] = field(default_factory=dict)
@@ -111,6 +118,56 @@ class ReviewChecklist:
     ending_constraints: list[str] = field(default_factory=list)
     world_rules_brief: str = ""
     sensitivity_flags: list[str] = field(default_factory=list)
+
+
+#: Keys of the cached JSON (``context/review-checklist-<N>.json``), in file
+#: order. ``transition_budget`` is left out on purpose: it is recomputed from
+#: ``word_count`` on every load (spec #127).
+_CACHE_KEYS: tuple[str, ...] = (
+    "chapter",
+    "version",
+    "word_count",
+    "transition_count",
+    "ai_marker_hits",
+    "paragraph_cv",
+    "ai_blacklist",
+    "fatigue_warnings",
+    "voice_constraints",
+    "pov_mode",
+    "hook_deliverables",
+    "ending_constraints",
+    "world_rules_brief",
+    "sensitivity_flags",
+)
+
+#: Keys of the JSON block injected into review prompts, in block order. It
+#: carries ``transition_budget`` but not the ``word_count`` it is derived from.
+_PROMPT_KEYS: tuple[str, ...] = (
+    "chapter",
+    "version",
+    "transition_budget",
+    "transition_count",
+    "ai_marker_hits",
+    "ai_blacklist",
+    "paragraph_cv",
+    "fatigue_warnings",
+    "voice_constraints",
+    "pov_mode",
+    "hook_deliverables",
+    "ending_constraints",
+    "world_rules_brief",
+    "sensitivity_flags",
+)
+
+
+def _checklist_fields(checklist: ReviewChecklist, keys: tuple[str, ...]) -> dict[str, Any]:
+    """Serialize *checklist* through :func:`dataclasses.asdict`, keeping *keys* in order.
+
+    The one serialization behind both the cache file and the prompt block.
+    Each key tuple carries its output's key set and key order.
+    """
+    data = asdict(checklist)
+    return {key: data[key] for key in keys}
 
 
 # ---------------------------------------------------------------------------
@@ -154,18 +211,30 @@ def generate_review_checklist(
                 # must regenerate, not load dataclass-default zeros.
                 data = json.loads(cache_path.read_text(encoding="utf-8"))
                 if data.get("version") == ReviewChecklist(chapter=chapter).version:
-                    return ReviewChecklist(**data)
+                    if "word_count" in data:
+                        from shenbi.gates.g4.chapter_drafting import (
+                            transition_review_budget,
+                        )
+
+                        data["transition_budget"] = transition_review_budget(data["word_count"])
+                        return ReviewChecklist(**data)
+                    log.info(
+                        "review_checklist_cache_word_count_missing",
+                        chapter=chapter,
+                    )
+                else:
+                    log.info(
+                        "review_checklist_cache_version_stale",
+                        chapter=chapter,
+                        cached_version=data.get("version"),
+                    )
+            else:
                 log.info(
-                    "review_checklist_cache_version_stale",
+                    "review_checklist_cache_stale",
                     chapter=chapter,
-                    cached_version=data.get("version"),
+                    source_mtime=source_mtime,
+                    cache_mtime=cache_mtime,
                 )
-            log.info(
-                "review_checklist_cache_stale",
-                chapter=chapter,
-                source_mtime=source_mtime,
-                cache_mtime=cache_mtime,
-            )
         except Exception as exc:
             log.warning("review_checklist_cache_read_error", chapter=chapter, error=str(exc))
 
@@ -174,22 +243,7 @@ def generate_review_checklist(
     checklist = _build_checklist(project_dir, chapter, chapter_content=chapter_content)
 
     # Cache to disk.
-    data = {
-        "chapter": checklist.chapter,
-        "version": checklist.version,
-        "transition_budget": checklist.transition_budget,
-        "transition_count": checklist.transition_count,
-        "ai_marker_hits": checklist.ai_marker_hits,
-        "paragraph_cv": checklist.paragraph_cv,
-        "ai_blacklist": checklist.ai_blacklist,
-        "fatigue_warnings": checklist.fatigue_warnings,
-        "voice_constraints": checklist.voice_constraints,
-        "pov_mode": checklist.pov_mode,
-        "hook_deliverables": checklist.hook_deliverables,
-        "ending_constraints": checklist.ending_constraints,
-        "world_rules_brief": checklist.world_rules_brief,
-        "sensitivity_flags": checklist.sensitivity_flags,
-    }
+    data = _checklist_fields(checklist, _CACHE_KEYS)
     safe_write(cache_path, json.dumps(data, ensure_ascii=False, indent=2))
     log.info("review_checklist_cached", chapter=chapter, path=str(cache_path))
     return checklist
@@ -235,25 +289,7 @@ def inject_checklist_into_prompt(
     items = [checklists] if isinstance(checklists, ReviewChecklist) else list(checklists)
 
     def _block(checklist: ReviewChecklist) -> str:
-        checklist_json = json.dumps(
-            {
-                "chapter": checklist.chapter,
-                "version": checklist.version,
-                "transition_budget": checklist.transition_budget,
-                "transition_count": checklist.transition_count,
-                "ai_marker_hits": checklist.ai_marker_hits,
-                "ai_blacklist": checklist.ai_blacklist,
-                "paragraph_cv": checklist.paragraph_cv,
-                "fatigue_warnings": checklist.fatigue_warnings,
-                "voice_constraints": checklist.voice_constraints,
-                "pov_mode": checklist.pov_mode,
-                "hook_deliverables": checklist.hook_deliverables,
-                "ending_constraints": checklist.ending_constraints,
-                "world_rules_brief": checklist.world_rules_brief,
-                "sensitivity_flags": checklist.sensitivity_flags,
-            },
-            ensure_ascii=False,
-        )
+        checklist_json = json.dumps(_checklist_fields(checklist, _PROMPT_KEYS), ensure_ascii=False)
         return f"\n## 审查参考数据\n```json\n{checklist_json}\n```\n"
 
     checklist_block = "".join(_block(c) for c in items)
@@ -290,6 +326,7 @@ def _build_checklist(
         chapter=chapter,
         transition_budget=precompute["transition_budget"],
         transition_count=precompute["transition_count"],
+        word_count=precompute["word_count"],
         ai_marker_hits=precompute["ai_marker_hits"],
         paragraph_cv=precompute["paragraph_cv"],
         ai_blacklist=_extract_ai_blacklist(genre_config),
@@ -358,8 +395,12 @@ def _deterministic_precompute(
     Merged into this checklist block (no second injected block). Denominator
     is ``word_count_md`` (same as G4, gates/shared) — NOT the legacy
     all-characters estimate.
+
+    Counting-caliber changes (word_count_md_text / strip_narrative_body call
+    chain / count_transition_words / segment_paragraphs) require bumping
+    ``ReviewChecklist.version`` (spec #127).
     """
-    from shenbi.gates.g4.chapter_drafting import TRANSITION_CAP_PER_1000
+    from shenbi.gates.g4.chapter_drafting import transition_review_budget
     from shenbi.gates.shared import (
         count_transition_words,
         strip_narrative_body,
@@ -385,10 +426,11 @@ def _deterministic_precompute(
     # in the META block). word_count_md_text already strips internally;
     # wc stays on its own helper for the G4-aligned denominator.
     body = strip_narrative_body(content) if content else ""
-    # spec #119 T2: 预算=首个失败计数，自 G4 TRANSITION_CAP_PER_1000 单源派生
-    # （#118 T4 后旧绝对阈 max(5, wc//1000) 与门密度口径失同步）；max(wc,1)
-    # 镜像门侧护栏——wc=0 退化态不产「零转折也 ERROR」假阳。
-    transition_budget = math.ceil(TRANSITION_CAP_PER_1000 * max(wc, 1) / 1000)
+    # spec #127: 预算=评审侧首个失败计数，与门侧首个失败计数同源
+    # （transition_review_budget / transition_first_fail_count 同模块；整千
+    # wc 处预算小 1=#119 保守向）。max(wc,1) 护栏在单源函数内——wc=0
+    # 退化态不产「零转折也 ERROR」假阳。
+    transition_budget = transition_review_budget(wc)
     transition_count = count_transition_words(body) if body else 0
     blacklist = _extract_ai_blacklist(genre_config)
     # Per-word counts: the per-chapter rule is ≤1 occurrence per word, so a
@@ -407,6 +449,7 @@ def _deterministic_precompute(
     return {
         "transition_budget": transition_budget,
         "transition_count": transition_count,
+        "word_count": wc,
         "ai_marker_hits": ai_marker_hits,
         "paragraph_cv": paragraph_cv,
     }
@@ -434,35 +477,82 @@ def _load_genre_config(project_dir: Path) -> dict[str, Any]:
 def _extract_ai_blacklist(genre_config: dict[str, Any]) -> list[str]:
     """Extract flattened AI fatigue word blacklist from genre config.
 
-    Collects all words from ``fatigueWords.禁用`` and ``fatigueWords.慎用``.
+    Collects all words from ``fatigue_words.forbidden`` and ``fatigue_words.caution``.
     Returns empty list when genre config is missing or has no fatigue words.
     """
-    fw = genre_config.get("fatigueWords", {})
+    fw = genre_config.get("fatigue_words", {})
     if not isinstance(fw, dict):
         return []
     blacklist: list[str] = []
-    blacklist.extend(fw.get("禁用", []))
-    blacklist.extend(fw.get("慎用", []))
+    blacklist.extend(fw.get("forbidden", []))
+    blacklist.extend(fw.get("caution", []))
     return list(dict.fromkeys(blacklist))  # deduplicate, preserve order
 
 
 def _extract_fatigue_warnings(genre_config: dict[str, Any]) -> dict[str, Any]:
     """Extract the full fatigue words structure from genre config.
 
-    Returns the complete ``fatigueWords`` dict (with 禁用, 慎用, 替换建议)
+    Returns the complete ``fatigue_words`` dict (with forbidden, caution, replacements)
     so reviewers can use the replacement suggestions. Returns empty dict
     when missing.
     """
-    fw = genre_config.get("fatigueWords", {})
+    fw = genre_config.get("fatigue_words", {})
     return fw if isinstance(fw, dict) else {}
+
+
+def _voice_profile_text(card: CharacterCard) -> str | None:
+    """Render a card's ``voice_profile`` as the text of one voice constraint.
+
+    The shape is the one ``shenbi-character-design`` prescribes: a mapping
+    with ``speech_patterns``, ``catchphrases`` and ``avoid_patterns``. Each
+    item that is present and not empty becomes one line, in that order: the
+    item name, a colon, a space, and the item's entries joined by a full-width
+    semicolon. A ``voice_profile`` that is one string is used as it is.
+
+    Returns ``None`` when the card has no ``voice_profile``, and when the
+    ``voice_profile`` is blank as a whole: an empty or blank string, or a
+    mapping whose items are all missing or blank. A ``voice_profile`` that is
+    neither a mapping nor a string is skipped with a warning that names the
+    card, and ``None`` is returned.
+    """
+    frontmatter = card.frontmatter
+    if "voice_profile" not in frontmatter:
+        return None
+    profile = frontmatter["voice_profile"]
+    if isinstance(profile, str):
+        return profile if profile.strip() else None
+    if not isinstance(profile, dict):
+        log.warning(
+            "voice_profile_shape_error",
+            path=card.file,
+            profile_type=type(profile).__name__,
+        )
+        return None
+    lines: list[str] = []
+    for item in ("speech_patterns", "catchphrases", "avoid_patterns"):
+        entries = profile.get(item)
+        if isinstance(entries, str):
+            entries = [entries]
+        if not isinstance(entries, list):
+            continue
+        kept = [entry for entry in entries if isinstance(entry, str) and entry.strip()]
+        if kept:
+            lines.append(f"{item}: {'；'.join(kept)}")
+    return "\n".join(lines) or None
 
 
 def _extract_voice_constraints(
     project_dir: Path, chapter: int, chapter_content: str | None = None
 ) -> dict[str, str]:
-    """Extract voice fingerprints for characters appearing in this chapter.
+    """Collect the voice profile of every character that appears in the chapter.
 
-    Deterministic name-matching — simpler and more reliable than embedding search.
+    Deterministic name-matching -- simpler and more reliable than embedding
+    search. Cards are read through
+    :func:`shenbi.pipeline.truth_index.read_character_card`, so a character is
+    addressed by the same name as in the character index and a card that
+    cannot be read or has unparseable frontmatter is skipped with a warning.
+    The relationship map (``characters/relationships.md``) is not a card. A
+    card without a usable ``voice_profile`` contributes nothing.
     """
     chapter_path = project_dir / "chapters" / f"chapter-{chapter}.md"
     if chapter_content is None:
@@ -476,24 +566,15 @@ def _extract_voice_constraints(
         return {}
 
     voice_map: dict[str, str] = {}
-    for profile_path in characters_dir.glob("**/*.md"):
-        try:
-            profile_text = profile_path.read_text(encoding="utf-8")
-        except OSError:
+    for card_path in characters_dir.glob("**/*.md"):
+        if not is_character_card(card_path):
             continue
-
-        # Extract display name from frontmatter
-        name_match = re.search(r"name\s*[:：]\s*(.+)", profile_text)
-        display_name = name_match.group(1).strip() if name_match else profile_path.stem
-
-        # Check if character appears in chapter
-        if display_name not in chapter_text:
+        card = read_character_card(project_dir, card_path)
+        if card is None or card.name not in chapter_text:
             continue
-
-        # Extract voice fingerprint
-        voice_match = re.search(r"voice_fingerprint\s*[:：]\s*(.+)", profile_text)
-        if voice_match:
-            voice_map[display_name] = voice_match.group(1).strip()
+        text = _voice_profile_text(card)
+        if text is not None:
+            voice_map[card.name] = text
 
     return voice_map
 
@@ -519,8 +600,6 @@ def _extract_hook_deliverables(
     hooks: list[dict[str, Any]] = []
     fm_text, _body = split_frontmatter(text)  # spec #85 T6: single source
     if fm_text:
-        import yaml
-
         fm_core = "\n".join(fm_text.split("\n")[1:-2])  # fence lines + trailing "" dropped
         try:
             fm: Any = yaml.safe_load(fm_core) or {}

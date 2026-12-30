@@ -8,7 +8,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shenbi.phase_runner import load_state, now_iso, save_state
+from shenbi.phase_runner import (
+    load_state,
+    now_iso,  # pyright: ignore[reportPrivateImportUsage]
+    save_state,
+)
 
 # Strategy for filesystem-safe phase names.
 _phase_name = st.text(

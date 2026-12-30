@@ -12,7 +12,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from shenbi.pipeline import chapter_loop as cl
 from shenbi.pipeline.revision_router import route_chapter_revision
@@ -27,6 +30,29 @@ PENDING_REPORT = """# 共鸣评估
 
 硬门无法评估：chapter-2.md 与 chapter-2-plan.md 均未传入。
 """
+
+
+class _RecordingLog:
+    """Record structlog calls without patching the module's lazy logger proxy.
+
+    ``monkeypatch.setattr(cl.log, "info", ...)`` is a cross-test leak: the
+    structlog ``BoundLoggerLazyProxy`` resolves attributes through
+    ``__getattr__``, so monkeypatch's restore writes the *bound method* back
+    as an instance attribute — permanently shadowing the proxy and routing
+    later tests' log output to a dead capture stream (spec #126 post-merge
+    CI flake: ``test_parallel_wave_resonance`` failed deterministically
+    whenever this file ran first in the same xdist worker). Replacing the
+    module-level ``log`` object itself restores cleanly.
+    """
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str, dict[str, object]]] = []
+
+    def __getattr__(self, level: str) -> Callable[..., None]:
+        def _record(event: str, **kw: object) -> None:
+            self.seen.append((level, event, kw))
+
+        return _record
 
 
 def test_blocking_flag_forces_a_revision_route():
@@ -55,15 +81,22 @@ def test_resonance_pending_report_records_pending_not_passed(tmp_path: Path):
     assert cs.audit_results.get("resonance_pending") is True
 
 
-def test_resonance_pending_blocks_chapter_completion(tmp_path: Path):
+def test_resonance_pending_blocks_chapter_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The per-chapter checkpoint must not rise silently over an
-    unevaluatable hard gate — routing raises ESCALATION for adjudication.
+    unevaluatable hard gate — routing raises ESCALATION for adjudication,
+    and chapter completion must retain it (spec #126).
     """
+    recorder = _RecordingLog()
+    monkeypatch.setattr(cl, "log", recorder)  # module attr, not proxy methods (see class doc)
+
     report = tmp_path / "audits" / "chapter-2-resonance.md"
     report.parent.mkdir(parents=True)
     report.write_text(PENDING_REPORT, encoding="utf-8")
 
     state = PipelineState.default(str(tmp_path))
+    assert state.chapter_loop.per_chapter_review_enabled is True  # spec #126: discriminator
     state.phase = PipelinePhase.CHAPTER_LOOP
     state.chapter_loop.current_chapter = 2
     cl._parse_and_persist_resonance(state, tmp_path, 2, source="serial_step")
@@ -73,6 +106,64 @@ def test_resonance_pending_blocks_chapter_completion(tmp_path: Path):
     cp = state.pending_checkpoint
     assert cp is not None and cp.type == CheckpointType.ESCALATION, cp
     assert "resonance_pending" in (cp.context or "") or "待人机复核" in (cp.context or "")
+
+    # spec #126: chapter completion must not overwrite the pending hard gate.
+    result = cl._complete_chapter(state, 2)
+    assert result is True
+    cp = state.pending_checkpoint
+    assert cp.type == CheckpointType.ESCALATION, cp
+    assert "resonance 硬门" in (cp.context or "")
+    assert state.chapter_loop.current_chapter == 3
+    assert state.chapter_loop.step_index == 0
+
+    deferred = [
+        (lvl, kw) for lvl, ev, kw in recorder.seen if ev == "per_chapter_deferred_by_checkpoint"
+    ]
+    assert len(deferred) == 1
+    assert deferred[0][0] == "warning"  # spec T1 pins log.warning，info 不算
+    assert deferred[0][1]["chapter"] == 2
+    assert deferred[0][1]["checkpoint"] == CheckpointType.ESCALATION.value
+
+
+def test_complete_chapter_sets_per_chapter_without_pending(tmp_path: Path) -> None:
+    """Characterization (spec #126): the no-pending path keeps the exact HEAD
+    behaviour — PER_CHAPTER with the generic completion context.
+    """
+    state = PipelineState.default(str(tmp_path))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = 2
+    assert state.pending_checkpoint.type == CheckpointType.NONE
+
+    result = cl._complete_chapter(state, 2)
+    assert result is True
+    cp = state.pending_checkpoint
+    assert cp.type == CheckpointType.PER_CHAPTER
+    assert "Chapter 2 complete" in (cp.context or "")
+    assert state.chapter_loop.current_chapter == 3
+    assert state.chapter_loop.step_index == 0
+
+
+def test_complete_chapter_auto_mode_keeps_pending_and_returns_false(tmp_path: Path) -> None:
+    """Characterization (spec #126): the per_chapter_review_enabled=False branch
+    is unchanged — returns False and does not clear an existing pending
+    checkpoint (the loop top stops on it, not this function).
+    """
+    from shenbi.pipeline.machine import set_checkpoint
+
+    state = PipelineState.default(str(tmp_path))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = 2
+    # _complete_chapter reads the chapter_loop copy (:2544); --auto syncs both
+    # copies at cli.py:1105-1110. Set both to mirror the production state.
+    state.chapter_loop.per_chapter_review_enabled = False
+    state.config.per_chapter_review_enabled = False
+    set_checkpoint(state, CheckpointType.ESCALATION, chapter=2, context="pending hard gate")
+
+    result = cl._complete_chapter(state, 2)
+    assert result is False
+    cp = state.pending_checkpoint
+    assert cp.type == CheckpointType.ESCALATION
+    assert cp.context == "pending hard gate"
 
 
 def test_resonance_normal_verdict_still_completes(tmp_path: Path):

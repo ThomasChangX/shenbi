@@ -13,12 +13,14 @@ import re
 from pathlib import Path
 from typing import Any
 
+from shenbi.contracts.enums import ArcPayoffVerdict
 from shenbi.gates.g4.verdict_fence import match_verdict_scoped
 from shenbi.gates.shared import (
     fail,
     passed,
     resolve_input_path,
 )
+from typing import get_args
 
 # Required 评分明细 columns. The header row is matched as a whole so the
 # table must carry every column regardless of order or extra columns.
@@ -32,7 +34,7 @@ _DIMS = ("弧情感交付", "伏笔兑现质量", "线索收束", "期待债务�
 # beyond the current volume is NOT yet judgeable — the honest report form was
 # structurally rejected (no_valid_verdict), forcing escalations for correct
 # output. 暂缓 passes (non-blocking) and is disclosed in the check record.
-_VERDICTS = ("放行", "阻断", "暂缓")
+_VERDICTS: tuple[str, ...] = get_args(ArcPayoffVerdict)
 
 # The 伏笔兑现质量 sub-floor: the report's 门判定 section must evaluate it
 # against the §6.4 floor of 15 (e.g. "伏笔兑现质量 18 ≥ 子地板 15 ✓").

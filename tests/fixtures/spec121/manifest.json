@@ -1,0 +1,30 @@
+{
+ "sources": {
+  "redispatch_00301": {
+   "dispatch": "00301-dispatch.json",
+   "chapter": 49,
+   "response_blob": "9a19447d3c77c85ac31803149679b664bd1b38f9e8df44b0db008cecab36cabe.txt",
+   "live_pending_hooks": "52a60c19b5168fa18ff8f0adb6d4373edfd0587ece575a642987ac8244901cc0.txt"
+  },
+  "first_dispatch": [
+   {
+    "settle_seq": 255,
+    "lifecycle_seq": 254,
+    "chapter": 47,
+    "staged_pending_hooks": "715e03ab3a56636eb3f74514360e8ff1438e8fb498b779a059cb2da15f7b2553.txt",
+    "live_pending_hooks": "444328dd338ecfaa071e55740420ab1c974e0b482cf77fe49ddfa3cc7aa864c0.txt",
+    "sidecar": "c7beeb7280c2bc6a1d416950099408f997f3d5d6460e9f3310e4d33bf404d3f0.txt",
+    "golden": "golden-00255.json"
+   },
+   {
+    "settle_seq": 291,
+    "lifecycle_seq": 290,
+    "chapter": 49,
+    "staged_pending_hooks": "c6452eba4bd35b98ad6b00efc9436a6bab122892ea7ccf2855d197fec03b3b72.txt",
+    "live_pending_hooks": "7a2956b6c0d7e90ff1e49115911759e26b66cbf0d36a4213a2e1a20e1620c110.txt",
+    "sidecar": "81155e7cc0c9d981b793ed0ca3895d5a031d86dead4ec4bce0b883265f2efbef.txt",
+    "golden": "golden-00291.json"
+   }
+  ]
+ }
+}

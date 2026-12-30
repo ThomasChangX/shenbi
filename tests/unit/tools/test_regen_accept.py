@@ -206,3 +206,30 @@ def test_emotion_proxy_sliding_window_ignores_early_cold(tmp_path: Path) -> None
         )
     v = check_emotion_proxy(p, through=20)
     assert v.status == "PASS", v.detail
+
+
+def test_check_blind_recognition_tolerates_non_utf8_cards(tmp_path: Path) -> None:
+    from tools.regen_accept import _load_cards
+
+    p = tmp_path / "proj"
+    (p / "characters" / "major").mkdir(parents=True)
+    (p / "chapters").mkdir(parents=True)
+    for slug, name in [("a", "甲"), ("b", "乙"), ("c", "丙"), ("d", "丁"), ("e", "戊")]:
+        _mk_card(p / "characters" / "major", slug, name, [f"{name}的口头禅"])
+    (p / "characters" / "major" / "broken.md").write_bytes("---\nname: 坏\n---\n".encode("gbk"))
+    (p / "characters" / "protagonist.md").write_bytes("---\nname: 甲\n---\n".encode("gbk"))
+    (p / "chapters" / "chapter-1.md").write_text("甲说：「甲的口头禅」", encoding="utf-8")
+    assert len(_load_cards(p)) == 5
+    v = check_blind_recognition(p, through=1)
+    assert v.criterion == "5"
+    assert v.status in {"PASS", "FAIL"}
+
+
+def test_cli_survives_non_utf8_cards(tmp_path: Path) -> None:
+    from tools.regen_accept import main
+
+    p = _mk_project(tmp_path)
+    (p / "characters").mkdir()
+    (p / "characters" / "protagonist.md").write_bytes("---\nname: 主\n---\n".encode("gbk"))
+    (p / "characters" / "broken.md").write_bytes("---\nname: 坏\n---\n".encode("gbk"))
+    assert main([str(p), "--through", "1"]) in (0, 1)

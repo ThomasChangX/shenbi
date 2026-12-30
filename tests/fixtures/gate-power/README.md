@@ -89,7 +89,7 @@ uv run python tools/gen_gate_power_fixtures.py novel-xinghuo-vol1/chapters/chapt
 ## 裁片与 `--full` 裁定
 
 - **hook_killed 默认裁片**：变异落点本就在章尾 8 段窗内，裁片即被测面（frontmatter＋尾窗，M4/I7）；实测 263 字合并窗口 ≥30 CJK，门真实执法（非轻窗跳过）。
-- **protagonist_vanished / transition_flooded 默认 `--full`**：二者的门判定是**全章计数**语义（主角名/他 出现总数 ≥3；转折词全章计数 > max(5, wc//1000)）——裁片截断会破坏计数分母（前文未进裁片即无所谓残留），故裁定不裁片、以全章承载（NB6）。
+- **protagonist_vanished / transition_flooded 默认 `--full`**：二者的门判定是**全章计数**语义（主角名/他 出现总数 ≥3；转折词全章密度 > `TRANSITION_CAP_PER_1000`）——裁片截断会破坏计数分母（前文未进裁片即无所谓残留），故裁定不裁片、以全章承载（NB6）。
 - **Task 3 结构类变异默认 `--full`**（NB6 落实）：`scene_markers_removed`/`word_count_truncated`/`post_removed`/`pre_removed`/`post_quote_broken`/`post_transition_lied`/`golden_emptied`/`post_wordcount_lied`/`content_duplicated`——结构面（标记行/META 块/POST 声明行/指纹占比）在裁片上要么缺席要么分母失真，红须来自变异非裁片副作用。
 - **plans fixture 恒 `--full`**：plan 是声明面文件，裁片算子（narrative_window）不适用。
 

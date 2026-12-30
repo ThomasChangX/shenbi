@@ -60,7 +60,7 @@ def test_gate_only_blocked_exits_one(monkeypatch, capsys) -> None:
     from shenbi import scoring
 
     monkeypatch.setattr(pg, "run_subprocess_json", lambda *a, **kw: {"status": "blocked"})
-    monkeypatch.setattr(sys, "argv", ["shenbi-score", "--gate-only", "G2", "--type", "chapter"])
+    monkeypatch.setattr(sys, "argv", ["shenbi-score", "gate-only", "G2", "--type", "chapter"])
     with pytest.raises(SystemExit) as ei:
         scoring.main()
     assert ei.value.code == 1

@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from shenbi.gates.g4.cross_chapter import (
     CrossChapterContext,
     check_cross_chapter,
     load_card_attributes,
+    load_known_orgs,
 )
 
 FIX = Path(__file__).resolve().parents[4] / "tests/fixtures/cross-chapter-regression"
@@ -61,6 +65,143 @@ def test_card_attributes_parsed() -> None:
     assert "小满" in cards
     assert cards["小满"]["性别代词"] == "他"
     assert cards["小满"]["机构"] == "星象局"
+
+
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param("name: ~", id="tilde"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+]
+
+
+@pytest.mark.parametrize(
+    ("filename", "stem"), [("wu_ming.md", "wu_ming"), ("protagonist.md", "protagonist")]
+)
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_blank_card_name_addresses_the_character_by_the_file_stem(
+    tmp_path: Path, filename: str, stem: str, name_line: str
+) -> None:
+    """A card whose ``name`` is blank is keyed by its file stem, the way the
+    character index addresses it.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / filename).write_text(f"---\n{name_line}\n性别: 男\n---\n", encoding="utf-8")
+
+    assert list(load_card_attributes(major)) == [stem]
+
+
+@pytest.mark.parametrize(
+    ("card_name", "prose_name", "expected_name"),
+    [
+        ("灯（未出场·末世女主）", "灯", "灯"),
+        ("小满", "小满", "小满"),
+    ],
+    ids=["parenthetical", "normal"],
+)
+def test_card_attributes_check_uses_the_net_name(
+    tmp_path: Path, card_name: str, prose_name: str, expected_name: str
+) -> None:
+    """A card whose ``name`` ends with a parenthetical note is checked under
+    its net name, the name the prose uses; a normal name is unchanged.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "card.md").write_text(f"---\nname: {card_name}\n性别: 男\n---\n", encoding="utf-8")
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text(f"{prose_name}回到了屋里。她关上门。\n", encoding="utf-8")
+
+    issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert list(load_card_attributes(major, tmp_path)) == [expected_name]
+    assert any(
+        cid == "pronoun_mismatch" and f"角色「{expected_name}」" in det for cid, det in issues
+    ), issues
+
+
+def test_only_parenthetical_card_name_keeps_the_original_name(tmp_path: Path) -> None:
+    """Dropping the note would leave nothing, so the name stays as written and
+    the card checks still address it by that text.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "card.md").write_text("---\nname: （未出场）\n性别: 男\n---\n", encoding="utf-8")
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text("（未出场）回到了屋里。她关上门。\n", encoding="utf-8")
+
+    issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert list(load_card_attributes(major, tmp_path)) == ["（未出场）"]
+    assert any(cid == "pronoun_mismatch" and "角色「（未出场）」" in det for cid, det in issues), (
+        issues
+    )
+
+
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_blank_card_name_does_not_skip_the_card_checks(tmp_path: Path, name_line: str) -> None:
+    """The prose names the character ``wu_ming`` and then says 她, the card
+    says 男: pronoun_mismatch is reported. A blank name used to key the card
+    as ``null`` or ``性别:``, which never occurs in prose, so all three card
+    checks were skipped.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "wu_ming.md").write_text(f"---\n{name_line}\n性别: 男\n---\n", encoding="utf-8")
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text("wu_ming回到了屋里。她关上门。\n", encoding="utf-8")
+
+    issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert any(cid == "pronoun_mismatch" and "wu_ming" in det for cid, det in issues), issues
+
+
+def _damage(path: Path, damage: str) -> None:
+    """Put a card that cannot be read at *path*: a directory, or GBK bytes."""
+    if damage == "unreadable":
+        path.mkdir()
+    else:
+        path.write_bytes("---\nname: 坏卡\n性别: 男\n机构: 坏机构\n---\n".encode("gbk"))
+
+
+def _warned_paths(logs: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Path of every warning that names a file."""
+    return sorted(
+        str(entry["path"])
+        for entry in logs
+        if entry.get("log_level") == "warning" and "path" in entry
+    )
+
+
+@pytest.mark.parametrize("damage", ["unreadable", "not-utf8"])
+def test_unreadable_major_card_is_skipped_with_a_warning(tmp_path: Path, damage: str) -> None:
+    """One major card that cannot be read no longer stops the cross-chapter
+    check. The card is skipped with a warning that names it by its path
+    relative to the project directory, and the other cards are checked as
+    usual.
+    """
+    major = tmp_path / "characters" / "major"
+    major.mkdir(parents=True)
+    (major / "xiaoman.md").write_text(
+        "---\nname: 小满\n性别: 男\n机构: 渡鸦局\n---\n", encoding="utf-8"
+    )
+    _damage(major / "broken.md", damage)
+    chapter = tmp_path / "chapter-1.md"
+    chapter.write_text("小满回到了屋里。她关上门。\n", encoding="utf-8")
+
+    with capture_logs() as logs:
+        issues = check_cross_chapter(chapter, None, None, CrossChapterContext(project_dir=tmp_path))
+
+    assert issues == [
+        ("pronoun_mismatch", "角色「小满」正文用「她」而卡为男性代词（修复者: 卡修/settling）")
+    ]
+    assert set(_warned_paths(logs)) == {"characters/major/broken.md"}
+
+    orgs = load_known_orgs(major)
+    assert "渡鸦局" in orgs
+    assert "坏机构" not in orgs
+    assert list(load_card_attributes(major, tmp_path)) == ["小满"]
 
 
 def test_handled_prop_passes() -> None:
