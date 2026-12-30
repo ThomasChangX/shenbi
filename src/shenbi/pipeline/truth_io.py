@@ -1557,6 +1557,11 @@ def _key_table_tail(lines: list[str], key_name: str) -> int | None:
     comma spec against single header cells, never matched, and a new-key row
     stranded at EOF instead of joining its table.
 
+    Non-table lines between the header and its separator (blank lines, prose
+    — a truth file can carry them) are the table's head, not its end: the
+    body starts at the separator. Stopping at that gap (followups #10)
+    inserted the row between the header and its separator.
+
     None when no table's header matches (callers fall back to EOF append).
     """
     names = [n for n in (part.strip() for part in key_name.split(",")) if n]
@@ -1579,6 +1584,14 @@ def _key_table_tail(lines: list[str], key_name: str) -> int | None:
             arity = len(cells)
             tail = i
             j = i + 1
+            # The separator is the header's next pipe row whatever non-table
+            # lines sit between the two (that is how _structural_table_lines
+            # told this row is a header). Ending the walk at that gap inserted
+            # the row between the header and its separator, where it turned
+            # _key_columns to the first column and a live row then read as a
+            # duplicate (followups #10).
+            while j < len(lines) and split_table_cells(lines[j]) is None:
+                j += 1
             while j < len(lines):
                 row_cells = split_table_cells(lines[j])
                 if row_cells is None:
