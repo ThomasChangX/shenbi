@@ -36,7 +36,8 @@ ARC_PAYOFF_DIMS = [
 ]
 
 # accepted header names for the human-override flag column
-_OVERRIDE_HEADERS = {"human_overridden", "human_override", "overridden"}
+OVERRIDE_HEADERS: tuple[str, ...] = ("human_overridden", "human_override", "overridden")
+_OVERRIDE_HEADERS = OVERRIDE_HEADERS
 
 
 class DriftKind(StrEnum):

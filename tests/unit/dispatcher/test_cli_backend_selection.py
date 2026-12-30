@@ -91,3 +91,21 @@ def test_without_codex_the_command_hard_rejects(
     assert "pipeline API entrypoint" in message  # way out 2: the pipeline API route
     # the write audit still ran around the rejected dispatch
     assert (round_dir / "write-audit.jsonl").exists()
+
+
+def test_detect_mode_sees_codex_without_asking_the_test_session(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The session-wide guard hides ``codex`` / ``zcode`` from ``dispatch_skill`` only.
+
+    ``detect_mode`` is this command's own PATH probe and must keep seeing a
+    ``codex`` on PATH without the test requesting permission; a guard placed
+    on ``shutil.which`` itself would fail here.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "codex").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (bin_dir / "codex").chmod(0o755)
+    _put_on_path(monkeypatch, bin_dir)
+
+    assert executor.detect_mode() == "codex"

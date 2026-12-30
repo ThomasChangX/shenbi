@@ -18,7 +18,7 @@ def test_registry_has_full_domain_count() -> None:
     # spec #80 T9: facts 四域入册 (43 -> 47: PropOp/CounterOp/IdentityOp/FactsDim).
     # spec #106 T1: +ResonancePolicyMode 一行 (48 -> 49)。
     # spec #125: +RedispatchDeferredReason 一行 (50 -> 51).
-    assert len(rows) == 51, f"registry row count changed: {len(rows)}"
+    assert len(rows) == 56, f"registry row count changed: {len(rows)}"
 
 
 def test_every_row_resolves_with_equal_values() -> None:

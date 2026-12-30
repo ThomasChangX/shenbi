@@ -817,8 +817,9 @@ def build_skill_prompt(
         uses_staging: If True, prefix output paths with staging/.
         shared_context: Optional SharedAuditContext with pre-extracted fields
             (world_rules, character_list, style_profile, pending_hooks). When
-            provided, cached fields are injected into input_texts so auditors
-            skip re-reading those files from disk.
+            provided, a cached field is injected into input_texts so auditors
+            skip re-reading that file from disk — only for a skill whose
+            contract declares the file under reads.
         json_mode: If True, output format instructions request JSON
             (SkillOutput schema) instead of ### FILE: markers. Used by the
             API dispatch path with ``response_format={"type": "json_object"}``.
@@ -1008,7 +1009,9 @@ def build_skill_prompt(
                 _input_key(project_dir / "truth" / "pending_hooks.md", project_dir)
             ] = shared_context.pending_hooks
         for fname, cached in _INJECT_FROM_CACHE.items():
-            if cached and fname not in raw_inputs:
+            # Only a file the skill's contract declares under reads; the
+            # auditors that never declared it used to receive all four.
+            if cached and fname in reads and fname not in raw_inputs:
                 raw_inputs[fname] = cached
                 # spec #81 deviation ② (additive): cache-injected reads become
                 # manifest-visible with a cache source tag — they are reads the
@@ -2563,10 +2566,11 @@ def route_append_dedup_write(
 
     Routing:
 
-    - ``truth/<file>`` — each increment unit is upserted via
-      ``truth_io.write_truth_file`` (per-path lock, atomic safe_write; key
-      from the contract ``key:`` field, key VALUE from the unit's key cell —
-      whole-cell, key-column positioned per the T702/T713 fixes).
+    - ``truth/<file>`` — the increment's units are upserted together through
+      one ``truth_io.write_truth_file`` call: one per-path lock, one
+      whole-table read, one atomic safe_write (key from the contract
+      ``key:`` field, key VALUE from the unit's key cell — whole-cell,
+      key-column positioned per the T702/T713 fixes).
     - ``staging/truth/<file>`` (checkpoint-gated writers, e.g. state-settling)
       — the increment is merged against the LIVE ``truth/<file>`` as base and
       the merged snapshot is written to the staging path. The staging commit
@@ -2602,7 +2606,13 @@ def route_append_dedup_write(
         write_truth_file,
     )
 
-    if rel_path.startswith(_STAGING_TRUTH_PREFIX) or rel_path.startswith(_TRUTH_DIR_PREFIX):
+    # Only a whole-file form needs the base before the merge: on a SHELL base
+    # it is the sanctioned creation, on a FILLED base the rejected scaffold. A
+    # rows/field increment never trips the scaffold guard, so it skips this
+    # unlocked read and resolves its base under the per-path lock below.
+    if _is_creation_form(content, key_field=key_field) and (
+        rel_path.startswith(_STAGING_TRUTH_PREFIX) or rel_path.startswith(_TRUTH_DIR_PREFIX)
+    ):
         # Best-effort pre-guard read of the merge base (staging-chained,
         # unlocked — the locked merge below re-resolves; a stale read at
         # worst skips/keeps a ban whose target the merge re-checks by key).
@@ -2618,7 +2628,7 @@ def route_append_dedup_write(
         shell_base = base_is_shell(base_text)
         _validate_increment_package(content, key_field=key_field, base_text=base_text)
 
-        if shell_base and _is_creation_form(content, key_field=key_field):
+        if shell_base:
             # #44: SHELL base + whole-file form = sanctioned CREATION. Route
             # as a base-replacing creation write — NEVER into the keyed
             # upsert, whose section-replacement semantics is the probe15
@@ -2720,13 +2730,10 @@ def route_append_dedup_write(
 
     if rel_path.startswith(_TRUTH_DIR_PREFIX):
         filename = rel_path[len(_TRUTH_DIR_PREFIX) :]
-        for unit in units:
+        # All units of the increment merge in one locked read-modify-write.
+        if units:
             write_truth_file(
-                project_dir,
-                filename,
-                unit,
-                mode="upsert_markdown_row",
-                key_field=key_field,
+                project_dir, filename, units, mode="upsert_markdown_row", key_field=key_field
             )
         return
 
@@ -3531,7 +3538,8 @@ class _DispatchOutcome:
     Owns the usage accumulator shared with the streaming retries, the archive
     frame inputs, and the single exit path that writes the dispatch archive
     before emitting the DISPATCH trace event so the trace carries the archive
-    pointer.
+    pointer. Every exit of one dispatch goes through :meth:`record` or
+    :meth:`fail`, so each one leaves exactly one trace event.
     """
 
     project_dir: Path
@@ -3628,8 +3636,25 @@ class _DispatchOutcome:
             archive_path=archive_path,
         )
 
+    def fail(
+        self,
+        finish_reason: str | None,
+        response_text: str | None,
+        usage: Any,
+        failure_class: FailureClass | None = None,
+    ) -> None:
+        """Record one failed exit; the usage is an estimate when none arrived."""
+        self.record(
+            success=False,
+            finish_reason=finish_reason,
+            response_text=response_text,
+            usage=usage,
+            estimated=usage is None,
+            failure_class=failure_class,
+        )
 
-def print_token_summary(state: Any) -> None:
+
+def print_token_summary(state: Any, summary: dict[str, Any] | None = None) -> None:
     """Print token usage summary at end of pipeline.
 
     C10 spec T1 option B / T2 (T403/F530): the durable ledger
@@ -3638,12 +3663,18 @@ def print_token_summary(state: Any) -> None:
     to_dict/from_dict/checkpoint (resume reset it to zero) and missed every
     parallel-path dispatch (F301/F504), so this summary now reads the ledger
     via ``state.project_dir``.
+
+    *summary* is an already-parsed ``TokenLedger.summarize`` result; the
+    ledger is parsed here only when none is passed. Chapter completion
+    parses it once and hands the result to this summary and to the cost
+    report.
     """
     project_dir = getattr(state, "project_dir", None)
     if not project_dir:
         return
 
-    summary = TokenLedger(Path(project_dir)).summarize()
+    if summary is None:
+        summary = TokenLedger(Path(project_dir)).summarize()
     by_skill: dict[str, dict[str, int | float]] = summary.get("by_skill", {})
     if not by_skill:
         return
@@ -4080,7 +4111,9 @@ def dispatch_via_api(
             )
         except Exception as exc:
             log.error("api_call_failed", skill=skill, error=str(exc))
-            outcome.archive(None, None, outcome.usage_acc.get("usage"))
+            outcome.fail(
+                None, None, outcome.usage_acc.get("usage"), classify_dispatch_failure(exc=exc)
+            )
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
         if usage is not None:
             _log_token_usage(
@@ -4117,7 +4150,7 @@ def dispatch_via_api(
                 cap=original_cap,
                 ceiling=_MODEL_OUTPUT_CEILING,
             )
-            outcome.archive(finish_reason, output_text, usage)
+            outcome.fail(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4143,6 +4176,8 @@ def dispatch_via_api(
                 temperature=_get_skill_temperature(skill),
                 max_tokens=raised_cap,
                 timeout=api_timeout,
+                usage_acc=outcome.usage_acc,
+                **_thinking_kwargs(_get_skill_thinking(skill)),
             )
         except Exception as exc:
             # Only treat as timeout if it actually is — cap-raise may 400
@@ -4150,12 +4185,22 @@ def dispatch_via_api(
             if "timeout" in str(exc).lower() or "timed out" in str(exc).lower():
                 _handle_timeout_gracefully(skill, chapter)
             log.error("api_call_failed", skill=skill, error=str(exc))
-            outcome.archive(None, None, outcome.usage_acc.get("usage"))
+            outcome.fail(
+                None, None, outcome.usage_acc.get("usage"), classify_dispatch_failure(exc=exc)
+            )
             return DispatchResult(False, -1, "", f"API call failed: {exc}")
 
-        # Log cap-raised usage.
+        # Log cap-raised usage. The resend is this dispatch's next attempt
+        # (usage_acc counted it): the ledger row carries the same number as
+        # the trace event and archive below.
         if usage is not None:
-            _log_token_usage(usage, skill, chapter=chapter, project_dir=project_dir)
+            _log_token_usage(
+                usage,
+                skill,
+                chapter=chapter,
+                project_dir=project_dir,
+                attempt=outcome.attempt,
+            )
 
         # After cap-raise, if STILL length → fail-fast (spec §5.1: max 1 resend).
         if finish_reason == "length":
@@ -4164,7 +4209,7 @@ def dispatch_via_api(
                 skill=skill,
                 raised_cap=raised_cap,
             )
-            outcome.archive(finish_reason, output_text, usage)
+            outcome.fail(finish_reason, output_text, usage)
             return DispatchResult(
                 False,
                 -1,
@@ -4174,7 +4219,7 @@ def dispatch_via_api(
             )
         if finish_reason == "content_filter":
             log.error("content_filter_blocked_after_cap_raise", skill=skill)
-            outcome.archive(finish_reason, output_text, usage)
+            outcome.fail(finish_reason, output_text, usage, FailureClass.DETERMINISTIC_CONTENT)
             return DispatchResult(
                 False,
                 -1,
@@ -4206,7 +4251,7 @@ def dispatch_via_api(
         _persist_failed_write_output(
             project_dir, skill, output_text, f"write_failure:{exc.signature}"
         )
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(False, -1, "", build_retry_feedback(exc))
     except IncrementShapeError as exc:
         # Whole-file scaffold in an append_dedup increment — rejected BEFORE
@@ -4217,7 +4262,7 @@ def dispatch_via_api(
         # report to reconstruct facts from rejection records alone.
         log.error("increment_shape_rejected", skill=skill, detail=str(exc)[:300])
         _persist_failed_write_output(project_dir, skill, output_text, "increment_shape")
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(False, -1, "", str(exc))
     except TruthFileParseError as exc:
         # Corrupt existing truth file met an append_dedup upsert: fail loud at
@@ -4226,13 +4271,13 @@ def dispatch_via_api(
         # loop's failure handling (retry budget -> checkpoint for human repair).
         log.error("truth_upsert_parse_failed", skill=skill, error=str(exc))
         _persist_failed_write_output(project_dir, skill, output_text, f"truth_parse:{exc}")
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(
             False, -1, "", f"truth file upsert aborted (existing file corrupt): {exc}"
         )
     if not written:
         _persist_failed_write_output(project_dir, skill, output_text, "no_files_parsed")
-        outcome.archive(finish_reason, output_text, usage)
+        outcome.fail(finish_reason, output_text, usage)
         return DispatchResult(
             False, -1, "", _no_files_stderr(output_paths, parsed_dict, ctx.outputs_override)
         )

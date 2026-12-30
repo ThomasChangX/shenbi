@@ -31,6 +31,7 @@ from shenbi.gates.shared import (
     strip_narrative_body,
     strip_scene_markers,
 )
+from shenbi.text.cjk import CJK_EXT_CHAR_RE
 
 # 附录 A 口径列（spec r2）＋ M3 对齐（hook_type_rotation 读 plans 历史 → truth 依赖）。
 # I1 口径双形统一（spec #116 Task 4 审查移交）：canonical id 统一取 check 行发射形
@@ -120,7 +121,7 @@ HOOK_TENSION_RE = re.compile(
 # 的 pattern 钉执法）。
 SINGLE_CHAR_TENSION = frozenset("但却还仍瞒藏账欠谜")
 _Q_RE = re.compile(r"[？?]")
-_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+_CJK_RE = CJK_EXT_CHAR_RE
 # 账目钩臂阈（锚 chapter_drafting.py:1232——窗口内 ≥2 个独立数字串才算账目行）
 _LEDGER_MIN_RUNS = 2
 

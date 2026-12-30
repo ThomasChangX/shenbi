@@ -7,7 +7,11 @@ Integrates Route A (entity index), Route B (embedding search), Route C
 
 from __future__ import annotations
 
+import builtins
+import io
+import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -423,3 +427,134 @@ def test_load_volume_context_old_volume_map_unchanged(
     ctx = load_volume_context(project_with_volume_map, 1)
     assert ctx  # 既有六分支输出不受影响
     assert "金句、母题物象与梗位" not in ctx
+
+
+class TestIndexReuse:
+    """assemble_context reuses the built Route A index while no input file changed."""
+
+    @staticmethod
+    def _project(p: Path) -> Path:
+        (p / "plans").mkdir(parents=True)
+        (p / "plans" / "chapter-1-plan.md").write_text(
+            "chapter_role: 推进\nHero finds sword. R1 R2.\n", encoding="utf-8"
+        )
+        (p / "characters").mkdir()
+        (p / "characters" / "protagonist.md").write_text(
+            "---\nname: Hero\n---\n# Hero\n", encoding="utf-8"
+        )
+        (p / "truth").mkdir()
+        (p / "truth" / "pending_hooks.md").write_text(
+            "---\nhooks:\n  - id: H01\n    content: sword\n---\n", encoding="utf-8"
+        )
+        (p / "world").mkdir()
+        (p / "world" / "rules.md").write_text("## R1: Magic exists\n", encoding="utf-8")
+        (p / "chapters").mkdir()
+        for n in (1, 2, 3):
+            (p / "chapters" / f"chapter-{n}.md").write_text(
+                f"# 第{n}章 · 标题{n}\n正文。\n", encoding="utf-8"
+            )
+        return p
+
+    @staticmethod
+    def _index_inputs(p: Path) -> list[Path]:
+        return [
+            p / "characters" / "protagonist.md",
+            p / "truth" / "pending_hooks.md",
+            p / "world" / "rules.md",
+        ]
+
+    def _count_index_reads(self, monkeypatch: pytest.MonkeyPatch, p: Path) -> dict[str, int]:
+        inputs = set(self._index_inputs(p))
+        reads: dict[str, int] = {i.name: 0 for i in inputs}
+        real_read = Path.read_text
+
+        def counting_read(self: Path, *a: object, **k: object) -> str:
+            if self in inputs:
+                reads[self.name] += 1
+            return real_read(self, *a, **k)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", counting_read)
+        return reads
+
+    def test_second_assembly_does_not_reread_the_index_inputs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        p = self._project(tmp_path / "project")
+        reads = self._count_index_reads(monkeypatch, p)
+
+        first = assemble_context(p, "plans/chapter-1-plan.md")
+        after_first = dict(reads)
+        second = assemble_context(p, "plans/chapter-1-plan.md")
+
+        assert reads == after_first, "unchanged inputs must not be re-read for the index"
+        assert [s.source for s in second.sections] == [s.source for s in first.sections]
+        assert "route-a:Hero" in [s.source for s in second.sections]
+
+    @staticmethod
+    def _count_chapter_opens(monkeypatch: pytest.MonkeyPatch, p: Path) -> dict[str, int]:
+        """Count the file objects opened under ``<p>/chapters``, whatever the read style."""
+        chapters = p / "chapters"
+        opened: dict[str, int] = {}
+        real_open = io.open
+
+        def counting_open(file: Any, *a: Any, **k: Any) -> Any:
+            if isinstance(file, (str, os.PathLike)) and Path(file).is_relative_to(chapters):
+                name = Path(file).name
+                opened[name] = opened.get(name, 0) + 1
+            return real_open(file, *a, **k)
+
+        monkeypatch.setattr(io, "open", counting_open)
+        monkeypatch.setattr(builtins, "open", counting_open)
+        return opened
+
+    def test_second_assembly_opens_no_chapter_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The second assemble_context opens no chapter file.
+
+        Chapter files are not index inputs, so the first call opens none
+        either; the second call, served from the reused index, inherits that.
+        The count is taken at ``io.open``: ``read_text`` and ``open().read()``
+        both show up.
+        """
+        p = self._project(tmp_path / "project")
+        opened = self._count_chapter_opens(monkeypatch, p)
+
+        assemble_context(p, "plans/chapter-1-plan.md")
+        after_first = dict(opened)
+        assemble_context(p, "plans/chapter-1-plan.md")
+
+        assert after_first == {}, after_first
+        assert opened == after_first, opened
+
+    def test_changed_input_file_rebuilds_the_index(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        p = self._project(tmp_path / "project")
+        reads = self._count_index_reads(monkeypatch, p)
+        before = assemble_context(p, "plans/chapter-1-plan.md")
+        assert "route-a:R2" not in [s.source for s in before.sections]
+
+        rules = p / "world" / "rules.md"
+        rules.write_text("## R1: Magic exists\n## R2: Dragons\n", encoding="utf-8")
+        st = rules.stat()
+        os.utime(rules, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+        after = assemble_context(p, "plans/chapter-1-plan.md")
+
+        assert "route-a:R2" in [s.source for s in after.sections]
+        assert reads["rules.md"] == 2
+
+    def test_added_character_card_rebuilds_the_index(self, tmp_path: Path) -> None:
+        p = self._project(tmp_path / "project")
+        (p / "plans" / "chapter-1-plan.md").write_text(
+            "chapter_role: 推进\nHero and Villain meet. R1.\n", encoding="utf-8"
+        )
+        before = assemble_context(p, "plans/chapter-1-plan.md")
+
+        (p / "characters" / "antagonist.md").write_text(
+            "---\nname: Villain\n---\n# Villain\n", encoding="utf-8"
+        )
+        after = assemble_context(p, "plans/chapter-1-plan.md")
+
+        assert "route-a:Villain" not in [s.source for s in before.sections]
+        assert "route-a:Villain" in [s.source for s in after.sections]

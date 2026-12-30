@@ -6,7 +6,7 @@
 ## 分发面判定
 
 - 本项目 wheel 仅打包 `src/shenbi`（`[tool.hatch.build.targets.wheel]`），**分发面 =
-  `[project.dependencies]` 运行时依赖**（jieba/pydantic/pyyaml/structlog/openai/tenacity）。
+  `[project.dependencies]` 运行时依赖**（jieba/pydantic/pyyaml/structlog/openai/httpx/tenacity）。
 - dev 组（测试/CI/类型检查工具链）与 docs 组（mkdocs 栈）**不进入分发物**，仅用于
   仓库内构建与验证，MIT 分发无传染。
 
@@ -28,6 +28,8 @@
 3. pip-audit 任何 `--ignore-vuln <ID>` 必须在例外表 `ignore_vulns` 登记并带
    ledger ID 与理由——"不可达 CVE 也须升级或登记豁免，不允许静默留存"（T1302
    闭环规则；升级半已落地：pymdown-extensions 锁 11.0.1）。
+
+已登记的漏洞豁免（`ignore_vulns`，2026-12-24 临时登记）：`pillow 13.0.0` CVE-2026-137940（docs 组，上游无修复版本）。上游修复后即从 `--ignore-vuln` 与 JSON 中移除。
 
 新增 copyleft 依赖时：先在本表与 JSON 登记组归属/理由/ledger 引用，再进锁。
 若未来引入 runtime/容器分发，dev/docs 组例外判定需重审（登记时 reason 必须重写）。

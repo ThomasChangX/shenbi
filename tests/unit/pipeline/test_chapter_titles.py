@@ -8,11 +8,13 @@ title dedup was a silent full-chain no-op. Fixed to MULTILINE search over a
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
+from shenbi.pipeline import chapter_loop
 from shenbi.pipeline.chapter_loop import _extract_chapter_title, _load_previous_titles
 
 _FIX = Path(__file__).resolve().parents[2] / "fixtures"
@@ -77,3 +79,66 @@ def test_title_lookup_reads_at_most_4kb_per_file(
     monkeypatch.setattr(Path, "open", bounded_open)
     _load_previous_titles(tmp_path, 8)
     assert read_bytes["n"] <= 4096 * 7  # 7 previous chapters, <=4KB each
+
+
+def _corpus(tmp_path: Path, n: int) -> None:
+    from tests.pipeline.helpers.c28_corpus import expand_chapter_corpus
+
+    expand_chapter_corpus(_FIX / "multi-chapter-example", tmp_path, n=n)
+
+
+def test_previous_titles_reread_only_changed_chapter_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same process, unchanged files: no chapter file is reopened. A file whose
+    (mtime_ns, size) changed is the only one reopened.
+    """
+    _corpus(tmp_path, 8)
+    opens = {"n": 0}
+    real_open = Path.open
+
+    def counting_open(self: Path, *a: object, **k: object) -> object:
+        mode = str(a[0]) if a else str(k.get("mode", "r"))
+        if self.parent.name == "chapters" and mode == "rb":
+            opens["n"] += 1
+        return real_open(self, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    first = _load_previous_titles(tmp_path, 8)
+    assert opens["n"] == 7
+
+    second = _load_previous_titles(tmp_path, 8)
+    assert opens["n"] == 7  # nothing reopened
+    assert second == first
+
+    changed = tmp_path / "chapters" / "chapter-3.md"
+    changed.write_text("# 第3章 改过的标题\n正文", encoding="utf-8")
+    st = changed.stat()
+    os.utime(changed, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    third = _load_previous_titles(tmp_path, 8)
+    assert opens["n"] == 8  # only the changed file
+    assert third["改过的标题"] == 3
+    old_title = next(t for t, n in second.items() if n == 3)
+    assert old_title not in third
+    assert {n for n in third.values()} == set(range(1, 8))
+
+
+def test_unreadable_chapter_is_skipped_and_its_failure_not_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _corpus(tmp_path, 6)
+    blocked = tmp_path / "chapters" / "chapter-4.md"
+    read_prefix = chapter_loop._read_title_prefix
+
+    def failing_read(path: Path) -> str:
+        if path == blocked:
+            raise OSError("disk")
+        return read_prefix(path)
+
+    monkeypatch.setattr(chapter_loop, "_read_title_prefix", failing_read)
+    titles = _load_previous_titles(tmp_path, 7)
+    assert sorted(titles.values()) == [1, 2, 3, 5, 6]  # chapter 4 skipped, nothing raised
+
+    monkeypatch.setattr(chapter_loop, "_read_title_prefix", read_prefix)
+    titles = _load_previous_titles(tmp_path, 7)
+    assert sorted(titles.values()) == [1, 2, 3, 4, 5, 6]  # retried: the failure was not cached

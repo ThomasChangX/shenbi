@@ -10,7 +10,7 @@ contract:
   - file: genre-config.json
     fields:
     - pacing
-    - chapterTypes
+    - chapter_types
   - {file: truth/chapter_summaries.md, extractor: recent_increments}
   writes:
   - file: audits/chapter-N-pacing.md
@@ -44,7 +44,7 @@ contract:
 
 **已退役正文**（历史描述，现行职责由 shenbi-review-group-factual 承接）：历史上面向检查蓄压-爆发周期完整性、连续无爆发检测、日常段落功能验证、章节类型序列多样性。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 7 或 26 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 7 或 26 时激活。
 > 与 `shenbi-review-highpoint` 区别：pacing 审"蓄压-爆发**周期/序列宏观**"（有无爆发周期、连续无爆发、章节类型多样性）；highpoint 审"**单点爽点质量**"（爆发强度、反转、爽点关键词、爽点虚化）。两者都涉及蓄压-爆发，但 pacing 看结构是否成立，highpoint 看单次爆发是否到位。
 > 与 `shenbi-review-texture` 区别：日常段功能由 texture 审"是否沦为流水账/功能失效"；pacing 审"日常段在节奏序列中的位置与占位"。
 
@@ -52,7 +52,7 @@ contract:
 
 ```dot
 digraph review_pacing {
-    "Read chapter content" -> "Read genre-config.json (pacingRules + chapterTypes)";
+    "Read chapter content" -> "Read genre-config.json (pacingRules + chapter_types)";
     "Read genre-config.json" -> "Read truth/chapter_summaries.md (last 5 chapters)";
     "Read truth/chapter_summaries.md" -> "Identify chapter type";
     "Identify chapter type" -> "Check buildup-release cycle (last 5 chapters)";

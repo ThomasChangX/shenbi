@@ -366,8 +366,70 @@ def test_cmd_review_triggered_escalation_feedback_routes_to_failing_skill(tmp_pa
     rc = cli_mod.cmd_review(args)
     assert rc in (0, None)
     assert (
-        state.chapter_loop.retry_feedback.get("ch47-shenbi-volume-consolidation")
+        state.chapter_loop.retry_feedback.get("ch47-shenbi-volume-consolidation:L3")
         == "重跑说明：consolidation 头寸按裁决 156 收窄"
     ), state.chapter_loop.retry_feedback
     # the bogus step_index-0 alias must NOT be written (dead-route symptom)
     assert "ch47-pipeline-volume-align" not in state.chapter_loop.retry_feedback
+
+
+def test_review_feedback_for_a_failed_distill_mode_reaches_only_that_mode(tmp_path, monkeypatch):
+    """Review → re-dispatch round trip: feedback left for the L4 step of a
+    memory-distill fan-out is injected into the L4 dispatch only.
+    """
+    import argparse
+    from unittest.mock import patch
+
+    from shenbi.orchestration import checkpoint_flow
+    from shenbi.pipeline import cli as cli_mod
+    from shenbi.pipeline.dispatch_helper import DispatchResult
+    from shenbi.pipeline.state import PipelinePhase
+    from shenbi.pipeline.triggers import TriggerResult, run_triggered_skills
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    # Scoring skills of the fan-out run G3, which is fail-closed without progress.json.
+    (proj / "progress.json").write_text(
+        '{"current_scorer_agent": "fixture-scorer", '
+        '"agent_trace": {"shenbi-score-arc": "fixture-generator"}}',
+        encoding="utf-8",
+    )
+    state = PipelineState.default(str(proj))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = 37
+    state.chapter_loop.step_index = 0
+    set_checkpoint(state, CheckpointType.ESCALATION, chapter=36)
+    state.last_trigger_failure = {
+        "chapter": 36,
+        "skill": "shenbi-memory-distill",
+        "mode": "L4",
+        "stage": "g4",
+        "timestamp": "2026-10-08T00:00:00Z",
+    }
+
+    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
+
+    feedback = "重跑说明：L4 第四层补上中期弧线的收束"
+    fb = tmp_path / "fb.md"
+    fb.write_text(feedback, encoding="utf-8")
+    args = argparse.Namespace(decision="approve", feedback=str(fb), project_dir=str(proj))
+    cli_mod.cmd_review(args)
+
+    with (
+        patch("shenbi.pipeline.triggers.dispatch_skill") as mock_disp,
+        patch("shenbi.pipeline.triggers.run_gate_g4") as mock_g4,
+    ):
+        mock_disp.return_value = DispatchResult(True, 0, "{}", "")
+        mock_g4.return_value = {"status": "PASS"}
+        run_triggered_skills(state, proj, 36, TriggerResult(l2_distill=True, l4_distill=True))
+
+    distill_prompts = [c.args[2] for c in mock_disp.call_args_list if "memory-distill" in c.args[0]]
+    l2_prompts = [p for p in distill_prompts if "Mode: L2." in p]
+    l4_prompts = [p for p in distill_prompts if "Mode: L4." in p]
+    assert len(l4_prompts) == 1, "the L4 step was not re-dispatched"
+    assert len(l2_prompts) == 1, "the L2 step was not dispatched"
+    assert feedback not in l2_prompts[0]
+    assert feedback in l4_prompts[0]
+    assert state.chapter_loop.retry_feedback == {}

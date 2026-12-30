@@ -19,5 +19,13 @@
       "reason": "mkdocs-material[imaging] transitive (docs build only); not distributed"
     }
   },
-  "ignore_vulns": {}
+  "ignore_vulns": {
+    "CVE-2026-137940": {
+      "package": "pillow",
+      "version": "13.0.0",
+      "group": "docs",
+      "ledger": "T1302",
+      "reason": "docs-only transitive via mkdocs-material[imaging]; no fixed pillow release exists upstream as of 2026-12-24 (PyPI latest 13.0.0); not distributed, not on runtime path"
+    }
+  }
 }

@@ -21,7 +21,7 @@
 | `characters/relationships.md` | ✅ | 关系矩阵 + 关系对 |
 | `outline/story_frame.md` | ✅ | 三层冲突 + 四段 |
 | `outline/volume_map.md` | ✅ | 五卷 118 章 |
-| `genre-config.json` | ✅ | tropeInventory 5 条 |
+| `genre-config.json` | ✅ | trope_inventory 5 条 |
 | `truth/book_spine.md` | ✅ | 声明值 + 数据值 |
 
 **结论**: 前置文件齐备，可进入审核。
@@ -97,7 +97,7 @@
 
 | 评分项 | 满分 | 得分 | 证据引用 | 裁判理由 |
 |--------|------|------|---------|---------|
-| 套路依赖度（单条 trope 的 signatures 命中次数 ≤ overuse_threshold，逐条计数） | 5 | 4 | `genre-config.json:tropeInventory` | 逐条计数见下方「套路依赖度逐条计数表」，5 条 trope 命中次数均 ≤ 3 |
+| 套路依赖度（单条 trope 的 signatures 命中次数 ≤ overuse_threshold，逐条计数） | 5 | 4 | `genre-config.json:trope_inventory` | 逐条计数见下方「套路依赖度逐条计数表」，5 条 trope 命中次数均 ≤ 3 |
 | 反转/新颖度（核心设定存在 ≥1 处对题材套路的颠覆或新颖组合） | 5 | 4 | `outline/story_frame.md:## 段2：后台故事` | 「穿越者金手指」改写为「灵印牵引+循律引灵+代价约束」；「秘境/遗迹奇遇」改写为「被压迫文明的知识遗存」；但「忠义之士舍身」与「战前动员演讲」的改写虽合规仍有可辨识套路痕迹 |
 | **小计** | **10** | **8** | |
 
@@ -277,7 +277,7 @@
 
 - [P3] [伏笔潜力] `outline/story_frame.md:## 段4：暗流伏笔种子` 的 6 处伏笔在收束段被过度兑现，留给第二部的模糊点偏少 → 建议在第二部开篇前补充 2-3 处新的模糊点（如「海之外还有海」的具体地理、新地界的势力格局、执念载体的身份之谜）。
 
-- [P3] [反套路/原创性] `genre-config.json:tropeInventory` 中「忠义之士舍身」与「战前动员演讲」的改写虽合规但仍有可辨识套路痕迹 → 建议在第二部开篇前对这两条 trope 的 rewrite_hint 进行二次改写，进一步弱化套路痕迹。
+- [P3] [反套路/原创性] `genre-config.json:trope_inventory` 中「忠义之士舍身」与「战前动员演讲」的改写虽合规但仍有可辨识套路痕迹 → 建议在第二部开篇前对这两条 trope 的 rewrite_hint 进行二次改写，进一步弱化套路痕迹。
 
 ---
 
@@ -297,7 +297,7 @@
 
 - [WARN] [伏笔潜力] `outline/story_frame.md:## 段4：暗流伏笔种子` 的 6 处伏笔在收束段被过度兑现：建议在第二部开篇前补充 2-3 处新的模糊点。
 
-- [WARN] [反套路/原创性] `genre-config.json:tropeInventory` 中「忠义之士舍身」与「战前动员演讲」的改写仍有可辨识套路痕迹：建议对这两条 trope 的 rewrite_hint 进行二次改写。
+- [WARN] [反套路/原创性] `genre-config.json:trope_inventory` 中「忠义之士舍身」与「战前动员演讲」的改写仍有可辨识套路痕迹：建议对这两条 trope 的 rewrite_hint 进行二次改写。
 
 ---
 

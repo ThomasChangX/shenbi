@@ -275,25 +275,14 @@ class TestSerialDispatchFailureParity:
         assert serial_dispatch.call_count == 2
         assert results[0].success is True
 
-    def test_serial_exception_does_not_crash_wave_and_joins_consolidation(self, tmp_path: Path):
-        """End-to-end: the audit wave survives a raising serial member and its
-        failure is consolidated (counted as failed) instead of crashing.
+    def test_serial_exception_does_not_crash_wave_and_keeps_cursor(self, tmp_path: Path):
+        """End-to-end: the audit wave survives a raising serial member (no
+        exception escapes run_chapter_step), and because review-resonance is
+        a core audit its failure holds the cursor on the wave for a retry —
+        the serial member gets the serial step's failure semantics.
         """
-        from shenbi.pipeline.chapter_loop import (
-            _FIRST_AUDIT_IDX,
-            _LAST_AUDIT_IDX,
-            run_chapter_step,
-        )
-        from shenbi.pipeline.state import PipelineState
-
-        captured: list[DispatchResult] = []
-
-        def _capture(results: list[DispatchResult], chapter: int, **kwargs) -> str:
-            captured.extend(results)
-            return (
-                "# Chapter 1 — Consolidated Review Results\n\n"
-                "No BLOCKING or CRITICAL issues found across all reviews.\n"
-            )
+        from shenbi.pipeline.chapter_loop import _FIRST_AUDIT_IDX, run_chapter_step
+        from shenbi.pipeline.state import CheckpointType, PipelineState
 
         state = PipelineState.default(str(tmp_path))
         state.chapter_loop.current_chapter = 1
@@ -309,18 +298,19 @@ class TestSerialDispatchFailureParity:
                 ],
             ),
             patch(
-                "shenbi.pipeline.parallel_dispatch.consolidate_review_results",
-                side_effect=_capture,
-            ),
-            patch(
                 "shenbi.pipeline.chapter_loop.run_gate_g4",
                 return_value={"status": "PASS"},
             ),
+            patch("shenbi.pipeline.chapter_loop.dispatch_escalation"),
         ):
-            run_chapter_step(state, tmp_path)  # must NOT raise
+            reached = run_chapter_step(state, tmp_path)  # must NOT raise
 
-        failed = [r for r in captured if not r.success]
-        assert len(failed) == 1  # resonance's failure joined the consolidation
-        assert "OpenAI() construction failed" in failed[0].stderr
-        # The chapter still advances past the whole audit wave.
-        assert state.chapter_loop.step_index == _LAST_AUDIT_IDX + 1
+        cs = state.chapter_loop.chapter_states["1"]
+        assert "shenbi-review-resonance" not in cs.steps_done
+        assert cs.audit_results["resonance"]["passed"] is False
+        assert state.chapter_loop.retry_counts == {"ch1-shenbi-review-resonance": 1}
+        assert state.chapter_loop.step_index == _FIRST_AUDIT_IDX
+        assert reached is False
+        assert state.pending_checkpoint.type is not CheckpointType.ESCALATION
+        # the per-n close (consolidation summary) never ran
+        assert not (tmp_path / "audits" / "chapter-1-review-summary.md").exists()

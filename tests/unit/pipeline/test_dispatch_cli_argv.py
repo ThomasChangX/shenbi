@@ -4,6 +4,11 @@ Characterization tests: they lock in the *current* argv shape produced by
 ``_find_ide_cli`` for both codex and zcode. If these fail, the dispatch
 layer drifted from the C18 spec description — stop and re-run the phase-1
 value gate instead of "fixing" the assertions.
+
+The test session hides ``codex`` / ``zcode`` from ``_find_ide_cli`` by
+default (``tests/conftest.py``). These tests exercise that lookup itself, so
+each one asks to see the CLIs (``ide_cli_permitted``) and then stubs
+``shutil.which`` as before.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ META_NARRATION_PATTERNS: tuple[str, ...] = (
 )
 
 
-def test_cli_argv_contains_capture_mode_no_meta_narration_codex() -> None:
+def test_cli_argv_contains_capture_mode_no_meta_narration_codex(ide_cli_permitted: None) -> None:
     with mock.patch.object(
         shutil, "which", side_effect=lambda n: "/usr/bin/fake" if n == "codex" else None
     ):
@@ -39,7 +44,7 @@ def test_cli_argv_contains_capture_mode_no_meta_narration_codex() -> None:
         assert pattern not in joined
 
 
-def test_cli_argv_shared_flag_face_for_zcode() -> None:
+def test_cli_argv_shared_flag_face_for_zcode(ide_cli_permitted: None) -> None:
     # Current state: the zcode branch returns the same codex-specific argv
     # (zcode-specific flags untested — spec #56 T1.1 deviation, recorded in
     # docs/superpowers/audit-runs/2026-09-08-c18-cleanup/dispatch-verification.md).

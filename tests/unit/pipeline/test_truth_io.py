@@ -9,6 +9,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,7 @@ from shenbi.pipeline.truth_io import (
     upsert_markdown_row,
     write_truth_file,
 )
+from shenbi.safe_write import safe_write
 
 
 def test_replace_mode_overwrites_existing():
@@ -500,6 +502,94 @@ def test_insert_mode_rejects_dict_data(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         write_truth_file(
             tmp_path, "trend.md", {"chapter": 1}, mode="insert_markdown_row", key_field="chapter"
+        )
+
+
+def _count_truth_io(monkeypatch: pytest.MonkeyPatch, target: Path) -> dict[str, int]:
+    """Count whole-table reads (Path.read_text) and writes (safe_write) of *target*."""
+    from shenbi.pipeline import truth_io
+
+    counts = {"read": 0, "write": 0}
+    real_read = Path.read_text
+
+    def counting_read(self: Path, *a: object, **k: object) -> str:
+        if self == target:
+            counts["read"] += 1
+        return real_read(self, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", counting_read)
+    real_write = safe_write
+
+    def counting_write(path: Path, data: object, *a: object, **k: object) -> None:
+        if Path(path) == target:
+            counts["write"] += 1
+        real_write(path, data, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(truth_io, "safe_write", counting_write)
+    return counts
+
+
+def test_upsert_markdown_row_list_of_units_reads_and_writes_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list of row units merges in ONE locked read-modify-write."""
+    write_truth_file(tmp_path, "trend.md", "| chapter | x |\n|---|---|\n| 1 | a |", mode="replace")
+    target = tmp_path / "truth" / "trend.md"
+    counts = _count_truth_io(monkeypatch, target)
+
+    units: list[Any] = ["| 1 | b |", "| 2 | c |"]
+    write_truth_file(tmp_path, "trend.md", units, mode="upsert_markdown_row", key_field="chapter")
+
+    assert counts == {"read": 1, "write": 1}
+    lines = target.read_text(encoding="utf-8").split("\n")
+    assert [ln for ln in lines if ln.startswith("|")] == [
+        "| chapter | x |",
+        "|---|---|",
+        "| 1 | b |",
+        "| 2 | c |",
+    ]
+
+
+@pytest.mark.parametrize(
+    "units",
+    [
+        ["| 1 | b |", "| 2 | c |", "| 1 | d |"],
+        ["| chapter | x |\n", "| 3 | e |\r", "| 4 | f |\r"],
+        ["| 5 |  g  |", "  ", "|  | h |"],
+    ],
+    ids=["plain_rows", "header_and_crlf_rows", "padded_blank_and_empty_key_rows"],
+)
+def test_upsert_markdown_row_list_lands_byte_identical_to_unit_by_unit_writes(
+    tmp_path: Path, units: list[Any]
+) -> None:
+    step_by_step, one_go = tmp_path / "step", tmp_path / "one"
+    for project in (step_by_step, one_go):
+        write_truth_file(
+            project, "trend.md", "| chapter | x |\n|---|---|\n| 1 | a |", mode="replace"
+        )
+    for unit in units:
+        write_truth_file(
+            step_by_step, "trend.md", unit, mode="upsert_markdown_row", key_field="chapter"
+        )
+    write_truth_file(one_go, "trend.md", units, mode="upsert_markdown_row", key_field="chapter")
+    assert (one_go / "truth" / "trend.md").read_bytes() == (
+        step_by_step / "truth" / "trend.md"
+    ).read_bytes()
+
+
+def test_upsert_markdown_row_empty_unit_list_touches_nothing(tmp_path: Path) -> None:
+    write_truth_file(tmp_path, "trend.md", [], mode="upsert_markdown_row", key_field="chapter")
+    assert not (tmp_path / "truth" / "trend.md").exists()
+
+
+def test_upsert_markdown_row_list_keeps_rejecting_non_str_units(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="str or dict"):
+        write_truth_file(
+            tmp_path,
+            "trend.md",
+            [{"chapter": 1}],  # pyright: ignore[arg-type]
+            mode="upsert_markdown_row",
+            key_field="chapter",
         )
 
 

@@ -312,6 +312,12 @@ def test_two_chapter_bundle_loop_drive(tmp_path: Path) -> None:
                 DispatchResult(True, 0, "{}", "") for _ in tasks
             ],
         )
+        # The serial WRITE_SHARED member (review-resonance) dispatches through
+        # the parallel_dispatch seam; a failed core audit holds the wave.
+        mp.setattr(
+            "shenbi.pipeline.parallel_dispatch.dispatch_skill",
+            lambda *a, **kw: DispatchResult(True, 0, "{}", ""),
+        )
         mp.setattr(
             "shenbi.pipeline.parallel_dispatch.consolidate_review_results",
             lambda *a, **kw: "No BLOCKING issues.",

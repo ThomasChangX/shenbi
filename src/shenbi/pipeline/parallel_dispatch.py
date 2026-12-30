@@ -342,6 +342,7 @@ def consolidate_review_results(
     project_dir: Any = None,
     cascade_skipped: list[str] | None = None,
     invalid_reports: list[str] | None = None,
+    dispatched_skills: list[str] | None = None,
 ) -> str:
     """Aggregate review results into a consolidated summary.
 
@@ -351,8 +352,10 @@ def consolidate_review_results(
     Args:
         results: List of DispatchResult from dispatched reviews.
         chapter: Chapter number being reviewed.
-        skills: Skill names aligned with *results* (attribution replaces the
-            anonymous "Review #N" labels).
+        skills: The wave's roster of skill names. Report files on disk are
+            attributed to the skill whose short name is in the file name
+            (replaces the anonymous "Review #N" labels); when
+            *dispatched_skills* is not given, results are labelled by it too.
         project_dir: Project root — when given, the audits/chapter-N-*.md
             FILES are scanned for severity markers (the actual artifacts;
             stdout is routinely empty).
@@ -361,16 +364,21 @@ def consolidate_review_results(
         invalid_reports: Report files judged invalid (input gap — spec #109
             T4b). Any failure or invalid product forbids the clean-summary
             sentence; the disclosure line names the files explicitly.
+        dispatched_skills: Skill names aligned with *results*, one per result
+            in order — the skills the wave actually dispatched. A wave
+            re-entered with some products complete dispatches fewer tasks
+            than its roster lists, so the roster cannot label its results.
 
     Returns:
         Markdown-formatted consolidation summary.
     """
     skills = skills if skills is not None else []
+    labels = dispatched_skills if dispatched_skills is not None else skills
     blocking_lines: list[str] = []
     critical_lines: list[str] = []
 
     def _label(i: int) -> str:
-        return skills[i] if i < len(skills) else f"Review #{i + 1}"
+        return labels[i] if i < len(labels) else f"Review #{i + 1}"
 
     for i, result in enumerate(results):
         if not result.success:

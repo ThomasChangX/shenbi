@@ -34,7 +34,7 @@ contract:
 
 这是条件激活的审计技能。检查蓄压-爆发模式、反转检测、爽点关键词多样性、爽点虚化（payoff < 期待）。
 
-> 激活条件：由 `genre-config.json` 的 `auditDimensions` 包含维度 15 时激活。
+> 激活条件：由 `genre-config.json` 的 `audit_dimensions` 包含维度 15 时激活。
 
 > 与 `shenbi-review-pacing` 区别：节奏审计检查"章类型序列"，本审计深入"单章内的爽点密度与质量"。
 

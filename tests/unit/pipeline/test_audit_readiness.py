@@ -138,19 +138,19 @@ def test_wave_precheck_covers_genre_circle(tmp_path: Path, monkeypatch: pytest.M
     """Roster coverage pin (plan I-4, audit-T5 C2 rewrite): a genre-circle-only
     gap must also stop the wave — hoisting the genre roster before wave-1 is
     load-bearing. Uses a REAL genre skill (`shenbi-review-era` via
-    auditDimensions.era) and asserts escalation explicitly.
+    audit_dimensions.era) and asserts escalation explicitly.
     """
     from shenbi.pipeline import chapter_loop as cl
 
     (tmp_path / "chapters").mkdir()
     (tmp_path / "chapters" / "chapter-2.md").write_text("x", encoding="utf-8")
     (tmp_path / "genre-config.json").write_text(
-        '{"auditDimensions": {"era": true}}', encoding="utf-8"
+        '{"audit_dimensions": {"era": true}}', encoding="utf-8"
     )
 
     from shenbi.pipeline.audit_layer import get_active_genre_audits as real_roster
 
-    assert "shenbi-review-era" in real_roster({"auditDimensions": {"era": True}})
+    assert "shenbi-review-era" in real_roster({"audit_dimensions": {"era": True}})
 
     def _genre_only_gap(
         project_dir: Path | str,
@@ -342,12 +342,14 @@ def test_pwi_stale_line_ref_and_chapter_gone(tmp_path: Path) -> None:
 def test_wave_precheck_skips_skills_with_products_on_disk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """audit-S8 M-2: on-disk products make the precheck skip that skill.
+    """audit-S8 M-2: the precheck skips a skill the wave will not dispatch.
 
-    The real missing_audit_reads reports gaps for an empty project, so the
-    wave must NOT escalate when every report already exists. (Serial
-    WRITE_SHARED members still dispatch by design — only the precheck is
-    under test here.)
+    The skip is the completion filter's judgement: every product the wave
+    owes the skill for this bundle is on disk and valid (the full declared
+    set is here, so the singleton wave's own products are). The real
+    missing_audit_reads reports gaps for an empty project, so the wave must
+    NOT escalate for a skill it has nothing to dispatch — serial members
+    included; only the precheck is under test here.
     """
     from shenbi.pipeline import chapter_loop as cl
     from shenbi.pipeline.audit_layer import audit_report_paths
@@ -362,8 +364,12 @@ def test_wave_precheck_skips_skills_with_products_on_disk(
         for rel in audit_report_paths(2, skill):
             f = tmp_path / rel
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text("## 判定: 通过\n", encoding="utf-8")
-    (tmp_path / "genre-config.json").write_text('{"auditDimensions": {}}', encoding="utf-8")
+            f.write_text(
+                "## 判定: 通过\n\n逐项核对如下：设定一致、人物动机成立、对白自然、"
+                "节奏在带内、与章备忘相符，未发现需要修订的问题。\n",
+                encoding="utf-8",
+            )
+    (tmp_path / "genre-config.json").write_text('{"audit_dimensions": {}}', encoding="utf-8")
 
     def _ok_results(tasks, *a: object, **kw: object) -> list[object]:
         from types import SimpleNamespace
@@ -375,6 +381,12 @@ def test_wave_precheck_skips_skills_with_products_on_disk(
     monkeypatch.setattr(
         "shenbi.pipeline.revision_router.dispatch_escalation", lambda *a, **kw: None
     )
+    # the wave gates every core/genre report (G4); keep the gate and the
+    # failed-audit retry backoff out of this precheck test.
+    monkeypatch.setattr(
+        "shenbi.pipeline.chapter_loop.run_gate_g4", lambda *a, **kw: {"status": "PASS"}
+    )
+    monkeypatch.setattr("shenbi.pipeline.chapter_loop.time.sleep", lambda *_a: None)
     # 真实 missing_audit_reads（空项目必报缺）——skip 生效才不 escalation
     cl._run_audit_wave_step(state, tmp_path, 9, cl.CHAPTER_STEPS[9], 2)
     cp = state.pending_checkpoint
@@ -449,7 +461,13 @@ def test_wave_precheck_passes_bundle_to_missing_reads(
     monkeypatch.setattr(
         "shenbi.pipeline.revision_router.dispatch_escalation", lambda *a, **kw: None
     )
-    (tmp_path / "genre-config.json").write_text('{"auditDimensions": {}}', encoding="utf-8")
+    # the wave gates every core/genre report (G4); keep the gate and the
+    # failed-audit retry backoff out of this precheck test.
+    monkeypatch.setattr(
+        "shenbi.pipeline.chapter_loop.run_gate_g4", lambda *a, **kw: {"status": "PASS"}
+    )
+    monkeypatch.setattr("shenbi.pipeline.chapter_loop.time.sleep", lambda *_a: None)
+    (tmp_path / "genre-config.json").write_text('{"audit_dimensions": {}}', encoding="utf-8")
     (tmp_path / "outline").mkdir()
     (tmp_path / "outline" / "volume_map.md").write_text("## 第1卷（第 1-4 章）\n", encoding="utf-8")
     state, _ct = _wave_state(tmp_path)

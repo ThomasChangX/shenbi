@@ -42,6 +42,8 @@ lint:
     uv run python tools/lint_bare_subprocess_json.py
     uv run python tools/check_severity_vocab.py
     uv run python tools/lint_repo_consistency.py
+    uv run python tools/lint_glossary_terms.py
+    uv run python tools/lint_consistency_guards.py
     uv run python tools/lint_key_reconciliation.py --strict
     uv run python tools/lint_decisions_sources.py
     uv run python tools/lint_truth_format_single_source.py

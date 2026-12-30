@@ -329,7 +329,9 @@ class TestFullChapterSequence:
         #  revision is skipped with NO_REVISION route).
         assert chapter_succeeds.dispatch.call_count == 4
         assert chapter_succeeds.serial_disp.call_count == 1
-        assert chapter_succeeds.g4.call_count == 5  # spec #72: +scene-split per-chapter G4.cd
+        # spec #72: +scene-split per-chapter G4.cd; +the six core audit
+        # reports the audit wave gates itself.
+        assert chapter_succeeds.g4.call_count == 11
         # G3 is not called in the parallel-dispatch audit path.
         assert chapter_succeeds.g3.call_count == 0
         # Parallel dispatch called once (wave 1).
@@ -467,22 +469,29 @@ class TestAuditCircleAndRevisionRouting:
             if step.is_audit:
                 assert step.skill in cs.steps_done
 
-    def test_audit_g4_paths_use_audits_dir(
+    def test_audit_wave_g4_covers_every_core_report(
         self, chapter_state: PipelineState, chapter_succeeds, tmp_path: Path
     ) -> None:
-        """G4 validates audit reports at audits/chapter-1-{skill}.md.
+        """G4 validates every core audit's report files in the audit wave.
 
-        With parallel dispatch, all audits are dispatched in parallel waves;
-        G4 is only called for dispatched steps (planning, drafting, lifecycle,
-        settling), not for individual audit steps.
+        The wave dispatches all six audits itself, so their reports never
+        reach the serial step's G4; the wave runs the gate over each skill's
+        leader-chapter report paths and names the chapter and phase, which
+        is what records the verdict in the gate manifest.
         """
+        from shenbi.pipeline.audit_layer import audit_report_paths
+
         _drive_three_segments(chapter_state, tmp_path)
-        audit_files: list[str] = []
+        gated: dict[str, list[list[str]]] = {}
         for call in chapter_succeeds.g4.call_args_list:
             files = call[0][1]
-            audit_files.extend(f for f in files if "audits/" in f)
-        # No G4 calls for audits in parallel dispatch path.
-        assert len(audit_files) == 0
+            if call.kwargs.get("phase") == "chapter_loop" and any("audits/" in f for f in files):
+                gated.setdefault(call[0][0], []).append(files)
+        for step in CHAPTER_STEPS:
+            if step.is_audit:
+                assert gated.get(step.skill) == [
+                    [p for p in audit_report_paths(1, step.skill) if "chapter-1-" in p]
+                ], step.skill
 
     def test_revision_routing_runs_after_resonance(
         self, chapter_state: PipelineState, chapter_succeeds, tmp_path: Path

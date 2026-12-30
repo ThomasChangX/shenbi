@@ -8,7 +8,7 @@ A finished chapter has just been written and needs its positive resonance score.
 - `tests/fixtures/chapter-7-example.md` — the finished chapter prose (with POST_WRITE_SELF_CHECK)
 - `tests/fixtures/chapter-plan-example.md` — the chapter plan; for this test it declares `chapter_role: 推进`
 - `tests/fixtures/style-profile-example.md` — the voice_fingerprint / sentence_rhythm the prose is scored against
-- `tests/fixtures/genre-config-example.json` — genre config (tropeInventory, fatigue words)
+- `tests/fixtures/genre-config-example.json` — genre config (trope_inventory, fatigue words)
 - `tests/fixtures/calibration/resonance/**/*.md` — the high/mid/low anchors for 情感落地 / 场景临场感 / 文笔质感 / 读者回报
 
 ## Agent Task

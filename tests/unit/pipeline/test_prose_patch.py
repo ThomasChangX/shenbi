@@ -51,3 +51,27 @@ def test_idempotent_reapplication() -> None:
 def test_no_markers_all_unmatched() -> None:
     res = apply_scene_replacements("# 无场景章\n正文", [ScenePatch(1, "x")])
     assert res.unmatched == ("场景1",)
+
+
+#: 生产形的章尾：POST_WRITE_SELF_CHECK 节包在 META 块里。
+META_TAIL = "<!--META-BEGIN-->\n## POST_WRITE_SELF_CHECK\n\n- y\n<!--META-END-->\n"
+
+
+def test_replacing_last_scene_keeps_trailing_meta_block() -> None:
+    chapter = (
+        "# 第9章\n\n<!--SCENE-->\n场景一原文甲。\n<!--SCENE-->\n场景二原文乙。\n\n" + META_TAIL
+    )
+    patch = [ScenePatch(2, "替换后的场景二。")]
+    res = apply_scene_replacements(chapter, patch)
+    assert res.unmatched == ()
+    assert "替换后的场景二。" in res.new_text and "场景二原文乙。" not in res.new_text
+    assert "场景一原文甲。" in res.new_text  # 未列场景不动
+    assert res.new_text.endswith(META_TAIL)  # 尾部元数据块原样保留
+    assert apply_scene_replacements(res.new_text, patch).new_text == res.new_text  # 幂等
+
+
+def test_replacing_last_scene_keeps_bare_post_section() -> None:
+    res = apply_scene_replacements(CHAPTER, [ScenePatch(3, "替换后的场景三。")])
+    assert res.unmatched == ()
+    assert "替换后的场景三。" in res.new_text and "场景三原文丙。" not in res.new_text
+    assert res.new_text.endswith("\n\n## POST_WRITE_SELF_CHECK\n\n- y\n")

@@ -477,26 +477,26 @@ def _load_genre_config(project_dir: Path) -> dict[str, Any]:
 def _extract_ai_blacklist(genre_config: dict[str, Any]) -> list[str]:
     """Extract flattened AI fatigue word blacklist from genre config.
 
-    Collects all words from ``fatigueWords.禁用`` and ``fatigueWords.慎用``.
+    Collects all words from ``fatigue_words.forbidden`` and ``fatigue_words.caution``.
     Returns empty list when genre config is missing or has no fatigue words.
     """
-    fw = genre_config.get("fatigueWords", {})
+    fw = genre_config.get("fatigue_words", {})
     if not isinstance(fw, dict):
         return []
     blacklist: list[str] = []
-    blacklist.extend(fw.get("禁用", []))
-    blacklist.extend(fw.get("慎用", []))
+    blacklist.extend(fw.get("forbidden", []))
+    blacklist.extend(fw.get("caution", []))
     return list(dict.fromkeys(blacklist))  # deduplicate, preserve order
 
 
 def _extract_fatigue_warnings(genre_config: dict[str, Any]) -> dict[str, Any]:
     """Extract the full fatigue words structure from genre config.
 
-    Returns the complete ``fatigueWords`` dict (with 禁用, 慎用, 替换建议)
+    Returns the complete ``fatigue_words`` dict (with forbidden, caution, replacements)
     so reviewers can use the replacement suggestions. Returns empty dict
     when missing.
     """
-    fw = genre_config.get("fatigueWords", {})
+    fw = genre_config.get("fatigue_words", {})
     return fw if isinstance(fw, dict) else {}
 
 

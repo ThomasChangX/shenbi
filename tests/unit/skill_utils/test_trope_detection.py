@@ -72,7 +72,7 @@ def test_trope_overuse_boundary_is_strict_greater() -> None:
     assert trope_overuse(4, t) is True
 
 
-FIXTURE = "tests/fixtures/trope-inventory-example.json"  # F787: genre-config-example is now a verbatim upstream copy with no tropeInventory
+FIXTURE = "tests/fixtures/trope-inventory-example.json"  # F787: genre-config-example is now a verbatim upstream copy with no trope_inventory
 
 
 def test_load_trope_inventory_reads_fixture() -> None:
@@ -86,12 +86,12 @@ def test_load_trope_inventory_reads_fixture() -> None:
 
 
 def test_main_cli_outputs_json(tmp_path, capsys, monkeypatch) -> None:
-    """main() loads --config tropeInventory and --beats-file, prints JSON."""
+    """main() loads --config trope_inventory and --beats-file, prints JSON."""
     config = tmp_path / "genre.json"
     config.write_text(
         json.dumps(
             {
-                "tropeInventory": [
+                "trope_inventory": [
                     {
                         "trope": "天降系统",
                         "signatures": ["系统面板", "任务奖励"],
@@ -129,7 +129,7 @@ def test_main_cli_outputs_json(tmp_path, capsys, monkeypatch) -> None:
 # ===========================================================================
 #
 # These exercise the full ``load_trope_inventory`` → ``match_all`` path against
-# the real ``genre-config-example.json`` tropeInventory with beats that do / do
+# the real ``genre-config-example.json`` trope_inventory with beats that do / do
 # not over-trigger a trope, asserting hits are correct, ``overuse_threshold``
 # flags fire, and the report carries the actionable ``rewrite_hint``.
 

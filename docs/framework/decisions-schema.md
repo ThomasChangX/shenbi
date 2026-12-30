@@ -92,6 +92,27 @@ source of truth for the schema.
 | `adjustments[]` (any) | **REQUIRED** |
 | rationale present | ≤100 chars |
 
+## Revision Decisions Sidecar (`shenbi-revision-decisions-v1`)
+
+`chapters/chapter-N-revision-decisions.json` uses a dedicated strict schema
+(`RevisionDecisionsDoc` in `src/shenbi/contracts/schemas/decisions.py`,
+`extra="forbid"`) validated identically by both G2 and G4:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `$schema` | string | yes | Must be `shenbi-revision-decisions-v1` |
+| `skill` | string | yes | `shenbi-chapter-revision` |
+| `chapter` | int \| null | optional | Chapter number |
+| `produced_at` | string | yes | UTC ISO 8601 timestamp (`now_iso()`) |
+| `severity` | `SeverityLevel` \| null | no | `low` / `medium` / `high` |
+| `mode` | `RevisionMode` \| null | no | `spot-fix` / `regenerate` / `constrained-regenerate` / `reconstruction` / `no-revision` |
+| `status` | `RevisionStatus` \| null | no | `preserved` / `skipped` / `delegated` / `reconstructed_from_cross_source_evidence` |
+| `selections` | array | no | Selection decisions (`Selection`) |
+| `adjustments` | array | no | Revision adjustments (`Adjustment`, every entry requires `rationale` 20–100 chars) |
+| `budget` | object \| null | no | Context budget tracking (`Budget`) |
+| `preservation_check` | object \| null | no | Structured preservation check block |
+| `acceptance` | object \| null | no | Revision acceptance metadata |
+
 ## Per-Skill Differences
 
 | Skill | selections targets | adjustments type |
