@@ -313,31 +313,31 @@ _CHILD_TIMEOUT_S = 45.0
 
 #: The child pytest's reporter, written next to the private database copy. It
 #: has the child say so itself which profile it ran under and where its
-#: database was, as the child's own pytest and Hypothesis see them, and that
-#: the committed examples were actually replayed (a passing replay deletes
-#: each replayed entry from the primary and secondary databases).
+#: database was, as the child's own pytest and Hypothesis see them, and how
+#: many database files were left when the test's call phase ended: after the
+#: replay consumed the entries and before the module guard restores them.
 _REPORTER = '''\
 import json
 from pathlib import Path
 
 from hypothesis import settings
-from hypothesis.database import DirectoryBasedExampleDatabase
 
-_REPLAY_DELETES = 0
-_DELETE = DirectoryBasedExampleDatabase.delete
+_FILES_AT_CALL = None
 
 
-def _counting_delete(self, key, value):
-    global _REPLAY_DELETES
-    _REPLAY_DELETES += 1
-    return _DELETE(self, key, value)
-
-
-DirectoryBasedExampleDatabase.delete = _counting_delete
+def pytest_runtest_logreport(report):
+    """How many database files were left when the test's call phase ended."""
+    global _FILES_AT_CALL
+    if report.when != "call":
+        return
+    database = getattr(settings.default, "database", None)
+    path = getattr(database, "path", None)
+    if path is not None:
+        _FILES_AT_CALL = sum(1 for p in Path(path).rglob("*") if p.is_file())
 
 
 def pytest_sessionfinish(session, exitstatus):
-    """The child's last word: the profile, database and replay it ran with."""
+    """The child's last word: profile, database and replay consumption."""
     database = getattr(settings.default, "database", None)
     path = getattr(database, "path", None)
     Path(__file__).with_name("session.json").write_text(
@@ -346,7 +346,7 @@ def pytest_sessionfinish(session, exitstatus):
                 "profile": settings.get_current_profile_name(),
                 "profile_option": session.config.getoption("hypothesis_profile"),
                 "database": None if path is None else str(path),
-                "replay_deletes": _REPLAY_DELETES,
+                "files_at_call": _FILES_AT_CALL,
             }
         ),
         encoding="utf-8",
@@ -377,19 +377,21 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
     another budget and deadline than the run it stands in for. So the child
     reports both, and both are checked. An empty copy would prove nothing
     either; when the database is this checkout's own and held no examples,
-    that is a failure, not a skip — except in a distributed run that may
-    replace a crashed worker, whose replacement imports this module late.
-    Only a database the operator pointed Hypothesis at, or such a late
-    import, may be empty.
+    that is a failure only when ``--max-worker-restart=0`` forbids replacing
+    a crashed worker; an unset or positive option may import this module late
+    in a replacement worker, and a database the operator pointed Hypothesis
+    at may be empty.
     """
     if _EXAMPLES is None:
         pytest.skip("settings.database is not kept on disk in this session")
     if not _entries(_AS_IMPORTED):
-        if _is_checkout_database(request) and not _worker_restart_allowed(request.config):
-            pytest.fail(
-                f"{_EXAMPLES} is this checkout's example database and held no examples when "
-                "pytest imported this module: the guard has nothing to put back"
-            )
+        if _is_checkout_database(request):
+            max_restarts = request.config.getoption("maxworkerrestart", default=None)
+            if max_restarts is not None and int(max_restarts) == 0:
+                pytest.fail(
+                    f"{_EXAMPLES} is this checkout's example database and held no examples when "
+                    "pytest imported this module: the guard has nothing to put back"
+                )
         pytest.skip(f"{_EXAMPLES} held no examples when pytest imported this module")
     home = tmp_path / ("storage" if by_variable else ".hypothesis")
     examples = home / "examples"
@@ -455,10 +457,13 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
     assert session["profile_option"] == profile, session
     assert session["database"] is not None, session
     assert Path(str(session["database"])).resolve() == examples.resolve(), session
-    replay_deletes = session["replay_deletes"]
-    assert isinstance(replay_deletes, int) and replay_deletes > 0, (
-        f"the child replayed no committed example: {session}"
-    )
+    files_at_call = session["files_at_call"]
+    assert isinstance(files_at_call, int), session
+    # The child passed, so the replayed entries were not INTERESTING and the
+    # replay consumed them; the call phase ends before the module guard puts
+    # them back. If the property test's source drifted, no seeded entry is
+    # found under the new key and nothing is consumed.
+    assert files_at_call < len(seeded), session
     assert _snapshot_examples(examples) == seeded
 
 
