@@ -4,8 +4,9 @@ A core audit whose report fails its gate owes exactly one re-dispatch for the
 chapter. The wave holds its cursor, the re-dispatch prompt carries the report's
 ``must_fix``, and the attempt is charged to the audit step's durable retry
 budget. A FAIL of that re-dispatch escalates through the serial step's path;
-after the escalation the audit is never dispatched again. A WARN on it accepts
-the report and settles the re-dispatch. PASS, WARN, the genre circle and the
+after the escalation the audit is not dispatched again unless a reject with
+feedback re-arms it as a redo for one re-dispatch. A WARN on it accepts the
+report and settles the re-dispatch. PASS, WARN, the genre circle and the
 boundary circle keep their behaviour: a verdict other than PASS is disclosed
 and the cursor moves on.
 """
@@ -28,7 +29,12 @@ from shenbi.pipeline import dispatch_helper
 from shenbi.pipeline.audit_layer import chapter_output_paths
 from shenbi.pipeline.crash_recovery import reset_emergency_state
 from shenbi.pipeline.dispatch_helper import DispatchResult
-from shenbi.pipeline.machine import clear_checkpoint, load_state, save_state
+from shenbi.pipeline.machine import (
+    clear_checkpoint,
+    is_at_checkpoint,
+    load_state,
+    save_state,
+)
 from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
 
 LEADER = 7
@@ -169,6 +175,7 @@ class _FakeDispatch:
     chapters: tuple[int, ...]
     reports: dict[str, str] = field(default_factory=dict)
     failures: frozenset[str] = frozenset()
+    failure: DispatchResult | None = None
     calls: list[tuple[str, str]] = field(default_factory=list)
 
     @property
@@ -183,7 +190,7 @@ class _FakeDispatch:
         project_dir = Path(str(args[1] if len(args) > 1 else kwargs["project_dir"]))
         self.calls.append((skill, str(kwargs.get("prompt", ""))))
         if skill in self.failures:
-            return DispatchResult(False, -1, "", "api down")
+            return self.failure or DispatchResult(False, -1, "", "api down")
         if skill == PATTERN:
             _land_pattern_products(project_dir, self.chapters[0])
         else:
@@ -288,8 +295,10 @@ def _enter_wave(
     real_gate: bool = False,
     reports: dict[str, str] | None = None,
     failures: frozenset[str] = frozenset(),
+    failure: DispatchResult | None = None,
     boundary_gate: _Gate | None = None,
     missing_reads: Callable[..., list[str]] | None = _no_gap,
+    orchestrate: bool = False,
 ) -> _Wave:
     """Enter the audit wave through the public entry with every boundary that
     leaves the process stubbed.
@@ -305,10 +314,13 @@ def _enter_wave(
         state = PipelineState.default(str(tmp_path))
         state.chapter_loop.current_chapter = chapter
         state.chapter_loop.step_index = FIRST_AUDIT
+    if orchestrate:
+        state.phase = PipelinePhase.CHAPTER_LOOP
     wave = _FakeDispatch(
         chapters=tuple(cl.bundle_chapters(tmp_path, chapter)),
         reports=reports or {},
         failures=failures,
+        failure=failure,
     )
     boundary = _FakeDispatch(chapters=(chapter,), reports=reports or {})
     gate = gate or _Gate()
@@ -328,7 +340,13 @@ def _enter_wave(
     monkeypatch.setattr(cl, "dispatch_escalation", escalations)
     monkeypatch.setattr("shenbi.pipeline.revision_router.dispatch_escalation", escalations)
     with capture_logs() as logs:
-        reached = cl.run_chapter_step(state, tmp_path)
+        if orchestrate:
+            from shenbi.orchestration.checkpoint_flow import orchestrate_to_checkpoint
+
+            orchestrate_to_checkpoint(state, tmp_path)
+            reached = is_at_checkpoint(state)
+        else:
+            reached = cl.run_chapter_step(state, tmp_path)
     return _Wave(
         state=state,
         reached=reached,
@@ -904,3 +922,120 @@ def test_two_failed_audits_share_one_escalation_with_both_failure_details(
     assert third.wave.skills == []
     assert third.checkpoint is CheckpointType.ESCALATION
     assert len(third.escalations.calls) == 1
+
+
+def test_multi_audit_escalation_logs_each_audits_attempt_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two audits that both fail their corrective re-dispatch log one
+    escalation event carrying each audit's own attempt count, not the call
+    site's placeholder zero.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(
+        tmp_path,
+        monkeypatch,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
+    )
+    second = _reenter(
+        tmp_path,
+        monkeypatch,
+        previous=first,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
+    )
+
+    events = [e for e in second.logs if e.get("event") == "chapter_step_escalation"]
+    assert len(events) == 1
+    assert events[0]["skills"] == [CRAFT, SENSITIVITY]
+    assert events[0]["attempts"] == [2, 2]
+
+
+def test_dispatch_failure_escalation_carries_the_failed_audit_and_routes_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A core audit whose dispatch keeps failing escalates through
+    _handle_failure's retry-exhausted branch. The checkpoint names that audit
+    and a reject with feedback lands in its own retry-feedback key.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    for rel in chapter_output_paths(LEADER, CRAFT):
+        (project / rel).unlink()
+    state = PipelineState.default(str(tmp_path))
+    state.config.max_audit_retries = 5
+    state.chapter_loop.current_chapter = LEADER
+    state.chapter_loop.step_index = FIRST_AUDIT
+
+    first = _enter_wave(tmp_path, monkeypatch, state=state, failures=frozenset({CRAFT}))
+    assert first.checkpoint is CheckpointType.NONE
+    second = _reenter(tmp_path, monkeypatch, previous=first, failures=frozenset({CRAFT}))
+    assert second.checkpoint is CheckpointType.NONE
+    third = _reenter(tmp_path, monkeypatch, previous=second, failures=frozenset({CRAFT}))
+
+    assert third.checkpoint is CheckpointType.ESCALATION
+    assert third.state.pending_checkpoint.failed_skills == [CRAFT]
+
+    feedback = "人审反馈：craft 的派发重新跑一遍。"
+    rejected = _reject_with_feedback(project, third.state, feedback)
+
+    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+    assert rejected.get_retry_feedback(f"ch{LEADER}-{CORE_SKILLS[0]}") is None
+
+
+def test_deterministic_dispatch_failure_escalation_carries_the_failed_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deterministic dispatch failure escalates on its first entry through
+    _handle_failure's zero-retry branch; the checkpoint still names the failed
+    audit and a reject routes feedback to its own key.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    for rel in chapter_output_paths(LEADER, CRAFT):
+        (project / rel).unlink()
+
+    wave = _enter_wave(
+        tmp_path,
+        monkeypatch,
+        failures=frozenset({CRAFT}),
+        failure=DispatchResult(False, 2, "", "validation failed"),
+    )
+
+    assert wave.checkpoint is CheckpointType.ESCALATION
+    assert wave.state.pending_checkpoint.failed_skills == [CRAFT]
+
+    feedback = "人审反馈：craft 的输出不符合校验，请修正后重跑。"
+    rejected = _reject_with_feedback(project, wave.state, feedback)
+
+    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+    assert rejected.get_retry_feedback(f"ch{LEADER}-{CORE_SKILLS[0]}") is None
+
+
+def test_retry_budget_exhaustion_carries_the_failed_audit_and_routes_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A core audit whose dispatch failures exhaust the durable retry budget
+    still names that audit on the RetryExhaustedError checkpoint, so a reject
+    with feedback reaches its own key instead of the first audit step's.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    for rel in chapter_output_paths(LEADER, CRAFT):
+        (project / rel).unlink()
+
+    wave = _enter_wave(
+        tmp_path,
+        monkeypatch,
+        failures=frozenset({CRAFT}),
+        orchestrate=True,
+    )
+
+    assert wave.checkpoint is CheckpointType.ESCALATION
+    assert wave.state.pending_checkpoint.failed_skills == [CRAFT]
+
+    feedback = "人审反馈：craft 的预算用尽了，请按反馈重做。"
+    rejected = _reject_with_feedback(project, wave.state, feedback)
+
+    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+    assert rejected.get_retry_feedback(f"ch{LEADER}-{CORE_SKILLS[0]}") is None

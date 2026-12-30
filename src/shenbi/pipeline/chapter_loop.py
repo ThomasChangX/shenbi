@@ -2202,6 +2202,8 @@ def _handle_failure(
 
     from shenbi.pipeline.error_handler import handle_dispatch_failure
 
+    _failed_skills = [step.skill] if step.is_audit else None
+
     # C33 R1/R2 (F533, spec #47): deterministic failures zero-retry — route
     # straight to escalation instead of burning retry attempts.
     _deterministic = failure_class is not None and failure_class is not FailureClass.TRANSIENT
@@ -2212,7 +2214,15 @@ def _handle_failure(
             skill=step.skill,
             failure_class=failure_class.value if failure_class else None,
         )
-        return _escalate_step_failure(state, step, chapter, failure, count, project_dir)
+        return _escalate_step_failure(
+            state,
+            step,
+            chapter,
+            failure,
+            project_dir,
+            count,
+            failed_skills=_failed_skills,
+        )
 
     if handle_dispatch_failure(state, step.skill, count):
         # C33 R2 (T510): serial-layer backoff with jitter — reuse the
@@ -2232,7 +2242,15 @@ def _handle_failure(
         )
         return False
     # Retries exhausted: dispatch escalation-review first, then set checkpoint.
-    return _escalate_step_failure(state, step, chapter, failure, count, project_dir)
+    return _escalate_step_failure(
+        state,
+        step,
+        chapter,
+        failure,
+        project_dir,
+        count,
+        failed_skills=_failed_skills,
+    )
 
 
 def _escalate_step_failure(
@@ -2240,8 +2258,8 @@ def _escalate_step_failure(
     step: ChapterStep,
     chapter: int,
     failure: str,
-    count: int,
     project_dir: Path | str,
+    count: int | None = None,
     *,
     failed_skills: list[str] | None = None,
     failed_audits: list[tuple[ChapterStep, list[str]]] | None = None,
@@ -2290,16 +2308,20 @@ def _escalate_step_failure(
             skill=_counted[0][0].skill,
             skills=_skills,
             failure=failure,
-            attempts=count,
+            attempts=[_attempts for _, _attempts, _ in _counted],
+            attempts_by_skill={
+                _failed_step.skill: _attempts for _failed_step, _attempts, _ in _counted
+            },
         )
         _checkpoint_context = (
             f"{_review_context}. See audits/escalation-{chapter}-report.md for analysis."
         )
     else:
+        _count = count if count is not None else state.increment_retry(chapter, step.skill)
         dispatch_escalation(
             project_dir,
             chapter,
-            context=f"Chapter {chapter} step {step.step_num} ({step.skill}) failed after {count} {failure} attempts",
+            context=f"Chapter {chapter} step {step.step_num} ({step.skill}) failed after {_count} {failure} attempts",
             details=state.get_retry_feedback(_retry_key(chapter, step.skill))
             or state.get_retry_feedback(f"ch{chapter}-{step.skill}"),
             failing_skill=step.skill,
@@ -2310,11 +2332,11 @@ def _escalate_step_failure(
             step=step.step_num,
             skill=step.skill,
             failure=failure,
-            attempts=count,
+            attempts=_count,
         )
         _checkpoint_context = (
             f"Chapter {chapter} step {step.step_num} ({step.skill}) "
-            f"failed after {count} {failure} attempts. "
+            f"failed after {_count} {failure} attempts. "
             f"See audits/escalation-{chapter}-report.md for analysis."
         )
     set_checkpoint(
@@ -4727,8 +4749,10 @@ def _run_audit_wave_step(
     # task stays undone and the cursor stays on the wave, so the next entry
     # re-dispatches it with that feedback, charged to the step's durable
     # retry budget. A FAIL of that re-dispatch escalates instead, and the
-    # audit is never dispatched again for the chapter. A WARN on the report of
-    # that re-dispatch accepts the report and settles the re-dispatch.
+    # audit is not dispatched again for the chapter unless a reject with
+    # feedback re-arms it as a redo (the next entry then re-dispatches it
+    # once with that feedback). A WARN on the report of that re-dispatch
+    # accepts the report and settles the re-dispatch.
     _g4_held: list[tuple[ChapterStep, list[str]]] = []
     _g4_escalations: list[tuple[ChapterStep, list[str]]] = []
     for task in core_tasks + genre_tasks:
@@ -4776,8 +4800,10 @@ def _run_audit_wave_step(
         _step = next(s for s in CHAPTER_STEPS if s.skill == task.skill)
         if _g4_redispatch_phase(state, chapter, task.skill) is not None:
             # The corrective re-dispatch failed too — or its escalation is
-            # resolved and the report on disk still fails: escalate, never
-            # re-dispatch.
+            # resolved and the report on disk still fails: escalate instead
+            # of re-dispatching. A reject with feedback moves the audit back
+            # to owed, so the next entry re-dispatches it once with that
+            # feedback.
             _mark_g4_redispatch(state, chapter, task.skill, "spent")
             _g4_escalations.append((_step, list(_hard)))
             continue
@@ -4857,8 +4883,8 @@ def _run_audit_wave_step(
             _escalated_step,
             chapter,
             "g4",
-            state.increment_retry(chapter, _escalated_step.skill),
             project_dir,
+            state.increment_retry(chapter, _escalated_step.skill),
             failed_skills=[_escalated_step.skill],
         )
     if _g4_escalations:
@@ -4867,7 +4893,6 @@ def _run_audit_wave_step(
             _g4_escalations[0][0],
             chapter,
             "g4",
-            0,
             project_dir,
             failed_audits=_g4_escalations,
         )

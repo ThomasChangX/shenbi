@@ -804,11 +804,28 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
             if state.phase == PipelinePhase.CHAPTER_LOOP
             else None
         )
+        failed_skills = list(exc.context.get("failed_skills") or [])
+        if not failed_skills and esc_chapter is not None:
+            # Fallback for a RetryExhaustedError raised without the skill in
+            # hand: the audit whose durable budget overflowed is the one that
+            # spent more than the ceiling for this chapter.
+            from shenbi.pipeline.chapter_loop import CHAPTER_STEPS
+
+            audit_skills = {s.skill for s in CHAPTER_STEPS if s.is_audit}
+            prefix = f"ch{esc_chapter}-"
+            failed_skills = sorted(
+                key[len(prefix) :]
+                for key, consumed in state.chapter_loop.retry_budget_consumed.items()
+                if key.startswith(prefix)
+                and key[len(prefix) :] in audit_skills
+                and consumed > state.config.max_audit_retries
+            )
         set_checkpoint(
             state,
             CheckpointType.ESCALATION,
             chapter=esc_chapter,
             context=f"Retry budget exhausted: {exc}",
+            failed_skills=failed_skills,
         )
     except DriftEscalationError as exc:
         # R4 (F620): ESCALATE must persist as a resumable ESCALATION checkpoint
