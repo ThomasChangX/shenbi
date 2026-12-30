@@ -240,11 +240,51 @@ def _is_checkout_database(request: pytest.FixtureRequest) -> bool:
     return _EXAMPLES is not None and _EXAMPLES.resolve() == committed.resolve()
 
 
+#: The committed example database under ``.hypothesis/examples`` (from commit
+#: 534fac35): each key directory and how many example files it holds. The
+#: key-index directory has two entries, the property test's primary database
+#: one counterexample, and its secondary database 25 covering examples.
+_COMMITTED_EXAMPLES: dict[str, int] = {
+    "04e6b3400353b141": 2,
+    "08d728237525ab4e": 1,
+    "a3c9641130eb7cd9": 25,
+}
+
+
+def _example_manifest(snapshot: dict[Path, bytes]) -> dict[str, int]:
+    """Key directory name -> number of example files in a snapshot."""
+    counts: dict[str, int] = {}
+    for path in _entries(snapshot):
+        key_dir = path.parent.name
+        counts[key_dir] = counts.get(key_dir, 0) + 1
+    return counts
+
+
+def _worker_restart_allowed(config: pytest.Config) -> bool:
+    """Whether this pytest run may replace a crashed xdist worker.
+
+    pytest-xdist 3.8.0's own rule for ``--max-worker-restart``: the given
+    value when set (zero disables restarts), otherwise ``numprocesses * 4``
+    when distributing, otherwise no restart. Only a replacement worker imports
+    this module after another worker has already replayed the examples away.
+    A worker does not keep ``numprocesses`` in its options; it is identified
+    by ``workerinput``.
+    """
+    max_restarts = config.getoption("maxworkerrestart", default=None)
+    if max_restarts is not None:
+        return int(max_restarts) > 0
+    return bool(config.getoption("numprocesses", default=None)) or bool(
+        getattr(config, "workerinput", None)
+    )
+
+
 def test_the_guard_watches_the_database_hypothesis_hands_the_property_test(
     request: pytest.FixtureRequest,
 ) -> None:
     """One rule for where the example database is, and it is Hypothesis's; and
-    when that is this checkout's own database, it held examples at import.
+    when that is this checkout's own database, it held the committed examples
+    at import (unless a distributed run may import late in a replacement
+    worker).
 
     The guard asks ``settings.database`` where that is. A path derived from
     this file instead parts ways with it whenever pytest runs from another
@@ -255,9 +295,11 @@ def test_the_guard_watches_the_database_hypothesis_hands_the_property_test(
     from slipping through that skip.
     """
     assert _examples_dir() == _EXAMPLES
-    if _is_checkout_database(request):
-        assert _entries(_AS_IMPORTED), (
-            f"{_EXAMPLES} held no examples when pytest imported this module"
+    if _is_checkout_database(request) and not _worker_restart_allowed(request.config):
+        manifest = _example_manifest(_AS_IMPORTED)
+        assert manifest == _COMMITTED_EXAMPLES, (
+            f"{_EXAMPLES} held {manifest} when pytest imported this module, "
+            f"not the committed {_COMMITTED_EXAMPLES}"
         )
 
 
@@ -271,16 +313,31 @@ _CHILD_TIMEOUT_S = 45.0
 
 #: The child pytest's reporter, written next to the private database copy. It
 #: has the child say so itself which profile it ran under and where its
-#: database was, as the child's own pytest and Hypothesis see them.
+#: database was, as the child's own pytest and Hypothesis see them, and that
+#: the committed examples were actually replayed (a passing replay deletes
+#: each replayed entry from the primary and secondary databases).
 _REPORTER = '''\
 import json
 from pathlib import Path
 
 from hypothesis import settings
+from hypothesis.database import DirectoryBasedExampleDatabase
+
+_REPLAY_DELETES = 0
+_DELETE = DirectoryBasedExampleDatabase.delete
+
+
+def _counting_delete(self, key, value):
+    global _REPLAY_DELETES
+    _REPLAY_DELETES += 1
+    return _DELETE(self, key, value)
+
+
+DirectoryBasedExampleDatabase.delete = _counting_delete
 
 
 def pytest_sessionfinish(session, exitstatus):
-    """The child's last word: the profile and the database it ran with."""
+    """The child's last word: the profile, database and replay it ran with."""
     database = getattr(settings.default, "database", None)
     path = getattr(database, "path", None)
     Path(__file__).with_name("session.json").write_text(
@@ -289,6 +346,7 @@ def pytest_sessionfinish(session, exitstatus):
                 "profile": settings.get_current_profile_name(),
                 "profile_option": session.config.getoption("hypothesis_profile"),
                 "database": None if path is None else str(path),
+                "replay_deletes": _REPLAY_DELETES,
             }
         ),
         encoding="utf-8",
@@ -319,13 +377,15 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
     another budget and deadline than the run it stands in for. So the child
     reports both, and both are checked. An empty copy would prove nothing
     either; when the database is this checkout's own and held no examples,
-    that is a failure, not a skip — only a database the operator pointed
-    Hypothesis at may be empty.
+    that is a failure, not a skip — except in a distributed run that may
+    replace a crashed worker, whose replacement imports this module late.
+    Only a database the operator pointed Hypothesis at, or such a late
+    import, may be empty.
     """
     if _EXAMPLES is None:
         pytest.skip("settings.database is not kept on disk in this session")
     if not _entries(_AS_IMPORTED):
-        if _is_checkout_database(request):
+        if _is_checkout_database(request) and not _worker_restart_allowed(request.config):
             pytest.fail(
                 f"{_EXAMPLES} is this checkout's example database and held no examples when "
                 "pytest imported this module: the guard has nothing to put back"
@@ -395,6 +455,10 @@ def test_a_pytest_run_of_the_property_test_leaves_the_example_database_as_it_fou
     assert session["profile_option"] == profile, session
     assert session["database"] is not None, session
     assert Path(str(session["database"])).resolve() == examples.resolve(), session
+    replay_deletes = session["replay_deletes"]
+    assert isinstance(replay_deletes, int) and replay_deletes > 0, (
+        f"the child replayed no committed example: {session}"
+    )
     assert _snapshot_examples(examples) == seeded
 
 
