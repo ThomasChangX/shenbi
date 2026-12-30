@@ -87,6 +87,10 @@ class CheckpointData:
     context: str | None = None
     options: list[str] = field(default_factory=list)
     created_at: str | None = None
+    #: Skills whose failures raised this checkpoint. An audit-wave escalation
+    #: carries every failed audit here so reject feedback routes to their
+    #: retry-feedback keys rather than the cursor's first step.
+    failed_skills: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -410,6 +414,7 @@ class PipelineState:
                 "context": self.pending_checkpoint.context,
                 "options": self.pending_checkpoint.options,
                 "created_at": self.pending_checkpoint.created_at,
+                "failed_skills": self.pending_checkpoint.failed_skills,
             },
             "checkpoint_history": self.checkpoint_history,
             "closure_step": self.closure_step,
@@ -496,6 +501,7 @@ class PipelineState:
                 context=cp_data.get("context"),
                 options=cp_data.get("options", []),
                 created_at=cp_data.get("created_at"),
+                failed_skills=list(cp_data.get("failed_skills", [])),
             ),
             pending_re_dispatches=data.get("pending_re_dispatches", []),
             checkpoint_history=data.get("checkpoint_history", []),

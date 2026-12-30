@@ -23,12 +23,13 @@ from structlog.testing import capture_logs
 
 import shenbi.pipeline.chapter_loop as cl
 import shenbi.pipeline.parallel_dispatch as pd
+from shenbi.orchestration.checkpoint_flow import review_checkpoint
 from shenbi.pipeline import dispatch_helper
 from shenbi.pipeline.audit_layer import chapter_output_paths
 from shenbi.pipeline.crash_recovery import reset_emergency_state
 from shenbi.pipeline.dispatch_helper import DispatchResult
-from shenbi.pipeline.machine import clear_checkpoint
-from shenbi.pipeline.state import CheckpointType, PipelineState, ReviewDecision
+from shenbi.pipeline.machine import clear_checkpoint, load_state, save_state
+from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
 
 LEADER = 7
 FOLLOWER = LEADER + 1
@@ -517,9 +518,12 @@ def test_second_fail_escalates_and_the_manifest_keeps_both_verdicts(
 def test_after_the_escalation_the_audit_is_never_dispatched_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The escalation is resolved and the report on disk is unchanged: the
-    next entry dispatches nothing, escalates again and keeps the cursor. Once
-    the report passes the gate, the wave closes on the reports on disk.
+    """The escalation is approved and the report on disk is unchanged: the
+    next entry dispatches nothing, escalates again and keeps the cursor. A
+    rejection with feedback is a redo instead: the feedback lands in the
+    failed audit's key and the next entry re-dispatches it carrying that
+    feedback. Once the report passes the gate, the wave closes on the reports
+    on disk.
     """
     project = _project(tmp_path)
     _land_core_circle(project, LEADER)
@@ -535,11 +539,14 @@ def test_after_the_escalation_the_audit_is_never_dispatched_again(
     assert third.checkpoint is CheckpointType.ESCALATION
     assert third.state.chapter_loop.step_index == FIRST_AUDIT
 
-    clear_checkpoint(third.state, ReviewDecision.APPROVE)
-    _land(project, LEADER, CRAFT)
-    fourth = _reenter(tmp_path, monkeypatch, previous=third)
+    feedback = "人审反馈：craft 报告按重写后的节奏段补足。"
+    rejected = _reject_with_feedback(project, third.state, feedback)
 
-    assert fourth.wave.skills == []
+    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+    fourth = _enter_wave(project, monkeypatch, chapter=LEADER, state=rejected)
+
+    assert fourth.wave.skills == [CRAFT]
+    assert feedback in fourth.wave.prompt(CRAFT)
     assert fourth.state.chapter_loop.step_index > LAST_AUDIT
     assert fourth.checkpoint is CheckpointType.NONE
 
@@ -768,3 +775,132 @@ def test_precheck_interrogates_the_reads_of_an_audit_that_owes_a_redispatch(
     assert f"chapters/chapter-{LEADER}.md" in second.context
     assert second.wave.skills == []
     assert second.state.chapter_loop.step_index == FIRST_AUDIT
+
+
+# ---------------------------------------------------------------------------
+# The escalation checkpoint names the failed audits and routes reject feedback
+# to their retry-feedback keys
+# ---------------------------------------------------------------------------
+
+
+def _reject_with_feedback(project: Path, state: PipelineState, text: str) -> PipelineState:
+    """Save *state*, reject the pending checkpoint with *text*, reload the state."""
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    save_state(project, state)
+    feedback_file = project / "reject-feedback.txt"
+    feedback_file.write_text(text, encoding="utf-8")
+    result = review_checkpoint(project, "reject", feedback_path=str(feedback_file))
+    assert result.exit_code == 0, result.payload
+    return load_state(project)
+
+
+def test_reject_feedback_routes_to_the_failed_audit_skill_and_reaches_its_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After the wave re-dispatch fails, rejecting the ESCALATION with feedback
+    writes the feedback into the failed skill's retry-feedback key — not the
+    first audit step's — and a later dispatch of that skill carries it.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    second = _reenter(
+        tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]})
+    )
+    assert second.checkpoint is CheckpointType.ESCALATION
+
+    feedback = "人审反馈：craft 报告的节奏段按章备忘重写。"
+    rejected = _reject_with_feedback(project, second.state, feedback)
+
+    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+    assert rejected.get_retry_feedback(f"ch{LEADER}-{CORE_SKILLS[0]}") is None, (
+        "the first audit step must not receive another skill's feedback"
+    )
+
+    # The rejection is a redo: the next wave entry re-dispatches the failed
+    # audit, and its prompt carries the human feedback from its own key.
+    third = _enter_wave(project, monkeypatch, chapter=LEADER, state=rejected)
+
+    assert third.wave.skills == [CRAFT]
+    assert feedback in third.wave.prompt(CRAFT)
+
+
+def test_reject_feedback_routes_to_the_serial_resonance_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The serial-path resonance audit routes its reject feedback to its own
+    retry-feedback key, not the first audit step's, and the next dispatch
+    carries it.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({RESONANCE: [_fail(_RESONANCE_ITEM)]}))
+    second = _reenter(
+        tmp_path, monkeypatch, previous=first, gate=_Gate({RESONANCE: [_fail(_RESONANCE_ITEM)]})
+    )
+    assert second.checkpoint is CheckpointType.ESCALATION
+
+    feedback = "人审反馈：resonance 的评分明细补上证据列。"
+    rejected = _reject_with_feedback(project, second.state, feedback)
+
+    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{RESONANCE}") or "")
+    assert rejected.get_retry_feedback(f"ch{LEADER}-{CORE_SKILLS[0]}") is None
+
+    third = _enter_wave(project, monkeypatch, chapter=LEADER, state=rejected)
+
+    assert third.wave.skills == [RESONANCE]
+    assert feedback in third.wave.prompt(RESONANCE)
+
+
+def test_two_failed_audits_share_one_escalation_with_both_failure_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two core audits that both fail their corrective re-dispatch raise one
+    ESCALATION and dispatch one escalation review naming both skills, with
+    both hard failures in its details; neither audit is dispatched again and
+    each keeps a persistent retry budget of one.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(
+        tmp_path,
+        monkeypatch,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
+    )
+    assert first.checkpoint is CheckpointType.NONE
+    second = _reenter(
+        tmp_path,
+        monkeypatch,
+        previous=first,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
+    )
+
+    assert second.checkpoint is CheckpointType.ESCALATION
+    assert second.reached is True
+    assert len(second.escalations.calls) == 1
+    review = second.escalations.calls[0]
+    assert CRAFT in str(review["context"])
+    assert SENSITIVITY in str(review["context"])
+    assert _CRAFT_ITEM in str(review["details"])
+    assert _SENSITIVITY_ITEM in str(review["details"])
+    assert CRAFT in second.context
+    assert SENSITIVITY in second.context
+    assert second.state.chapter_loop.step_index == FIRST_AUDIT
+    assert second.state.chapter_loop.retry_budget_consumed == {
+        f"ch{LEADER}-{CRAFT}": 1,
+        f"ch{LEADER}-{SENSITIVITY}": 1,
+    }
+    done = second.state.chapter_loop.chapter_states[str(LEADER)].steps_done
+    assert CRAFT not in done
+    assert SENSITIVITY not in done
+
+    clear_checkpoint(second.state, ReviewDecision.APPROVE)
+    third = _reenter(
+        tmp_path,
+        monkeypatch,
+        previous=second,
+        gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
+    )
+    assert third.wave.skills == []
+    assert third.checkpoint is CheckpointType.ESCALATION
+    assert len(third.escalations.calls) == 1

@@ -2242,40 +2242,88 @@ def _escalate_step_failure(
     failure: str,
     count: int,
     project_dir: Path | str,
+    *,
+    failed_skills: list[str] | None = None,
+    failed_audits: list[tuple[ChapterStep, list[str]]] | None = None,
 ) -> bool:
     """Dispatch escalation-review and raise the ESCALATION checkpoint.
 
     Shared by the retry-exhausted path and the C33 deterministic zero-retry
     path of _handle_failure (spec #47 R2 goal 3).
+
+    *failed_skills* names the skill(s) whose failure raised the checkpoint so
+    a reject's feedback reaches their retry-feedback keys. An audit wave
+    passing *failed_audits* (more than one failed audit) dispatches one
+    escalation review whose context names every skill and whose details carry
+    every skill's hard failures.
     """
     from shenbi.pipeline.revision_router import dispatch_escalation
 
-    dispatch_escalation(
-        project_dir,
-        chapter,
-        context=f"Chapter {chapter} step {step.step_num} ({step.skill}) failed after {count} {failure} attempts",
-        details=state.get_retry_feedback(_retry_key(chapter, step.skill))
-        or state.get_retry_feedback(f"ch{chapter}-{step.skill}"),
-        failing_skill=step.skill,
-    )
-    log.error(
-        "chapter_step_escalation",
-        chapter=chapter,
-        step=step.step_num,
-        skill=step.skill,
-        failure=failure,
-        attempts=count,
-    )
+    _skills = list(failed_skills or [])
+    if failed_audits and len(failed_audits) > 1:
+        _counted: list[tuple[ChapterStep, int, list[str]]] = []
+        for _failed_step, _hard in failed_audits:
+            _counted.append(
+                (_failed_step, state.increment_retry(chapter, _failed_step.skill), _hard)
+            )
+        _skills = [_failed_step.skill for _failed_step, _, _ in _counted]
+        _review_context = "; ".join(
+            f"Chapter {chapter} step {_failed_step.step_num} ({_failed_step.skill}) "
+            f"failed after {_attempts} {failure} attempts"
+            for _failed_step, _attempts, _ in _counted
+        )
+        _details = "\n\n".join(
+            f"### {_failed_step.skill}\n" + "\n".join(f"- {_item}" for _item in _hard)
+            for _failed_step, _, _hard in _counted
+        )
+        dispatch_escalation(
+            project_dir,
+            chapter,
+            context=_review_context,
+            details=_details or None,
+            failing_skill=_counted[0][0].skill,
+        )
+        log.error(
+            "chapter_step_escalation",
+            chapter=chapter,
+            step=_counted[0][0].step_num,
+            skill=_counted[0][0].skill,
+            skills=_skills,
+            failure=failure,
+            attempts=count,
+        )
+        _checkpoint_context = (
+            f"{_review_context}. See audits/escalation-{chapter}-report.md for analysis."
+        )
+    else:
+        dispatch_escalation(
+            project_dir,
+            chapter,
+            context=f"Chapter {chapter} step {step.step_num} ({step.skill}) failed after {count} {failure} attempts",
+            details=state.get_retry_feedback(_retry_key(chapter, step.skill))
+            or state.get_retry_feedback(f"ch{chapter}-{step.skill}"),
+            failing_skill=step.skill,
+        )
+        log.error(
+            "chapter_step_escalation",
+            chapter=chapter,
+            step=step.step_num,
+            skill=step.skill,
+            failure=failure,
+            attempts=count,
+        )
+        _checkpoint_context = (
+            f"Chapter {chapter} step {step.step_num} ({step.skill}) "
+            f"failed after {count} {failure} attempts. "
+            f"See audits/escalation-{chapter}-report.md for analysis."
+        )
     set_checkpoint(
         state,
         CheckpointType.ESCALATION,
         chapter=chapter,
         artifact=f"audits/escalation-{chapter}-report.md",
-        context=(
-            f"Chapter {chapter} step {step.step_num} ({step.skill}) "
-            f"failed after {count} {failure} attempts. "
-            f"See audits/escalation-{chapter}-report.md for analysis."
-        ),
+        context=_checkpoint_context,
+        failed_skills=_skills,
     )
     return True
 
@@ -4682,7 +4730,7 @@ def _run_audit_wave_step(
     # audit is never dispatched again for the chapter. A WARN on the report of
     # that re-dispatch accepts the report and settles the re-dispatch.
     _g4_held: list[tuple[ChapterStep, list[str]]] = []
-    _g4_escalate: ChapterStep | None = None
+    _g4_escalations: list[tuple[ChapterStep, list[str]]] = []
     for task in core_tasks + genre_tasks:
         _files = _wave_owed_paths(task, chapter, wave_chapters)
         _g4 = run_gate_g4(task.skill, _files, project_dir, chapter=chapter, phase="chapter_loop")
@@ -4731,7 +4779,7 @@ def _run_audit_wave_step(
             # resolved and the report on disk still fails: escalate, never
             # re-dispatch.
             _mark_g4_redispatch(state, chapter, task.skill, "spent")
-            _g4_escalate = _g4_escalate or _step
+            _g4_escalations.append((_step, list(_hard)))
             continue
         state.set_retry_feedback(_rk, accumulate_retry_feedback(state, _rk, _hard))
         _mark_g4_redispatch(state, chapter, task.skill, "owed")
@@ -4742,8 +4790,8 @@ def _run_audit_wave_step(
     # dispatch, an invalid product, a gate FAIL that owes its corrective
     # re-dispatch, or one that spent it.
     _not_done = _undone_by_dispatch | {step.skill for step, _items in _g4_held}
-    if _g4_escalate is not None:
-        _not_done.add(_g4_escalate.skill)
+    for _escalated_step, _items in _g4_escalations:
+        _not_done.add(_escalated_step.skill)
     for i in range(_FIRST_AUDIT_IDX, _LAST_AUDIT_IDX + 1):
         if i < len(CHAPTER_STEPS) and CHAPTER_STEPS[i].skill not in _not_done:
             state.add_step_done(chapter, CHAPTER_STEPS[i].skill)
@@ -4802,14 +4850,26 @@ def _run_audit_wave_step(
                 _retry_key(chapter, _step.skill), 0
             ),
         )
-    if _g4_escalate is not None:
+    if len(_g4_escalations) == 1:
+        _escalated_step, _ = _g4_escalations[0]
         return _escalate_step_failure(
             state,
-            _g4_escalate,
+            _escalated_step,
             chapter,
             "g4",
-            state.increment_retry(chapter, _g4_escalate.skill),
+            state.increment_retry(chapter, _escalated_step.skill),
             project_dir,
+            failed_skills=[_escalated_step.skill],
+        )
+    if _g4_escalations:
+        return _escalate_step_failure(
+            state,
+            _g4_escalations[0][0],
+            chapter,
+            "g4",
+            0,
+            project_dir,
+            failed_audits=_g4_escalations,
         )
 
     # A core audit that failed to dispatch or left an invalid product holds

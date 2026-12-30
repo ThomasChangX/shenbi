@@ -1699,6 +1699,30 @@ def review_checkpoint(
                         feedback_key,
                         (accumulate_retry_feedback(state, feedback_key, [feedback], enrich=False)),
                     )
+                elif cp.failed_skills:
+                    from shenbi.pipeline.chapter_loop import (
+                        _mark_g4_redispatch,  # pyright: ignore[reportPrivateUsage]
+                        accumulate_retry_feedback,
+                    )
+                    from shenbi.pipeline.state import retry_key
+
+                    # An audit-wave escalation knows which audits failed; the
+                    # cursor still points at the wave's first step, so routing
+                    # by step_index would hand the feedback to the wrong skill
+                    # (and a later dispatch of the failed audit would run
+                    # blind). Write it to every failed audit's own key. A
+                    # reject is a redo: the audit is redispatched with that
+                    # feedback instead of being held out for the chapter.
+                    for failed_skill in cp.failed_skills:
+                        feedback_key = retry_key(cp.chapter, failed_skill)
+                        state.set_retry_feedback(
+                            feedback_key,
+                            accumulate_retry_feedback(
+                                state, feedback_key, [feedback], enrich=False
+                            ),
+                        )
+                        if decision == ReviewDecision.REJECT:
+                            _mark_g4_redispatch(state, cp.chapter, failed_skill, "owed")
                 else:
                     idx = state.chapter_loop.step_index
                     if 0 <= idx < len(CHAPTER_STEPS):
