@@ -257,6 +257,18 @@ def degrade(
 
 # spec #71: simile closed set — substring counting on the non-dialogue domain.
 SIMILE_MARKERS: tuple[str, ...] = ("像", "仿佛", "宛如", "宛若", "恰似", "如同", "似的")
+# 像 compounds that are not similes; subtracted from the 像 marker count.
+NON_SIMILE_AS_COMPOUNDS: tuple[str, ...] = (
+    "好像",
+    "不像",
+    "石像",
+    "画像",
+    "神像",
+    "佛像",
+    "肖像",
+    "像样",
+    "偶像",
+)
 
 
 def optional_read_hit(path_str: str, patterns: "list[str] | tuple[str, ...]") -> str | None:
@@ -469,6 +481,8 @@ def count_similes(content: str) -> dict[str, Any]:
     nd = _non_dialogue_text(content)
     non_dialogue_chars = len(nd.replace("\n", "").replace(" ", ""))
     count = sum(nd.count(marker) for marker in SIMILE_MARKERS)
+    count -= sum(nd.count(compound) for compound in NON_SIMILE_AS_COMPOUNDS)
+    count = max(count, 0)
     per_1000 = round(count * 1000 / non_dialogue_chars, 1) if non_dialogue_chars else 0.0
     return {"count": count, "non_dialogue_chars": non_dialogue_chars, "per_1000": per_1000}
 
@@ -944,26 +958,19 @@ META_NARRATIVE = [
     "不禁感慨",
     "不由得想到",
 ]
-TRANSITION_SPECIFIC = ["不过", "此时", "突然", "终于", "于是"]
+TRANSITION_SPECIFIC = ["然后", "不过", "此时", "突然", "终于", "于是"]
 
 
 def count_transition_words(content: str) -> int:
-    """Count transition word occurrences.  '然' is handled specially to
-    avoid double-counting with compounds like 然而/虽然/当然/自然/忽然
-    and to avoid double-counting with 突然 (which IS a transition word).
+    """Count explicit multi-character transition words.
+
+    Counting runs over the closed TRANSITION_SPECIFIC dictionary rather than
+    bare ``然``, so compounds like 悄然/依然/茫然/果然/凛然/竟然/豁然/陡然
+    are not miscounted. 然而 remains excluded by contract (pinned in
+    tests/unit/gates/test_shared.py). Complement forms 不过来/不过去 are
+    subtracted from 不过.
     """
-    tc = content.count("然")
-    # Subtract compounds where 然 is NOT a standalone transition word
-    tc -= content.count("虽然")
-    tc -= content.count("然而")
-    tc -= content.count("当然")
-    tc -= content.count("自然")
-    tc -= content.count("忽然")
-    # Subtract 突然 to avoid double-counting (it will be added back below)
-    tc -= content.count("突然")
-    # Add specific multi-char transition words
-    for w in TRANSITION_SPECIFIC:
-        tc += content.count(w)
+    tc = sum(content.count(w) for w in TRANSITION_SPECIFIC)
     # spec #83 T1 前置：补语潜在形（V+不过+来/去）非转折用法——ch17:79「算不过来的账」
     # 实弹误计 1 次；不修则 cd.post_transition_cross 反向误伤无过错正文
     tc -= content.count("不过来")

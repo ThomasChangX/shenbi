@@ -393,3 +393,30 @@ def test_recall_lexicons_do_not_read_the_relationship_map(tmp_path: Path) -> Non
     (project / "chapters" / "chapter-8.md").write_text("关系暗号响了一声。", encoding="utf-8")
 
     assert recall_warnings(project, 10, recall_window=8) == ["[recall] ch10 萤 超窗8章（窗4）"]
+
+
+def test_recall_lexicons_only_read_registered_name_rows(tmp_path: Path) -> None:
+    """Ticket 05: 代词白名单 and 禁用名 cells must not enter the recall lexicon."""
+    project = _project_with_a_dead_character(tmp_path)
+    (project / "truth" / "name_registry.md").write_text(
+        "| 类别 | 名 | 备注 |\n|---|---|---|\n"
+        "| 登记名 | 临 | 正字 |\n"
+        "| 代词白名单 | 他 | 叙述代词 |\n"
+        "| 禁用名 | 灯 | 保留 |\n",
+        encoding="utf-8",
+    )
+    (project / "chapters" / "chapter-8.md").write_text("他 推门。灯 亮着。", encoding="utf-8")
+
+    assert recall_warnings(project, 10, recall_window=8) == ["[recall] ch10 萤 超窗8章（窗4）"]
+
+
+def test_recall_lexicons_trim_registered_name_cell(tmp_path: Path) -> None:
+    """Ticket 05: the 登记名 value is trimmed so padding does not defeat the match."""
+    project = _project_with_a_dead_character(tmp_path)
+    (project / "truth" / "name_registry.md").write_text(
+        "| 类别 | 名 | 备注 |\n|---|---|---|\n| 登记名 | 临 | 正字 |\n",
+        encoding="utf-8",
+    )
+    (project / "chapters" / "chapter-8.md").write_text("临推门。", encoding="utf-8")
+
+    assert recall_warnings(project, 10, recall_window=8) == []

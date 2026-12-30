@@ -46,6 +46,15 @@ class DriftKind(StrEnum):
     VOLUME_DECLINE = "volume_decline"
 
 
+#: Only the trailing DRIFT_WINDOW chapters are inspected for chapter drift so
+#: a resolved old decline stops blocking forever.
+DRIFT_WINDOW = 20
+
+#: Minimum overall drop between consecutive volumes that constitutes a
+#: volume_decline (points on the 0-100 overall scale).
+VOLUME_DECLINE_MIN_DELTA = 3.0
+
+
 @dataclass(frozen=True)
 class DriftFinding:
     kind: DriftKind
@@ -76,76 +85,118 @@ def detect_chapter_drift(
     """Spec §8.3 drift triggers for a single chapter-level dimension.
 
     exclude_indices = chapters flagged human_overridden (excluded from trigger
-    stats so overrides do not poison detection). Two triggers:
+    stats so overrides do not poison detection). The trailing DRIFT_WINDOW
+    chapters are split into contiguous non-excluded segments and each segment
+    is smoothed independently (an excluded chapter never pollutes its
+    neighbours). Two triggers:
       (a) monotonic decline >= 3 consecutive non-excluded chapters with a
           cumulative smoothed drop >= 3 points.
       (b) smoothed score below mean - 2σ for >= 2 consecutive non-excluded
-          chapters (requires >= min_samples_sigma non-excluded samples).
+          chapters (requires >= max(min_samples_sigma, 2) non-excluded
+          samples; uses the sample standard deviation statistics.stdev).
+    Chapter numbers in finding details stay original 1-based numbers.
     """
     excl = exclude_indices or set()
-    s = smooth(raw)
+    window_start = max(0, len(raw) - DRIFT_WINDOW)
+    segments: list[list[tuple[int, float]]] = []
+    current_indices: list[int] = []
+    for i in range(window_start, len(raw)):
+        if i in excl:
+            if current_indices:
+                segments.append(
+                    [
+                        (orig_i, value)
+                        for orig_i, value in zip(
+                            current_indices, smooth([raw[j] for j in current_indices]), strict=True
+                        )
+                    ]
+                )
+                current_indices = []
+            continue
+        current_indices.append(i)
+    if current_indices:
+        segments.append(
+            [
+                (orig_i, value)
+                for orig_i, value in zip(
+                    current_indices, smooth([raw[j] for j in current_indices]), strict=True
+                )
+            ]
+        )
+
     findings: list[DriftFinding] = []
 
     # (a) monotonic decline >= 3 consecutive non-excluded, cumulative >= 3
-    run = 0
-    start = 0
-    prev: float | None = None
-    for i, v in enumerate(s):
-        if i in excl:
-            run, start, prev = 0, i + 1, None
-            continue
-        if prev is not None and v < prev:
-            run += 1
-        else:
-            run, start = 1, i
-        prev = v
-        if run >= 3 and (s[start] - v) >= 3:
-            findings.append(
-                DriftFinding(
-                    DriftKind.MONOTONIC_DECLINE,
-                    dim,
-                    f"{dim} declined {s[start]:.1f}->{v:.1f} over chapters {start + 1}-{i + 1}",
+    for seg in segments:
+        run = 0
+        start_pos = 0
+        prev: float | None = None
+        for pos, (orig_i, v) in enumerate(seg):
+            if prev is not None and v < prev:
+                run += 1
+            else:
+                run, start_pos = 1, pos
+            prev = v
+            if run >= 3 and (seg[start_pos][1] - v) >= 3:
+                start_i = seg[start_pos][0]
+                findings.append(
+                    DriftFinding(
+                        DriftKind.MONOTONIC_DECLINE,
+                        dim,
+                        f"{dim} declined {seg[start_pos][1]:.1f}->{v:.1f} "
+                        f"over chapters {start_i + 1}-{orig_i + 1}",
+                    )
                 )
-            )
+                break
+        if any(f.kind is DriftKind.MONOTONIC_DECLINE for f in findings):
             break
 
     # (b) below mean - 2σ over non-excluded, >= 2 consecutive non-excluded
-    kept = [v for i, v in enumerate(s) if i not in excl]
-    if len(kept) >= min_samples_sigma:
+    kept = [v for seg in segments for _, v in seg]
+    if len(kept) >= max(min_samples_sigma, 2):
         mean = statistics.mean(kept)
-        sd = statistics.pstdev(kept) or 1e-9
-        threshold = mean - 2 * sd
-        below_run = 0
-        for i, v in enumerate(s):
-            if i in excl:
+        sd = statistics.stdev(kept)
+        if sd > 0:
+            threshold = mean - 2 * sd
+            for seg in segments:
                 below_run = 0
-                continue
-            if v < threshold:
-                below_run += 1
-                if below_run >= 2:
-                    findings.append(
-                        DriftFinding(
-                            DriftKind.BELOW_MEAN_2SIGMA,
-                            dim,
-                            f"{dim} < mean-2σ ({threshold:.1f}) for >=2 consecutive chapters",
-                        )
-                    )
+                run_start = 0
+                for pos, (orig_i, v) in enumerate(seg):
+                    if v < threshold:
+                        below_run += 1
+                        if below_run == 1:
+                            run_start = pos
+                        if below_run >= 2:
+                            start_i = seg[run_start][0]
+                            findings.append(
+                                DriftFinding(
+                                    DriftKind.BELOW_MEAN_2SIGMA,
+                                    dim,
+                                    f"{dim} < mean-2σ ({threshold:.1f}) "
+                                    f"over chapters {start_i + 1}-{orig_i + 1}",
+                                )
+                            )
+                            break
+                    else:
+                        below_run = 0
+                if any(f.kind is DriftKind.BELOW_MEAN_2SIGMA for f in findings):
                     break
-            else:
-                below_run = 0
     return findings
 
 
 def detect_volume_drift(volume_scores: list[float]) -> list[DriftFinding]:
-    """Spec §8.3: consecutive 2-volume decline in overall triggers a finding."""
-    if len(volume_scores) >= 2 and volume_scores[-1] < volume_scores[-2]:
-        return [
-            DriftFinding(
-                DriftKind.VOLUME_DECLINE,
-                "overall",
-                f"volume overall declined {volume_scores[-2]}->{volume_scores[-1]}",
-            )
-        ]
+    """Spec §8.3: consecutive 2-volume decline in overall >= named delta."""
+    if len(volume_scores) >= 2:
+        delta = volume_scores[-2] - volume_scores[-1]
+        if delta >= VOLUME_DECLINE_MIN_DELTA:
+            return [
+                DriftFinding(
+                    DriftKind.VOLUME_DECLINE,
+                    "overall",
+                    f"volume overall declined {volume_scores[-2]}->{volume_scores[-1]} "
+                    f"(delta {delta:.1f})",
+                )
+            ]
     return []
 
 

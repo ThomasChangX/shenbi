@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import textwrap
 
 import pytest
 
 from shenbi.skill_utils.drift_detection.compute_drift import (
+    DRIFT_WINDOW,
+    VOLUME_DECLINE_MIN_DELTA,
     DriftFinding,
     detect_chapter_drift,
     detect_volume_drift,
@@ -203,11 +206,22 @@ def test_main_cli_findings_exit_nonzero_and_audit(tmp_path, capsys, monkeypatch)
 
 
 def test_chapter_drift_below_mean_2sigma_triggers() -> None:
-    # 10 tight highs (20) + sustained deep dip (0): smoothed tail [0.0, 0.0]
-    # falls below mean-2sigma (0.24), >= 2 consecutive -> sigma trigger fires.
-    scores = [20.0] * 10 + [0.0, 0.0, 0.0]
+    # 12 tight highs (20) + sustained deep dip (0): the smoothed tail sits
+    # below mean-2*sample_stdev, >= 2 consecutive -> sigma trigger fires.
+    scores = [20.0] * 12 + [0.0, 0.0, 0.0]
     f = detect_chapter_drift(scores, dim="情感落地", min_samples_sigma=6)
     assert any(f.kind == "below_mean_2sigma" for f in f)
+
+
+def test_chapter_drift_sigma_pins_sample_stdev_over_pstdev() -> None:
+    """10 highs + 3 zeros fires under population stdev (threshold 0.24) but
+    not under sample stdev (threshold -0.38): this pins statistics.stdev.
+
+    Reverting the implementation to statistics.pstdev turns this test red.
+    """
+    scores = [20.0] * 10 + [0.0, 0.0, 0.0]
+    f = detect_chapter_drift(scores, dim="情感落地", min_samples_sigma=6)
+    assert all(finding.kind != "below_mean_2sigma" for finding in f)
 
 
 class TestSpec16VolumeExclusion:
@@ -306,3 +320,39 @@ class TestSpec32ShortChain:
             "风起了。他回头。"
         )
         assert _short_chain_chars(text) == 0
+
+
+# --- ticket 05 item 2: segment smoothing, trailing window, sample stdev, volume delta ---
+
+
+def test_excluded_index_does_not_pollute_segment_smoothing() -> None:
+    """An excluded high value must not drag neighbouring smoothed values into a false decline."""
+    raw = [10.0, 10.0, 10.0, 10.0, 100.0, 10.0, 10.0, 10.0, 9.0, 8.0, 7.0]
+    findings = detect_chapter_drift(raw, dim="情感落地", min_samples_sigma=6, exclude_indices={4})
+    assert all(f.kind != "monotonic_decline" for f in findings)
+
+
+def test_chapter_drift_trailing_window_ignores_early_decline() -> None:
+    """An early decline outside DRIFT_WINDOW must stop alerting forever."""
+    scores = [40.0, 30.0, 20.0] + [50.0] * 30
+    assert len(scores) > DRIFT_WINDOW
+    assert detect_chapter_drift(scores, dim="情感落地", min_samples_sigma=6) == []
+
+
+def test_chapter_drift_trailing_window_keeps_original_chapter_numbers() -> None:
+    scores = [90.0] * 5 + [40.0 - i for i in range(20)]
+    findings = detect_chapter_drift(scores, dim="情感落地", min_samples_sigma=6)
+    decl = next(f for f in findings if f.kind == "monotonic_decline")
+    match = re.search(r"chapters (\d+)-(\d+)", decl.detail)
+    assert match is not None, decl.detail
+    assert int(match.group(1)) >= len(scores) - DRIFT_WINDOW + 1  # original 1-based numbering
+
+
+def test_chapter_drift_sigma_requires_at_least_two_samples() -> None:
+    """statistics.stdev needs >=2 samples; min_samples_sigma=1 must not crash."""
+    assert detect_chapter_drift([10.0], dim="情感落地", min_samples_sigma=1) == []
+
+
+def test_volume_drift_min_delta_boundary() -> None:
+    assert detect_volume_drift([80.0, 80.0 - VOLUME_DECLINE_MIN_DELTA + 0.1]) == []
+    assert len(detect_volume_drift([80.0, 80.0 - VOLUME_DECLINE_MIN_DELTA])) == 1

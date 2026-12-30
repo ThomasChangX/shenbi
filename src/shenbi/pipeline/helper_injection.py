@@ -22,9 +22,12 @@ import structlog
 
 from shenbi.pipeline.dispatch_helper import load_executor_config
 from shenbi.skill_utils.chapter_pattern.compute_pattern import (
+    CONSECUTIVE_WINDOW,
     check_distribution,
+    classify_raw_entropy,
     compute_consecutive,
     compute_entropy,
+    compute_normalized_entropy,
 )
 from shenbi.skill_utils.style_learning.compute_stats import compute_all_stats
 
@@ -196,21 +199,33 @@ def _pattern_history_block(project_dir: Path) -> str | None:
     if not patterns:
         log.info("pattern_history_empty", skill="shenbi-chapter-pattern")
         return None
-    consecutive = compute_consecutive(patterns)
-    entropy, entropy_detail = compute_entropy(patterns)
+    consecutive = compute_consecutive(patterns, window=CONSECUTIVE_WINDOW)
+    recent_patterns = patterns[-CONSECUTIVE_WINDOW:]
+    entropy, entropy_detail = compute_entropy(recent_patterns)
+    normalized_entropy, _ = compute_normalized_entropy(recent_patterns)
+    # Rate the raw entropy with the skill contract's raw-scale table; the
+    # normalized table in compute_pattern is for the CLI's unit-scale values.
+    entropy_rating, entropy_rating_desc = classify_raw_entropy(entropy)
     # Keep the block small: only nonzero entropy-detail rows travel.
     nonzero_detail = [row for row in entropy_detail if row.get("count")]
     analytics: dict[str, Any] = {
         "consecutive": consecutive,
         "entropy": round(entropy, 4),
+        "entropy_window": len(recent_patterns),
+        "entropy_rating": entropy_rating,
+        "entropy_rating_description": entropy_rating_desc,
+        "entropy_rating_scale": "raw_shannon",
+        "entropy_normalized": normalized_entropy,
         "entropy_detail": nonzero_detail,
         "distribution_check": check_distribution(patterns, 6),
-        "window": patterns[-20:],
+        "window": recent_patterns,
     }
     block = (
         "## Helper Precompute (chapter pattern history, deterministic)\n\n"
         "```json\n" + json.dumps(analytics, ensure_ascii=False, indent=2) + "\n```\n\n"
-        "以上历史模式分析已由框架预计算（compute_pattern 确定性半），直接引用，不要重算。\n\n"
+        "以上历史模式分析已由框架预计算（compute_pattern 确定性半），直接引用，不要重算。"
+        f"其中 consecutive、entropy（原始香农熵）、entropy 评级与 window 均取最近 {CONSECUTIVE_WINDOW} 章，"
+        "entropy_rating 使用技能契约的原始香农熵阈值表（见 entropy_rating_scale）。\n\n"
     )
     if len(block) > _MAX_BLOCK_CHARS:
         log.warning(

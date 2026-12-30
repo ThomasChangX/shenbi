@@ -19,7 +19,10 @@ from pathlib import Path
 from typing import Final, Literal
 
 from shenbi.config.thresholds import DEFAULT_THRESHOLDS
-from shenbi.gates.shared import META_BLOCK_RE  # 单源别名（z11 F1301）
+from shenbi.gates.shared import (  # 单源别名（z11 F1301）
+    META_BLOCK_RE,
+    strip_narrative_body,
+)
 
 # R2 (F601): single source for the drift threshold. Dialogue collapse sets the
 # deviation ratio to exactly this value, so the trigger test must be >=.
@@ -140,9 +143,16 @@ def compute_linguistic_metrics(
     pattern_density = sum(text.count(p) for p in cfg.pattern_fingerprints) / text_len * 1000
 
     # M5: Dialogue density — quotation-mark frequency, proxy for natural talk
-    dialogue_density = text.count("\u201c") / text_len * 1000  # left double quote
-    dialogue_density += text.count("\u201d") / text_len * 1000  # right double quote
-    dialogue_density += text.count('"') / text_len * 1000  # ASCII double quote
+    dialogue_marks = (
+        text.count("\u201c")  # left double quote
+        + text.count("\u201d")  # right double quote
+        + text.count('"')  # ASCII double quote
+        + text.count("\u300c")  # left corner bracket
+        + text.count("\u300d")  # right corner bracket
+        + text.count("\u300e")  # left white corner bracket
+        + text.count("\u300f")  # right white corner bracket
+    )
+    dialogue_density = dialogue_marks / text_len * 1000
 
     return {
         "system_term_density": round(system_term_density, 4),
@@ -157,16 +167,19 @@ def compute_linguistic_metrics(
 def frequency_divergence_alarms(
     current_text: str,
     baseline_text: str,
-    sigma_threshold: float = 3.0,
+    surge_ratio: float = 3.0,
     min_count: int = 2,
 ) -> list[str]:
-    """Generic second-tier alarm: flag ANY term whose frequency diverges >3 sigma.
+    """Generic second-tier alarm: flag terms whose relative frequency surges.
 
     This catches novel degradation patterns WITHOUT hardcoding them into
-    SYSTEM_TERMS. Computes a per-term frequency distribution from the baseline
-    (first chapters) and flags current terms whose count exceeds the baseline
-    mean + ``sigma_threshold`` standard deviations, requiring at least
-    ``min_count`` occurrences to avoid noise.
+    SYSTEM_TERMS. It is a relative-rate multiplier, not a standardized
+    sigma/z-score test: an existing term is flagged when
+    ``current_rate > baseline_rate * (1 + surge_ratio)`` (optionally
+    ``min_count`` occurrences required), and a novel term absent from the
+    baseline is flagged once it reaches ``min_count``. The historical
+    ``sigma_threshold`` name was renamed because the formula never computed a
+    standard deviation.
 
     > **CJK caution:** CJK bigram frequency distributions are fat-tailed.
     > Sigma-threshold outlier detection on raw bigram counts will be unreliable
@@ -199,7 +212,7 @@ def frequency_divergence_alarms(
             alarms.append(term)
             continue
         # Existing term: check for significant frequency surge
-        if baseline_count >= min_count and current_rate > baseline_rate * (1 + sigma_threshold):
+        if baseline_count >= min_count and current_rate > baseline_rate * (1 + surge_ratio):
             alarms.append(term)
     return alarms
 
@@ -293,9 +306,9 @@ def detect_drift(current: dict[str, float], baseline: dict[str, float]) -> Drift
 
 
 def check_opening_similarity(chapter_text: str, prev_chapter_text: str) -> float:
-    """Compare first 300 characters of consecutive chapters using SequenceMatcher."""
-    opening1 = chapter_text[:300]
-    opening2 = prev_chapter_text[:300]
+    """Compare first 300 narrative-body characters of consecutive chapters."""
+    opening1 = strip_narrative_body(chapter_text)[:300]
+    opening2 = strip_narrative_body(prev_chapter_text)[:300]
     return SequenceMatcher(None, opening1, opening2).ratio()
 
 

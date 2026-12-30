@@ -23,6 +23,27 @@ def test_cn_anchor_normalization() -> None:
     assert normalize_anchor("老塾师走后第七日", None) is None  # 相对锚白名单外
 
 
+def test_cn_month_aliases_march_through_october() -> None:
+    """Ticket 05: 三月..十月 must parse, and 十一月/十二月 keep precedence."""
+    expected = {
+        "三月初五": (3, 5),
+        "四月初五": (4, 5),
+        "五月初五": (5, 5),
+        "六月初五": (6, 5),
+        "七月初五": (7, 5),
+        "八月初五": (8, 5),
+        "九月初五": (9, 5),
+        "十月初五": (10, 5),
+        "十一月初五": (11, 5),
+        "十二月初五": (12, 5),
+        "一月初五": (1, 5),
+        "二月初五": (2, 5),
+        "冬月初五": (11, 5),
+    }
+    for text, anchor in expected.items():
+        assert normalize_anchor(text, None) == anchor, text
+
+
 @pytest.mark.integration
 def test_wound3_fixture_ch1_ch2() -> None:
     """Wound 3: ch1 day-10 vs ch2 day-7/8 rollback without marker."""

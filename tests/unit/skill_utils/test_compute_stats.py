@@ -457,6 +457,28 @@ def test_detect_rhetoric_equal_length_sentences_parallel() -> None:
     assert result["排比"] == 1
 
 
+def test_detect_rhetoric_near_equal_length_sentences_not_parallel() -> None:
+    """Ticket 05: near-equal adjacent lengths (old <30% rule) are no longer parallelism."""
+    # lengths 9 / 10 / 10: the old 30% relative-difference rule counted this triple.
+    result = detect_rhetoric("他慢慢地走向前去。她静静地坐在那里等。它轻轻地叫了一声吧。")
+    assert result["排比"] == 0
+
+
+def test_detect_rhetoric_short_equal_length_sentences_not_parallel() -> None:
+    """Equal-length micro sentences below the parallel minimum are not flagged."""
+    result = detect_rhetoric("他来了。她走了。天黑了。")
+    assert result["排比"] == 0
+
+
+def test_count_ai_markers_not_but_regex_matches_bounded_forms() -> None:
+    """Ticket 05: 不是…而是 is a bounded regex over real prose, not a literal count."""
+    assert count_ai_markers("这不是失败而是成长。")["不是…而是"] == 1
+    assert count_ai_markers("不是退缩，而是前进。")["不是…而是"] == 1
+    assert "不是…而是" not in count_ai_markers("不是" + "甲" * 31 + "而是")
+    assert "不是…而是" not in count_ai_markers("不是失败。而是成长。")
+    assert "不是…而是" not in count_ai_markers("不是失败\n而是成长。")
+
+
 def test_detect_rhetoric_repetition_deduped_across_ngram_lengths() -> None:
     """F652: one repeated phrase must count once, not once per n-gram length."""
     text = "风吹过山岗。" + "月光洒满大地然后" * 3 + "。"

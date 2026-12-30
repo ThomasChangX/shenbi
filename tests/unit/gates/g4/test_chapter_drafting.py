@@ -671,11 +671,12 @@ def test_visual_scene_micro_paragraph_style_passes(tmp_path: Path) -> None:
 
 
 def test_end_hook_concealment_tension_counts(tmp_path: Path) -> None:
-    """Probe escalation #38: concealment closures ("他没说……") are unresolved
-    tension — the regex family lacked the 没说/瞒/藏 markers and the stylistic
+    """Probe escalation #38: concealment closures ("他没答……") are unresolved
+    tension — the regex family lacked the 没答/瞒/藏 markers and the stylistic
     ending (no question marks anywhere) structurally failed the hook check.
+    Ticket 05 retired the high-frequency 没说 marker; 没答 keeps this arm pinned.
     """
-    tension = "他没说自己先读到了那个数，也没说那一格他认得，压在盐引底下写得很小。" * 2
+    tension = "他没答自己先读到了那个数，那一格他也没答，压在盐引底下写得很小。" * 2
     beats = "\n\n".join(
         ["「没怎么。」", "火盆里的炭褪了一层红。", "他抬头看了一眼铜盘。", "袖口的炭条往里按了按。"]
     )

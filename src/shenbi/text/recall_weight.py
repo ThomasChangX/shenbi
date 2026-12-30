@@ -184,12 +184,11 @@ def _lexicons(project_dir: Path, extra: tuple[str, ...] = ()) -> list[str]:
         words.extend(catchphrases_from_card(card.text))
     nreg = project_dir / "truth" / "name_registry.md"
     if nreg.is_file():
-        words.extend(
-            re.findall(
-                r"\|\s*(?:登记名|代词白名单|禁用名)\s*\|\s*([^|]+)\|",
-                nreg.read_text(encoding="utf-8"),
-            )
-        )
+        nreg_text = nreg.read_text(encoding="utf-8")
+        for m in re.finditer(r"\|\s*登记名\s*\|\s*([^|]+?)\s*\|", nreg_text):
+            name = m.group(1).strip()
+            if name:
+                words.append(name)
     return [w for w in words if w]
 
 

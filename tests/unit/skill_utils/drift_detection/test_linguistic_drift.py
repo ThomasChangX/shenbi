@@ -55,7 +55,7 @@ def test_frequency_divergence_flags_outlier_terms():
     # '在场度' is a new outlier term absent from baseline
     degraded = baseline_text + ("在场度 0.89。" * 30)
 
-    alarms = frequency_divergence_alarms(degraded, baseline_text, sigma_threshold=3.0)
+    alarms = frequency_divergence_alarms(degraded, baseline_text, surge_ratio=3.0)
     # The novel outlier term must be flagged without being in SYSTEM_TERMS
     assert any("在场度" in a for a in alarms), (
         "Generic >3 sigma alarm must catch novel degradation terms not in SYSTEM_TERMS"
@@ -105,6 +105,40 @@ def test_check_opening_similarity_different():
     )
     similarity = check_opening_similarity(ch1, ch2)
     assert similarity < 0.6, f"Expected <0.6, got {similarity}"
+
+
+def test_dialogue_density_counts_corner_quotes():
+    """Ticket 05: M5 must count 「」 and 『』 alongside “” and ASCII quotes."""
+    metrics = compute_linguistic_metrics("「你好。」「再见。」『走了。』")
+    assert metrics["dialogue_density"] > 0.0
+
+
+def test_frequency_divergence_uses_surge_ratio_multiplier():
+    """Ticket 05: surge_ratio is a relative-frequency multiplier, boundary inclusive."""
+    baseline = "甲 甲 乙 乙 乙 乙 乙 乙 乙 乙"  # 甲 baseline rate 0.2
+    at_boundary = "甲 " * 8 + "乙 乙"  # current rate 0.8 == 0.2 * (1 + 3) -> not >
+    above_boundary = "甲 " * 9 + "乙"  # current rate 0.9 > 0.8 -> alarm
+    assert "甲" not in frequency_divergence_alarms(at_boundary, baseline, surge_ratio=3.0)
+    assert "甲" in frequency_divergence_alarms(above_boundary, baseline, surge_ratio=3.0)
+
+
+def test_check_opening_similarity_strips_frontmatter_and_meta():
+    """Ticket 05: identical headers must not inflate opening similarity of different prose."""
+    from shenbi.skill_utils.drift_detection.linguistic_drift import check_opening_similarity
+
+    header = (
+        "---\ntitle: 章\n"
+        + "filler: "
+        + "x" * 300
+        + "\n---\n\n"
+        + "<!--META-BEGIN-->\n"
+        + "项目: "
+        + "y" * 300
+        + "\n<!--META-END-->\n\n"
+    )
+    ch1 = header + "林风推开废料场的铁门，远处的火光忽明忽暗，他把手缩回袖子里。"
+    ch2 = header + "陈维民在实验室里关掉最后一盏灯，仪器发出轻微的嗡鸣声。"
+    assert check_opening_similarity(ch1, ch2) < 0.5
 
 
 def test_check_window_redundancy_detects_looping():

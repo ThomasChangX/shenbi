@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import statistics
+
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -15,39 +18,49 @@ sorted_pos_ints = st.lists(st.integers(min_value=1, max_value=999), min_size=1, 
 
 @given(sorted_pos_ints)
 @settings(max_examples=200, deadline=None)
-def test_p50_equals_median_index(vs: list[int]) -> None:
-    """P50 == 地板中点 vs[n//2]（与 compute_sentence_stats 的 median 同索引）。
-
-    旧 bug：P50 用 int(n*0.50)-1，median 用 n//2，n≥2 时不等。修复后二者一致。
-    """
+def test_p50_matches_linear_interpolated_median(vs: list[int]) -> None:
+    """P50 uses linear interpolation, so it equals statistics.median for any n."""
     pct = compute_percentiles(vs)
-    assert pct["P50"] == vs[len(vs) // 2]
+    assert pct["P50"] == pytest.approx(statistics.median(vs))
 
 
 @given(sorted_pos_ints)
 @settings(max_examples=200, deadline=None)
-def test_p50_equals_sentence_stats_median(vs: list[int]) -> None:
-    """compute_percentiles P50 与 compute_sentence_stats median 必须相等（同一排序序列）。"""
+def test_p50_equals_sentence_stats_median_and_numeric_type(vs: list[int]) -> None:
+    """compute_percentiles P50 and compute_sentence_stats median agree in value and type."""
     pct = compute_percentiles(vs)
-    # compute_sentence_stats 内部 sort，故传已排序即稳定
     sentences = [("", x) for x in vs]
     stats = compute_sentence_stats(sentences)
     assert stats["P50"] == stats["median"] == pct["P50"]
+    assert isinstance(stats["P50"], float)
+    assert isinstance(stats["median"], float)
+
+
+@given(sorted_pos_ints.filter(lambda xs: len(xs) >= 2))
+@settings(max_examples=200, deadline=None)
+def test_percentiles_monotonic_for_n_ge_2(vs: list[int]) -> None:
+    """Linear interpolation keeps P25 <= P50 <= P75 <= P95 for every n >= 2."""
+    pct = compute_percentiles(vs)
+    assert pct["P25"] <= pct["P50"] <= pct["P75"] <= pct["P95"]
 
 
 @given(sorted_pos_ints)
 @settings(max_examples=100, deadline=None)
 def test_percentiles_within_range(vs: list[int]) -> None:
-    """所有百分位必须在 [min, max] 区间（值域约束，非跨级单调）。
-
-    nearest-rank 百分位方案不保证跨级单调（P25<=P50<=P95）：
-    n=2 时 P50=values[1] 而 P25/P95=values[0]，故 P25<=P50 但 P50>P95 可能成立。
-    正确不变量是每个百分位值落在数据 [min,max] 区间内。
-    """
+    """Every percentile stays inside the observed [min, max] range."""
     pct = compute_percentiles(vs)
     lo, hi = vs[0], vs[-1]
     for key in ("P25", "P50", "P75", "P95"):
         assert lo <= pct[key] <= hi, key
+
+
+def test_percentiles_two_values_are_monotonic() -> None:
+    """Regression (ticket 05): the old nearest-rank code produced P25=10, P50=20, P75=10."""
+    pct = compute_percentiles([10, 20])
+    assert pct == {"P25": 12.5, "P50": 15.0, "P75": 17.5, "P95": 19.5}
+    sentences = [("", 10), ("", 20)]
+    stats = compute_sentence_stats(sentences)
+    assert stats["median"] == stats["P50"] == 15.0
 
 
 def test_percentiles_empty_returns_zeros() -> None:

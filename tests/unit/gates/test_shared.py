@@ -6,7 +6,8 @@ Business rules under test:
 - passed/fail JSON formatters
 - write_gate_marker: persists PASS results only
 - normalize_file_paths: list/string normalization
-- count_transition_words: avoids double-counting 然 compounds
+- count_transition_words: explicit multi-character transition dictionary (no bare 然)
+- count_similes: excludes non-simile 像 compounds and stays non-negative
 - find_report: flexible filename matching
 - read_genre_config: returns {} on missing/corrupt
 """
@@ -20,6 +21,7 @@ import pytest
 
 from shenbi.gates.gate_manifest import write_gate_marker
 from shenbi.gates.shared import (
+    count_similes,
     count_transition_words,
     fail,
     find_report,
@@ -204,10 +206,11 @@ class TestNormalizeFilePaths:
 
 
 class TestCountTransitionWords:
-    """Transition word counting avoids double-counting 然 compounds.
-    虽然/然而/当然/自然/忽然 are NOT standalone transitions and get subtracted
-    from the bare 然 count; 突然 IS a transition and is double-counted (然
-    once + specific once), so 突然 is subtracted first then added back.
+    """Transition word counting uses an explicit multi-character dictionary.
+
+    然而 stays excluded by contract (see test_excludes_ran_in_ran_er);
+    不过来/不过去 complement forms are excluded from 不过. Bare 然 is no
+    longer counted, so 悄然/依然/茫然/果然/凛然/竟然/豁然/陡然 do not hit.
     """
 
     def test_counts_bare_ran(self) -> None:
@@ -231,6 +234,33 @@ class TestCountTransitionWords:
 
     def test_returns_zero_for_empty_string(self) -> None:
         assert count_transition_words("") == 0
+
+    @pytest.mark.parametrize(
+        "word", ["悄然", "依然", "茫然", "果然", "凛然", "竟然", "豁然", "陡然"]
+    )
+    def test_bare_ran_compounds_are_not_transitions(self, word: str) -> None:
+        assert count_transition_words(f"他{word}离开了。") == 0
+
+    @pytest.mark.parametrize("word", ["然后", "不过", "此时", "突然", "终于", "于是"])
+    def test_explicit_multi_char_transition_words_count_once(self, word: str) -> None:
+        assert count_transition_words(f"{word}他走了。") == 1
+
+    def test_bu_guo_complement_forms_are_excluded(self) -> None:
+        assert count_transition_words("算不过来的账。") == 0
+        assert count_transition_words("看不过去的账。") == 0
+
+
+class TestCountSimiles:
+    def test_non_simile_like_compounds_are_excluded(self) -> None:
+        text = "好像 不像 石像 画像 神像 佛像 肖像 像样 偶像"
+        assert count_similes(text)["count"] == 0
+
+    def test_real_similes_still_count_after_exclusions(self) -> None:
+        text = "剑光像一匹扯开的白绢，山宛如一头伏兽，他好像没看见。"
+        assert count_similes(text)["count"] == 2
+
+    def test_count_never_negative(self) -> None:
+        assert count_similes("画像 石像 佛像")["count"] == 0
 
 
 # --- TestFindReport ------------------------------------------------------
