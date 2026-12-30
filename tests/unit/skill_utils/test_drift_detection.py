@@ -213,6 +213,17 @@ def test_chapter_drift_below_mean_2sigma_triggers() -> None:
     assert any(f.kind == "below_mean_2sigma" for f in f)
 
 
+def test_chapter_drift_sigma_pins_sample_stdev_over_pstdev() -> None:
+    """10 highs + 3 zeros fires under population stdev (threshold 0.24) but
+    not under sample stdev (threshold -0.38): this pins statistics.stdev.
+
+    Reverting the implementation to statistics.pstdev turns this test red.
+    """
+    scores = [20.0] * 10 + [0.0, 0.0, 0.0]
+    f = detect_chapter_drift(scores, dim="情感落地", min_samples_sigma=6)
+    assert all(finding.kind != "below_mean_2sigma" for finding in f)
+
+
 class TestSpec16VolumeExclusion:
     def test_volume_drift_ignores_human_overridden(self, tmp_path):
         """F657: excluded (human_overridden) chapters must not feed volume drift."""

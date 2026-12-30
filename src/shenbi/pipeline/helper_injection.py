@@ -22,9 +22,12 @@ import structlog
 
 from shenbi.pipeline.dispatch_helper import load_executor_config
 from shenbi.skill_utils.chapter_pattern.compute_pattern import (
+    CONSECUTIVE_WINDOW,
     check_distribution,
+    classify_entropy,
     compute_consecutive,
     compute_entropy,
+    compute_normalized_entropy,
 )
 from shenbi.skill_utils.style_learning.compute_stats import compute_all_stats
 
@@ -196,13 +199,18 @@ def _pattern_history_block(project_dir: Path) -> str | None:
     if not patterns:
         log.info("pattern_history_empty", skill="shenbi-chapter-pattern")
         return None
-    consecutive = compute_consecutive(patterns)
+    consecutive = compute_consecutive(patterns, window=CONSECUTIVE_WINDOW)
     entropy, entropy_detail = compute_entropy(patterns)
+    normalized_entropy, _ = compute_normalized_entropy(patterns)
+    entropy_rating, entropy_rating_desc = classify_entropy(normalized_entropy)
     # Keep the block small: only nonzero entropy-detail rows travel.
     nonzero_detail = [row for row in entropy_detail if row.get("count")]
     analytics: dict[str, Any] = {
         "consecutive": consecutive,
         "entropy": round(entropy, 4),
+        "entropy_normalized": normalized_entropy,
+        "entropy_rating": entropy_rating,
+        "entropy_rating_description": entropy_rating_desc,
         "entropy_detail": nonzero_detail,
         "distribution_check": check_distribution(patterns, 6),
         "window": patterns[-20:],

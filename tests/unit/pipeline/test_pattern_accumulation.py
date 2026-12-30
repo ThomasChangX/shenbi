@@ -74,3 +74,37 @@ def test_switch_off_disables_pattern_injection(
     )
     user = inject_helper_precompute("shenbi-chapter-pattern", tmp_path, "PROMPT")
     assert "## Helper Precompute" not in user
+
+
+def test_injection_consecutive_uses_trailing_window(tmp_path: Path) -> None:
+    """The production injection block applies the same trailing window as the CLI.
+
+    An early 决战 run older than CONSECUTIVE_WINDOW chapters must not keep
+    warning forever from the Helper Precompute block.
+    """
+    from shenbi.skill_utils.chapter_pattern.compute_pattern import CONSECUTIVE_WINDOW
+
+    patterns = ["决战"] * 3 + ["引入"] * CONSECUTIVE_WINDOW
+    for n, pat in enumerate(patterns, start=1):
+        accumulate_pattern_classification(tmp_path, n, [{"num": n, "pattern": pat}])
+    user = inject_helper_precompute("shenbi-chapter-pattern", tmp_path, "PROMPT")
+    start = user.index("```json", user.index("## Helper Precompute"))
+    end = user.index("```", start + 7)
+    analytics = json.loads(user[start + 7 : end])
+    assert analytics["consecutive"] == {"引入": CONSECUTIVE_WINDOW}
+
+
+def test_injection_exposes_normalized_entropy_and_rating(tmp_path: Path) -> None:
+    """The injection block carries both raw and normalized entropy plus rating."""
+    from shenbi.skill_utils.chapter_pattern.compute_pattern import PATTERNS
+
+    for n, pat in enumerate(PATTERNS[:5], start=1):
+        accumulate_pattern_classification(tmp_path, n, [{"num": n, "pattern": pat}])
+    user = inject_helper_precompute("shenbi-chapter-pattern", tmp_path, "PROMPT")
+    start = user.index("```json", user.index("## Helper Precompute"))
+    end = user.index("```", start + 7)
+    analytics = json.loads(user[start + 7 : end])
+    assert analytics["entropy"] == pytest.approx(2.3219, abs=1e-4)
+    assert analytics["entropy_normalized"] == 1.0
+    assert analytics["entropy_rating"] == "优秀"
+    assert analytics["entropy_rating_description"]

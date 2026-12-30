@@ -55,8 +55,9 @@ DISTRIBUTION_MIN = {5: 3, 10: 5, 20: 8, 30: 10}
 CONSECUTIVE_WINDOW = 20
 
 #: Thresholds on the normalized entropy scale [0.0, 1.0] (see
-#: compute_normalized_entropy). Entries are checked in order with a strict
-#: greater-than comparison.
+#: compute_normalized_entropy). These apply only to normalized values, never
+#: to the raw Shannon entropy from compute_entropy. Entries are checked in
+#: order with a strict greater-than comparison.
 ENTROPY_THRESHOLDS = [
     (0.8, "优秀", "模式分布高度多样"),
     (0.6, "健康", "分布合理"),
