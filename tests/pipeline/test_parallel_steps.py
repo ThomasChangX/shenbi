@@ -310,49 +310,24 @@ class TestSeverityVocabularySensing:
         assert not drifted, f"drifted severity labels in templates: {drifted}"
 
 
-def test_wave_failed_group_not_marked_done_and_real_paths_recorded(tmp_path, monkeypatch):
-    """Fixcheck ch2 zero-coverage silence: the character audit group's
-    dispatch failed (length truncation, 3 retries exhausted), yet the wave
-    completion marked its step done (resume never re-dispatches) and
-    audit_reports pointed at the phantom audits/chapter-2-group-character.md.
-    A failed audit must stay un-done for crash-resume replay, and the
-    recorded paths must be the skill's real contract writes.
+def _drive_wave(tmp_path, results_for):
+    """Drive the audit wave of chapter 2 with the wave boundaries stubbed.
+
+    *results_for* maps wave tasks (and the serial member) to DispatchResults.
+    Returns ``(run_chapter_step's value, the state)``.
     """
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    import pytest  # noqa: F401  (marker below)
-
     from shenbi.pipeline import chapter_loop as cl
     from shenbi.pipeline.state import PipelineState
 
-    (tmp_path / "audits").mkdir()
+    (tmp_path / "audits").mkdir(exist_ok=True)
     (tmp_path / "genre-config.json").write_text("{}", encoding="utf-8")
-    # spec #109 T3 (M8): audit_reports is now the per-n ON-DISK dimension
-    # report set (glob) — phantom names are structurally impossible and a
-    # failed skill with zero products records nothing. A successful skill's
-    # product on disk is what gets recorded.
-    (tmp_path / "audits" / "chapter-2-factual-continuity.md").write_text(
-        "# 连续性\n\n## 判定\n通过。\n", encoding="utf-8"
-    )
-
-    GROUP = "shenbi-review-group-character"
-
-    class _R:
-        def __init__(self, ok: bool) -> None:
-            self.success = ok
-            self.returncode = 0 if ok else -1
-            self.stdout = ""
-            self.stderr = "length_truncation: output still exceeds raised cap"
-
-    def _results_for(tasks):
-        return [_R(t.skill != GROUP) for t in tasks]
-
     state = PipelineState()
     state.project_dir = str(tmp_path)
     state.chapter_loop.current_chapter = 2
-    idx = cl._FIRST_AUDIT_IDX
-    state.chapter_loop.step_index = idx
+    state.chapter_loop.step_index = cl._FIRST_AUDIT_IDX
 
     with (
         patch(
@@ -367,37 +342,77 @@ def test_wave_failed_group_not_marked_done_and_real_paths_recorded(tmp_path, mon
             ),
         ),
         patch("shenbi.pipeline.audit_layer.get_active_genre_audits", return_value=[]),
-        # spec #105 T3: 正交守卫（read-readiness 自带专测）——本测试测波机制
+        # spec #105 T3: 正交守卫（read-readiness 自带专测）——本文件测波机制
         patch("shenbi.pipeline.audit_layer.missing_audit_reads", return_value=[]),
         patch(
             "shenbi.pipeline.parallel_dispatch.dispatch_reviews_parallel",
-            side_effect=lambda tasks, on_task_complete=None, state=None: _results_for(tasks),
+            side_effect=lambda tasks, on_task_complete=None, state=None: results_for(tasks),
         ),
         patch.object(
             cl,
             "dispatch_serial_reviews",
-            side_effect=lambda tasks, pd, state=None: _results_for(tasks),
+            side_effect=lambda tasks, pd, state=None: results_for(tasks),
         ),
+        patch.object(cl, "run_gate_g4", return_value={"status": "PASS"}),
+        patch("shenbi.pipeline.chapter_loop.time.sleep"),
+        patch("shenbi.pipeline.revision_router.dispatch_escalation"),
         patch.object(cl, "_parse_and_persist_resonance"),
         patch.object(cl, "route_revision_after_resonance"),
     ):
-        cl.run_chapter_step(state, tmp_path)
+        reached = cl.run_chapter_step(state, tmp_path)
+    return reached, state
 
-    cs = state.chapter_loop.chapter_states.get("2")
-    assert cs is not None
+
+class _R:
+    """DispatchResult stand-in: ok flags success, else a transient failure."""
+
+    def __init__(self, ok: bool) -> None:
+        self.success = ok
+        self.returncode = 0 if ok else -1
+        self.stdout = ""
+        self.stderr = "length_truncation: output still exceeds raised cap"
+
+
+def test_wave_failed_core_audit_keeps_cursor_and_stays_undone(tmp_path):
+    """Fixcheck ch2 zero-coverage silence: the character audit group's
+    dispatch failed (length truncation, 3 retries exhausted), yet the wave
+    completion marked its step done (resume never re-dispatches) and the
+    cursor moved on to revision with a whole audit dimension missing. A
+    failed core audit stays un-done AND holds the cursor on the wave: the
+    next run retries it through the serial dispatch-failure path.
+    """
+    from shenbi.pipeline import chapter_loop as cl
+    from shenbi.pipeline.state import CheckpointType
+
+    GROUP = "shenbi-review-group-character"
+    reached, state = _drive_wave(tmp_path, lambda tasks: [_R(t.skill != GROUP) for t in tasks])
+    cs = state.chapter_loop.chapter_states["2"]
+
     # 1. the failed group is NOT marked done (crash-resume can replay it)
     assert GROUP not in cs.steps_done, cs.steps_done
     # successful audit skills still are
     assert "shenbi-review-group-factual" in cs.steps_done
-    # 2. audit_reports carries the ON-DISK dimension reports (spec #109 T3):
-    # the phantom convention name is structurally excluded (glob), the failed
-    # group's zero products record nothing, and a real on-disk product does.
-    reports = cs.audit_results.get("audit_reports", [])
-    assert "audits/chapter-2-group-character.md" not in reports, reports
-    assert "audits/chapter-2-character.md" not in reports, reports  # failed → no product
-    assert "audits/chapter-2-factual-continuity.md" in reports, reports
+    # 2. the cursor stays on the wave: no revision step, no close, a retry
+    assert reached is False
+    assert state.chapter_loop.step_index == cl._FIRST_AUDIT_IDX
+    assert state.pending_checkpoint.type is not CheckpointType.ESCALATION
+    assert "audit_reports" not in cs.audit_results
     # 3. per-skill failure disclosed as before
     assert cs.audit_results.get("group-character", {}).get("passed") is False
+
+
+def test_wave_audit_reports_record_on_disk_reports_only(tmp_path):
+    """Spec #109 T3 (M8): audit_reports is the per-n ON-DISK dimension
+    report set (glob) — the phantom convention name is structurally
+    excluded, and a real on-disk product is recorded.
+    """
+    (tmp_path / "audits").mkdir()
+    (tmp_path / "audits" / "chapter-2-factual-continuity.md").write_text(
+        "# 连续性\n\n## 判定\n通过。\n", encoding="utf-8"
+    )
+    _reached, state = _drive_wave(tmp_path, lambda tasks: [_R(True) for _ in tasks])
+    reports = state.chapter_loop.chapter_states["2"].audit_results.get("audit_reports")
+    assert reports == ["audits/chapter-2-factual-continuity.md"]
 
 
 class TestParallelG4PassClearsFeedback:
@@ -568,12 +583,18 @@ def test_wave_done_face_excludes_invalid_skill(tmp_path):
             "dispatch_serial_reviews",
             side_effect=lambda tasks, pd, state=None: [_R() for _ in tasks],
         ),
+        patch.object(cl, "run_gate_g4", return_value={"status": "PASS"}),
+        patch("shenbi.pipeline.chapter_loop.time.sleep"),
+        patch("shenbi.pipeline.revision_router.dispatch_escalation"),
         patch.object(cl, "_parse_and_persist_resonance"),
         patch.object(cl, "route_revision_after_resonance"),
     ):
-        cl.run_chapter_step(state, tmp_path)
+        reached = cl.run_chapter_step(state, tmp_path)
 
     cs = state.chapter_loop.chapter_states.get("2")
     assert cs is not None
     assert GROUP not in cs.steps_done, cs.steps_done
     assert "shenbi-review-group-factual" in cs.steps_done  # healthy skills still done
+    # an invalid core product holds the cursor on the wave like a failed one
+    assert reached is False
+    assert state.chapter_loop.step_index == cl._FIRST_AUDIT_IDX

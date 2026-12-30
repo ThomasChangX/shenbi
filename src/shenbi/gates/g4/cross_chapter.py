@@ -23,6 +23,7 @@ from typing import Any
 
 from shenbi.gates.shared import chapter_no, chapter_no_raw
 from shenbi.logging import get_logger
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.status import GateStatus
 
 log = get_logger(__name__)
@@ -179,38 +180,56 @@ def load_known_props(registry_path: Path | None) -> dict[str, str]:
     return out
 
 
-def load_known_orgs(card_dir: Path | None) -> set[str]:
+def load_known_orgs(card_dir: Path | None, project_dir: Path | None = None) -> set[str]:
     """Prose-side org scan vocabulary: bootstrap seeds ∪ card 机构 fields.
 
     #74 项 2 修卡后 real data flows in via the cards; the bootstrap pair is
     the documented fallback for the old corpus (and the fixture regression
     set), not a second source of truth.
+
+    Cards are read through ``truth_index.read_character_card``: a card that
+    cannot be read is skipped with a warning that names it relative to
+    *project_dir*, or to *card_dir* when no project directory is given.
     """
     orgs = set(_BOOTSTRAP_ORGS)
     if card_dir and card_dir.is_dir():
         for f in sorted(card_dir.glob("*.md")):
-            m = re.search(r"^\s*机构[：:]\s*(\S+)", f.read_text(encoding="utf-8"), re.MULTILINE)
+            if not is_character_card(f):
+                continue
+            character = read_character_card(project_dir or card_dir, f)
+            if character is None:
+                continue
+            m = re.search(r"^\s*机构[：:]\s*(\S+)", character.text, re.MULTILINE)
             if m:
                 orgs.add(m.group(1))
     return orgs
 
 
-def load_card_attributes(card_dir: Path | None) -> dict[str, dict[str, str]]:
+def load_card_attributes(
+    card_dir: Path | None, project_dir: Path | None = None
+) -> dict[str, dict[str, str]]:
     """characters/major/*.md → 正文用名 → 卡属性（性别代词/机构）。
 
-    Keyed by the card's ``name:`` frontmatter (the prose name); 性别 prefers
+    Keyed by the addressable name ``truth_index.read_character_card``
+    resolves: the ``name:`` frontmatter (the prose name; a blank name falls
+    back to the file stem), with a trailing parenthetical note dropped. A card
+    that cannot be read is skipped with a warning that names it relative to
+    *project_dir*, or to *card_dir* when no project directory is given. 性别 prefers
     an explicit 性别 field, else 他/她 density over the card prose; 机构 from
     an explicit 机构 field, else the first known-org mention in the card.
     """
     if not card_dir or not card_dir.is_dir():
         return {}
-    known_orgs = load_known_orgs(card_dir)
+    known_orgs = load_known_orgs(card_dir, project_dir)
     org_re = re.compile("|".join(re.escape(o) for o in sorted(known_orgs))) if known_orgs else None
     out: dict[str, dict[str, str]] = {}
     for f in sorted(card_dir.glob("*.md")):
-        text = f.read_text(encoding="utf-8")
-        name_m = re.search(r"^name[：:]\s*(\S+)", text, re.MULTILINE)
-        prose_name = name_m.group(1) if name_m else f.stem
+        if not is_character_card(f):
+            continue
+        character = read_character_card(project_dir or card_dir, f)
+        if character is None:
+            continue
+        text = character.text
         prose = "\n".join(
             ln for ln in text.split("\n") if not ln.startswith(("---", "name:", "role:", "source:"))
         )
@@ -230,7 +249,7 @@ def load_card_attributes(card_dir: Path | None) -> dict[str, dict[str, str]]:
             card["机构"] = m.group(0) if m else ""
         res_m = re.search(r"^\s*住所[：:]\s*(\S+)", text, re.MULTILINE)
         card["住所"] = res_m.group(1) if res_m else ""
-        out[prose_name] = card
+        out[character.name] = card
     return out
 
 
@@ -656,12 +675,12 @@ def check_cross_chapter(
     # 派生数据面：卡 name: frontmatter = 正文用名（无硬编码人名字典）；
     # 机构词表 = bootstrap ∪ 卡机构字段（load_known_orgs）。
     cards = load_card_attributes(
-        ctx.project_dir / "characters" / "major" if ctx.project_dir else None
+        ctx.project_dir / "characters" / "major" if ctx.project_dir else None, ctx.project_dir
     )
     # round-2 review: hoisted once (was re-globbed per card); the three
     # sub-checks are independent of each other — none gates the others.
     all_orgs = load_known_orgs(
-        ctx.project_dir / "characters" / "major" if ctx.project_dir else None
+        ctx.project_dir / "characters" / "major" if ctx.project_dir else None, ctx.project_dir
     )
     org_drift_flagged: set[tuple[str, str]] = set()
     for name, card in cards.items():

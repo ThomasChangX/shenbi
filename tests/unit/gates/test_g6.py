@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from structlog.testing import capture_logs
 
 from shenbi.gates.g6 import gate_G6
 
@@ -136,7 +137,7 @@ class TestG6ErrorPaths:
     G6 reads tests/tiers/deps.json for t3-pipelines min_chapter_ratio and
     derives expected chapter counts from project_dir/novel.json and
     genre-config.json. Default min_ratio is 0.5. With default
-    target_words=100000 and chapter_word floor 3000, expected ~= 34 and
+    target_word_count=100000 and chapter_word floor 3000, expected ~= 34 and
     min_chapters ~= 17, so any small chapter set triggers G6.1.
     """
 
@@ -329,7 +330,7 @@ def test_g6_g61_passes_with_sufficient_chapters(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
 
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -350,7 +351,7 @@ def test_g6_g66_passes_when_no_ghosts(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
 
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -378,7 +379,7 @@ def test_g6_volume_boundary_passes_with_chapters(tmp_path: Path) -> None:
     round_dir.mkdir()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -403,8 +404,8 @@ def test_g6_volume_boundary_passes_with_chapters(tmp_path: Path) -> None:
 def test_g68_ghost_voice_detected(tmp_path: Path) -> None:
     """A character without a voice_profile who appears in a chapter -> G6.8:ghost_voice.
 
-    Covers the ghost-detection branch (g6.py:175-179): name >=2 chars, no
-    voice_profile, name substring present in a sampled chapter.
+    Covers the G6.8 ghost-detection branch: name >=2 chars, no voice_profile,
+    name substring present in a sampled chapter.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -413,16 +414,15 @@ def test_g68_ghost_voice_detected(tmp_path: Path) -> None:
     _make_chapter(project_dir, 1, "老王走了过来。正文内容。" * 100)
     char_dir = project_dir / "characters"
     char_dir.mkdir()
-    (char_dir / "wang.md").write_text("name: 老王\n\n# 老王\n\n一个配角。\n", encoding="utf-8")
+    (char_dir / "wang.md").write_text(
+        "---\nname: 老王\n---\n\n# 老王\n\n一个配角。\n", encoding="utf-8"
+    )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
     assert any("G6.8:ghost_voice:老王" in mf for mf in result["must_fix"])
 
 
 def test_g68_catchphrase_not_found_warns(tmp_path: Path) -> None:
-    """Character with a voice_profile whose catchphrase is absent from chapters -> G6.8 WARN.
-
-    Covers the catchphrase-not-found branch (g6.py:191-198).
-    """
+    """A catchphrase listed in the card frontmatter and absent from every chapter -> G6.8 WARN."""
     round_dir = tmp_path / "round"
     round_dir.mkdir()
     project_dir = tmp_path / "project"
@@ -431,18 +431,17 @@ def test_g68_catchphrase_not_found_warns(tmp_path: Path) -> None:
     char_dir = project_dir / "characters"
     char_dir.mkdir()
     (char_dir / "hero.md").write_text(
-        'name: 主角\nvoice_profile:\n  "专属口头禅"\n', encoding="utf-8"
+        "---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - 专属口头禅\n---\n",
+        encoding="utf-8",
     )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
-    g68_warns = [c for c in result["checks"] if c.get("id") == "G6.8" and c.get("s") == "WARN"]
-    assert any("主角" in c.get("r", "") for c in g68_warns)
+    assert _g68_catchphrase_warns(result) == ["主角:catchphrases_not_found_in_chapters"]
 
 
 def test_g68_voice_profile_pass_when_catchphrase_present(tmp_path: Path) -> None:
-    """Character whose catchphrase appears in a chapter -> no G6.8 WARN, PASS emitted.
+    """A net catchphrase present in a chapter -> no G6.8 WARN.
 
-    Covers the found_any=True break (g6.py:187-190) and the trailing PASS check
-    (g6.py:199-206).
+    The card lists the phrase with a trailing note; the note is not part of it.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -452,20 +451,296 @@ def test_g68_voice_profile_pass_when_catchphrase_present(tmp_path: Path) -> None
     char_dir = project_dir / "characters"
     char_dir.mkdir()
     (char_dir / "hero.md").write_text(
-        'name: 主角\nvoice_profile:\n  "必胜口号"\n', encoding="utf-8"
+        '---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - "必胜口号。（初期）"\n---\n',
+        encoding="utf-8",
     )
     result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
+    assert _g68_catchphrase_warns(result) == []
     g68 = [c for c in result["checks"] if c.get("id") == "G6.8"]
     assert any(c.get("s") == "PASS" for c in g68)
-    assert not any(c.get("s") == "WARN" and "主角" in c.get("r", "") for c in g68)
+
+
+_BLANK_NAME_LINES = [
+    pytest.param("name:", id="empty"),
+    pytest.param("name: null", id="null"),
+    pytest.param("name: ~", id="tilde"),
+    pytest.param('name: ""', id="empty-quotes"),
+    pytest.param('name: "   "', id="blank"),
+]
+
+
+def _voice_project(tmp_path: Path, chapter_body: str, cards: dict[str, str]) -> Path:
+    """A project with chapter 1 holding *chapter_body* and the given cards
+    under characters/.
+    """
+    project_dir = tmp_path / "project"
+    _make_chapter(project_dir, 1, chapter_body)
+    char_dir = project_dir / "characters"
+    char_dir.mkdir()
+    for filename, text in cards.items():
+        (char_dir / filename).write_text(text, encoding="utf-8")
+    return project_dir
+
+
+def _g68_voice(result: dict[str, Any]) -> dict[str, Any]:
+    """The G6.8 counters and every G6.8 entry of must_fix."""
+    row = next(c for c in result["checks"] if c.get("id") == "G6.8" and "chars_total" in c)
+    return {
+        "chars_total": row["chars_total"],
+        "chars_with_voice": row["chars_with_voice"],
+        "ghosts": [mf for mf in result["must_fix"] if mf.startswith("G6.8:")],
+    }
+
+
+def _g68_catchphrase_warns(result: dict[str, Any]) -> list[str]:
+    """The reason of every G6.8 catchphrase WARN row."""
+    return [
+        c["r"]
+        for c in result["checks"]
+        if c.get("id") == "G6.8"
+        and c.get("s") == "WARN"
+        and "catchphrases_not_found" in c.get("r", "")
+    ]
+
+
+def _g68_of(tmp_path: Path, chapter_body: str, card: str) -> dict[str, Any]:
+    """The gate result for a one-chapter project whose only card is *card*."""
+    project_dir = _voice_project(tmp_path, chapter_body, {"hero.md": card})
+    return _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+
+@pytest.mark.parametrize(
+    ("filename", "stem"), [("wu_ming.md", "wu_ming"), ("protagonist.md", "protagonist")]
+)
+@pytest.mark.parametrize("name_line", _BLANK_NAME_LINES)
+def test_g68_blank_name_addresses_the_character_by_the_file_stem(
+    tmp_path: Path, filename: str, stem: str, name_line: str
+) -> None:
+    """A card whose ``name`` is blank is counted once and addressed by its
+    file stem: the ghost-voice entry names the stem, not ``null`` or ``role:``.
+    """
+    project_dir = _voice_project(
+        tmp_path, f"{stem}走了过来。正文内容。" * 100, {filename: f"---\n{name_line}\n---\n"}
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": [f"G6.8:ghost_voice:{stem}:in_chapter-001.md:no_voice_profile"],
+    }
+
+
+def test_g68_counts_each_blank_name_card_once(tmp_path: Path) -> None:
+    """Three cards whose name is null are three characters. Keyed by the YAML
+    word ``null`` they overwrote each other and counted as one.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "正文内容。" * 100,
+        {f"{stem}.md": "---\nname: null\nrole: major\n---\n" for stem in ("jia", "yi", "bing")},
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {"chars_total": 3, "chars_with_voice": 0, "ghosts": []}
+
+
+def test_g68_does_not_count_files_that_declare_no_name(tmp_path: Path) -> None:
+    """characters/ also holds files that are not character cards, such as a
+    relationship map. A file whose frontmatter has no ``name`` key is left out
+    of the count; the card next to it is counted.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "老王走了过来。正文内容。" * 100,
+        {
+            "wang.md": "---\nname: 老王\n---\n",
+            "relationships.md": "# 关系图谱\n",
+            "registry.md": "---\ntype: registry\n---\n",
+        },
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
+    }
+
+
+def test_g68_relationship_map_is_not_counted_as_a_character(tmp_path: Path) -> None:
+    """characters/relationships.md is the relationship map, not a card, even
+    when its frontmatter declares a name: it is left out of both counters and
+    out of the catchphrase check. The card next to it is counted.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "老王走了过来。正文内容。" * 100,
+        {
+            "wang.md": "---\nname: 老王\n---\n",
+            "relationships.md": (
+                "---\nname: relationships\nvoice_profile:\n  catchphrases:\n    - 关系暗号\n---\n"
+            ),
+        },
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
+    }
+    assert _g68_catchphrase_warns(result) == []
+
+
+def test_g68_relationship_map_is_not_read(tmp_path: Path) -> None:
+    """The relationship map is skipped before it is read: a damaged one raises
+    no card warning, and the gate still concludes.
+    """
+    project_dir = _voice_project(
+        tmp_path, "正文内容。" * 100, {"wang.md": "---\nname: 老王\n---\n"}
+    )
+    (project_dir / "characters" / "relationships.md").write_bytes("关系图谱".encode("gbk"))
+
+    with capture_logs() as logs:
+        result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {"chars_total": 1, "chars_with_voice": 0, "ghosts": []}
+    assert not [entry for entry in logs if "relationships.md" in str(entry.get("path", ""))]
+
+
+_CATCHPHRASE_LIST_STYLES = [
+    pytest.param(
+        "---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - 这笔我先记下\n---\n",
+        id="unquoted-block-list",
+    ),
+    pytest.param(
+        "---\nname: 主角\nvoice_profile:\n  catchphrases: [这笔我先记下]\n---\n",
+        id="flow-list",
+    ),
+    pytest.param(
+        '---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - "这笔我先记下"\n---\n\n'
+        '他说："今天天气不错。"\n',
+        id="quoted-list",
+    ),
+    pytest.param(
+        "---\nname: 主角\nvoice_profile:\n  catchphrases:\n    - 这笔我先记下。（初期）\n---\n",
+        id="annotated-entry",
+    ),
+]
+
+
+@pytest.mark.parametrize("card", _CATCHPHRASE_LIST_STYLES)
+def test_g68_catchphrase_check_reads_the_net_frontmatter_phrase(tmp_path: Path, card: str) -> None:
+    """Every list syntax yields the net phrase 这笔我先记下, and nothing else.
+
+    Absent from the chapters, it raises one WARN naming the character; present,
+    it raises none. The quoted-list card ends its frontmatter with voice_profile
+    and quotes a line in its body. The "absent" chapter repeats that quoted line,
+    which must not satisfy the check.
+    """
+    absent = _g68_of(tmp_path / "absent", '他说："今天天气不错。"正文内容。' * 100, card)
+    assert _g68_catchphrase_warns(absent) == ["主角:catchphrases_not_found_in_chapters"]
+    assert not any("catchphrases_not_found" in mf for mf in absent["must_fix"])
+
+    present = _g68_of(tmp_path / "present", "主角说：这笔我先记下。正文内容。" * 100, card)
+    assert _g68_catchphrase_warns(present) == []
+    assert any(c.get("s") == "PASS" for c in present["checks"] if c.get("id") == "G6.8")
+
+
+def test_g68_findings_capped_uses_the_net_name(tmp_path: Path) -> None:
+    """A card whose ``name`` ends with a parenthetical note is listed in
+    findings_capped under its net name.
+    """
+    card = (
+        "---\nname: 灯（未出场·末世女主）\nvoice_profile:\n  catchphrases:\n"
+        "    - 拿着。\n    - 走吧。\n    - 不贵。\n    - 我先去，你跟不跟？\n---\n"
+    )
+    project_dir = _voice_project(tmp_path, "灯说：拿着。正文内容。" * 100, {"deng.md": card})
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    row = next(c for c in result["checks"] if c.get("id") == "G6.8" and "chars_total" in c)
+    assert row["findings_capped"] == "灯:3/4"
+    assert "未出场" not in str(result)
+
+
+def test_g68_ghost_voice_uses_the_net_name(tmp_path: Path) -> None:
+    """A parenthetical card with no voice_profile is a ghost under its net
+    name when the prose uses that name.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "老王走了过来。正文内容。" * 100,
+        {"wang.md": "---\nname: 老王（配角）\n---\n一个配角。\n"},
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:老王:in_chapter-001.md:no_voice_profile"],
+    }
+
+
+def test_g68_only_parenthetical_name_keeps_the_original_name(tmp_path: Path) -> None:
+    """Dropping the note would leave nothing, so the G6.8 list keeps the
+    original name.
+    """
+    project_dir = _voice_project(
+        tmp_path,
+        "（未出场）走了过来。正文内容。" * 100,
+        {"note.md": "---\nname: （未出场）\n---\n"},
+    )
+
+    result = _result_dict(gate_G6("long-form", str(tmp_path / "round"), str(project_dir)))
+
+    assert _g68_voice(result) == {
+        "chars_total": 1,
+        "chars_with_voice": 0,
+        "ghosts": ["G6.8:ghost_voice:（未出场）:in_chapter-001.md:no_voice_profile"],
+    }
+
+
+@pytest.mark.parametrize(
+    "voice_profile",
+    [
+        pytest.param(
+            'voice_profile:\n  speech_patterns:\n    - "沉默寡言"\n',
+            id="no-catchphrases-key",
+        ),
+        pytest.param(
+            'voice_profile:\n  speech_patterns:\n    - "沉默寡言"\n  catchphrases: []\n',
+            id="empty-catchphrases",
+        ),
+    ],
+)
+def test_g68_no_catchphrase_warn_when_the_card_lists_none(
+    tmp_path: Path, voice_profile: str
+) -> None:
+    """A voice_profile that lists no catchphrases raises no catchphrase WARN.
+
+    The quoted speech pattern is not a catchphrase. The character still counts
+    as having a voice.
+    """
+    card = f"---\nname: 主角\n{voice_profile}---\n"
+
+    result = _g68_of(tmp_path, "正文内容。" * 100, card)
+
+    assert _g68_catchphrase_warns(result) == []
+    assert _g68_voice(result) == {"chars_total": 1, "chars_with_voice": 1, "ghosts": []}
 
 
 def test_g69_world_rule_limit_exceeded(tmp_path: Path) -> None:
     """A chapter violating an upper-bound numerical rule -> G6.9:limit_exceeded.
 
-    Covers the constraint-extraction + chapter-scan violation branch
-    (g6.py:213-258). rules.md declares 队伍人数 不超过3人; a chapter states
-    队伍人数 reached 5人.
+    Covers the G6.9 constraint-extraction and chapter-scan violation branch.
+    rules.md declares 队伍人数 不超过3人; a chapter states 队伍人数 reached 5人.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -482,7 +757,7 @@ def test_g69_world_rule_limit_exceeded(tmp_path: Path) -> None:
 def test_g69_world_rule_pass_with_constraints_extracted(tmp_path: Path) -> None:
     """rules.md with a constraint no chapter violates -> G6.9 PASS with count.
 
-    Covers the no-violation path and the PASS append (g6.py:259).
+    Covers the no-violation path and the G6.9 PASS append.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
@@ -502,14 +777,14 @@ def test_g69_world_rule_pass_with_constraints_extracted(tmp_path: Path) -> None:
 def test_g611_missing_ending_hook_on_non_final_volume(tmp_path: Path) -> None:
     """A non-final volume whose last chapter lacks a hook marker -> G6.11:no_ending_hook.
 
-    Covers the nested _ch_num helper and ending-hook check (g6.py:319-329)
-    which only run for non-final volumes.
+    Covers the nested _ch_num helper and ending-hook check in the G6.11
+    volume loop, which only run for non-final volumes.
     """
     round_dir = tmp_path / "round"
     round_dir.mkdir()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    (project_dir / "novel.json").write_text('{"target_words": 5000}', encoding="utf-8")
+    (project_dir / "novel.json").write_text('{"target_word_count": 5000}', encoding="utf-8")
     (project_dir / "genre-config.json").write_text(
         '{"chapter_word": {"default": 5000}}', encoding="utf-8"
     )
@@ -623,3 +898,21 @@ def test_g610_not_skipped_when_style_profile_exists(tmp_path: Path) -> None:
     # 0% dialogue vs the profile's 15-25 / 80-120 / 20-40 — G6.10 must have
     # flagged them (proof the check really reads the profile).
     assert g610_mf, "G6.10 ran but missed blatant outliers in this fixture"
+
+
+def test_g6_null_target_word_count_falls_back_instead_of_crashing(tmp_path: Path) -> None:
+    """Explicit null target_word_count must fall back to the default, not TypeError."""
+    round_dir = tmp_path / "round"
+    round_dir.mkdir()
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    (project_dir / "novel.json").write_text('{"target_word_count": null}', encoding="utf-8")
+    (project_dir / "genre-config.json").write_text(
+        '{"chapter_word": {"default": 5000}}', encoding="utf-8"
+    )
+    (project_dir / "chapters").mkdir()
+    (project_dir / "chapters" / "chapter-001.md").write_text(
+        "# 第1章\n\n正文内容。\n", encoding="utf-8"
+    )
+    result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
+    assert result["status"] in ("PASS", "FAIL", "WARN")

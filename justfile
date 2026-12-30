@@ -18,15 +18,16 @@ default:
 install group="dev":
     uv sync --group "$1"
 
-# Run all checks (single source of truth — CI calls this; see spec #63 C25)
+# Run all checks (single source of truth — CI calls this; see spec #63 C25).
+# The three generators run in check mode and only compare, so this recipe
+# never rewrites a tracked file.
 check:
     uv lock --check
     just lint
     just type
-    uv run shenbi-sync-contracts >/dev/null
-    uv run python tools/generate_autocheck_docs.py
-    uv run shenbi-generate-plugins
-    git diff --exit-code -- tests/tiers/deps.json docs/framework/ skills/ .codex-plugin/
+    uv run shenbi-sync-contracts --check
+    uv run python tools/generate_autocheck_docs.py --check
+    uv run shenbi-generate-plugins --check
     just test-ci
 
 # Lint face: lint tools + ruff (spec #92 T4)
@@ -41,6 +42,8 @@ lint:
     uv run python tools/lint_bare_subprocess_json.py
     uv run python tools/check_severity_vocab.py
     uv run python tools/lint_repo_consistency.py
+    uv run python tools/lint_glossary_terms.py
+    uv run python tools/lint_consistency_guards.py
     uv run python tools/lint_key_reconciliation.py --strict
     uv run python tools/lint_decisions_sources.py
     uv run python tools/lint_truth_format_single_source.py
@@ -52,6 +55,7 @@ lint:
     uv run python tools/lint_increment_teaching.py
     uv run python tools/lint_threshold_reconciliation.py --strict
     uv run python tools/lint_dead_code_allowlist.py
+    uv run python tools/lint_line_refs.py
     uv run python tools/lint_private_imports.py --check
     uv run python tools/lint_audit_run.py
     uv run python tools/lint_artifact_contamination.py

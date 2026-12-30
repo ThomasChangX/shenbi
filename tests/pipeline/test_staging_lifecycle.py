@@ -137,7 +137,7 @@ def test_commit_removes_checkpoint_marker(project: Path) -> None:
 
 def test_approve_chain_sidecar_reaches_committed_truth(project: Path) -> None:
     """T2 tier (spec R1 acceptance): after approve the sidecar reaches committed truth, surviving a simulated crash."""
-    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
+    from shenbi.orchestration.checkpoint_flow import commit_staging_for_checkpoint
     from shenbi.pipeline.machine import set_checkpoint
     from shenbi.pipeline.state import CheckpointType, PipelineState
 
@@ -148,7 +148,7 @@ def test_approve_chain_sidecar_reaches_committed_truth(project: Path) -> None:
 
     # 模拟 crash（emergency clear 保留 checkpointed）后仍可 approve
     clear_staging(project, preserve_checkpointed=True)
-    _commit_staging_for_checkpoint(project, cp)
+    commit_staging_for_checkpoint(project, cp)
 
     assert (project / "plans" / "chapter-1-plan.md").exists()
     assert (project / "plans" / "chapter-1-plan-decisions.json").exists()
@@ -162,8 +162,8 @@ def test_per_chapter_approve_commits_pending_truth_staging(tmp_path, monkeypatch
     per-chapter approve must commit staged truth exactly like a settle
     approve.
     """
+    from shenbi.orchestration.checkpoint_flow import commit_staging_for_checkpoint
     from shenbi.pipeline.checkpoint import STAGING_DIR, staging_path
-    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
     from shenbi.pipeline.state import CheckpointData, CheckpointType
 
     staging_truth = tmp_path / STAGING_DIR / "truth"
@@ -174,7 +174,7 @@ def test_per_chapter_approve_commits_pending_truth_staging(tmp_path, monkeypatch
     cp = CheckpointData(
         type=CheckpointType.PER_CHAPTER, chapter=2, artifact=None, context=None, options=[]
     )
-    _commit_staging_for_checkpoint(tmp_path, cp)
+    commit_staging_for_checkpoint(tmp_path, cp)
 
     committed = tmp_path / "truth" / "chapter_summaries.md"
     assert committed.exists(), "per-chapter approve must commit pending truth staging"
@@ -189,8 +189,8 @@ def test_escalation_approve_commits_pending_truth_after_chapter(tmp_path):
     contract as PER_CHAPTER) — the next memo approve's clear would otherwise
     silently destroy it.
     """
+    from shenbi.orchestration.checkpoint_flow import commit_staging_for_checkpoint
     from shenbi.pipeline.checkpoint import STAGING_DIR, staging_path
-    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
     from shenbi.pipeline.state import CheckpointData, CheckpointType
 
     staging_truth = tmp_path / STAGING_DIR / "truth"
@@ -201,7 +201,7 @@ def test_escalation_approve_commits_pending_truth_after_chapter(tmp_path):
     cp = CheckpointData(
         type=CheckpointType.ESCALATION, chapter=2, artifact=None, context=None, options=[]
     )
-    _commit_staging_for_checkpoint(tmp_path, cp, commit_pending_truth=True)
+    commit_staging_for_checkpoint(tmp_path, cp, commit_pending_truth=True)
 
     committed = tmp_path / "truth" / "chapter_summaries.md"
     assert committed.exists(), "ESCALATION approve after chapter pass must commit staged truth"
@@ -214,8 +214,8 @@ def test_escalation_approve_without_chapter_pass_keeps_staging(tmp_path):
     NOT own pending staging — the redo will re-raise its own checkpoint, so
     staging must survive untouched (old no-op semantics).
     """
+    from shenbi.orchestration.checkpoint_flow import commit_staging_for_checkpoint
     from shenbi.pipeline.checkpoint import STAGING_DIR, staging_path
-    from shenbi.pipeline.cli import _commit_staging_for_checkpoint
     from shenbi.pipeline.state import CheckpointData, CheckpointType
 
     staging_truth = tmp_path / STAGING_DIR / "truth"
@@ -226,7 +226,7 @@ def test_escalation_approve_without_chapter_pass_keeps_staging(tmp_path):
     cp = CheckpointData(
         type=CheckpointType.ESCALATION, chapter=2, artifact=None, context=None, options=[]
     )
-    _commit_staging_for_checkpoint(tmp_path, cp)  # commit_pending_truth defaults False
+    commit_staging_for_checkpoint(tmp_path, cp)  # commit_pending_truth defaults False
 
     assert not (tmp_path / "truth" / "chapter_summaries.md").exists()
     assert staged.exists(), "mid-chapter escalation must not clear foreign staging"

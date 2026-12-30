@@ -6,7 +6,12 @@ substrings with a regex: instead, entities are matched by their known
 canonical names harvested from structured truth files.
 
 Sources:
-    - characters/*.md     -> frontmatter ``name`` key (fallback: file stem)
+    - characters/*.md     -> frontmatter ``name`` key (fallback for a missing,
+      null or blank name: file stem), with a trailing parenthetical note
+      dropped (see :func:`read_character_card`).
+      characters/relationships.md is the relationship map, not a card
+      (:func:`is_character_card`). A card that cannot be read, is not UTF-8,
+      or has frontmatter that is not valid YAML is skipped with a warning
     - truth/pending_hooks.md -> ``hooks`` list in frontmatter
     - world/rules.md      -> ``## <id>: <text>`` headings
 """
@@ -15,9 +20,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -149,19 +155,108 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     return fm, body
 
 
+def is_character_card(path: Path) -> bool:
+    """Whether *path* is a character card.
+
+    A character card is a ``.md`` file whose stem is not ``relationships``:
+    characters/ also holds the relationship map, which can carry a ``name``
+    of its own. Every enumeration of character cards filters through this
+    predicate, so no reader takes the map for a character. The check looks at
+    the path only.
+    """
+    return path.suffix == ".md" and path.stem != "relationships"
+
+
+_TRAILING_NOTE_RE = re.compile(r"(?:\s*(?:（[^（）]*）|\([^()]*\)))+\s*$")
+
+
+def _net_character_name(name: str) -> str:
+    """Drop trailing parenthetical notes from a character name.
+
+    A name ending with a parenthetical note addresses the text before the
+    note; when the note is the whole name, the original text is kept.
+    """
+    base = _TRAILING_NOTE_RE.sub("", name)
+    return base if base.strip() else name
+
+
+class CharacterCard(NamedTuple):
+    """A character card as its readers need it.
+
+    Attributes:
+        name: The name the character is addressed by: the frontmatter
+            ``name``, or the file stem when that is missing, null or blank.
+            A trailing parenthetical note is dropped; a name that is only a
+            note keeps its original text.
+        file: The card's path relative to the project directory.
+        frontmatter: The card's parsed frontmatter.
+        text: The card's whole text, as read from disk. A reader that scans
+            the card body takes the text from here instead of reading the
+            file again.
+    """
+
+    name: str
+    file: str
+    frontmatter: dict[str, Any]
+    text: str
+
+
+def read_character_card(project_dir: Path, card_path: Path) -> CharacterCard | None:
+    """Read the character card at *card_path*.
+
+    Returns ``None`` when the card cannot be read (``OSError``), is not UTF-8,
+    or its frontmatter is not valid YAML. Each case logs one warning that
+    names the card by its path relative to *project_dir*. Every reader of
+    character cards goes through here, so they agree on the name a character
+    is addressed by and on which cards are skipped. The addressable name
+    drops a trailing parenthetical note; when that would leave nothing, the
+    original name is kept.
+    """
+    try:
+        text = card_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning(
+            "character_card_read_error",
+            path=str(card_path.relative_to(project_dir)),
+            error=str(exc),
+        )
+        return None
+    try:
+        frontmatter = _parse_frontmatter(text)
+    except yaml.YAMLError as exc:
+        log.warning(
+            "character_card_frontmatter_parse_error",
+            path=str(card_path.relative_to(project_dir)),
+            error=str(exc),
+        )
+        return None
+    name = frontmatter.get("name")
+    if name is None or (isinstance(name, str) and not name.strip()):
+        name = card_path.stem
+    return CharacterCard(
+        name=_net_character_name(str(name)),
+        file=str(card_path.relative_to(project_dir)),
+        frontmatter=frontmatter,
+        text=text,
+    )
+
+
 def _index_characters(project_dir: Path, idx: TruthIndex) -> None:
     """Index every character card under characters/ (recursive)."""
     chars_dir = project_dir / "characters"
     if not chars_dir.exists():
         return
-    for card in chars_dir.rglob("*.md"):
-        fm = _parse_frontmatter(card.read_text(encoding="utf-8"))
-        name = str(fm.get("name", card.stem))
-        idx.characters[name] = IndexEntry(
+    for card_path in chars_dir.rglob("*.md"):
+        if not is_character_card(card_path):
+            continue
+        card = read_character_card(project_dir, card_path)
+        if card is None:
+            continue
+        idx.characters[card.name] = IndexEntry(
             category="character",
-            entity_id=name,
-            file=str(card.relative_to(project_dir)),
-            ref=f"characters/{card.name}",
+            entity_id=card.name,
+            file=card.file,
+            ref=f"characters/{card_path.name}",
         )
 
 
@@ -320,6 +415,61 @@ def _warn_if_empty(source_file: Path, bucket: dict[str, Any], kind: str) -> None
             msg=f"{source_file.name} exists with content but index extracted "
             f"zero {kind} — parser format mismatch likely",
         )
+
+
+def _index_signature(project_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    """``(relative path, mtime_ns, size)`` of every file :func:`build_index` reads.
+
+    The inputs are the character cards, ``truth/pending_hooks.md`` and
+    ``world/rules.md``; an input that is absent (build_index reads it as
+    empty) is left out, so a file appearing or vanishing changes the key.
+    """
+    chars_dir = project_dir / "characters"
+    cards = (
+        [card for card in sorted(chars_dir.rglob("*.md")) if is_character_card(card)]
+        if chars_dir.is_dir()
+        else []
+    )
+    inputs = [
+        *cards,
+        project_dir / "truth" / "pending_hooks.md",
+        project_dir / "world" / "rules.md",
+    ]
+    signature: list[tuple[str, int, int]] = []
+    for path in inputs:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        signature.append((path.relative_to(project_dir).as_posix(), stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)
+
+
+_INDEX_CACHE_LOCK = threading.Lock()
+#: Single-cell holder dict (avoids ``global``): the last project's
+#: ``((project_dir, input signature), TruthIndex)``.
+_INDEX_CACHE: dict[str, tuple[tuple[str, tuple[tuple[str, int, int], ...]], TruthIndex]] = {}
+
+
+def build_index_cached(project_dir: Path | str) -> TruthIndex:
+    """:func:`build_index`, rebuilt only when an input file changed.
+
+    The index is keyed on the ``(path, mtime_ns, size)`` of every input
+    :func:`build_index` reads, so within one process an unchanged project
+    reuses the index instead of re-reading and re-parsing its cards. One
+    project is remembered. The returned ``TruthIndex`` is the shared
+    instance; its callers only read it.
+    """
+    root = Path(project_dir)
+    key = (str(root), _index_signature(root))
+    with _INDEX_CACHE_LOCK:
+        cached = _INDEX_CACHE.get("entry")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    index = build_index(root)
+    with _INDEX_CACHE_LOCK:
+        _INDEX_CACHE["entry"] = (key, index)
+    return index
 
 
 def query_index(

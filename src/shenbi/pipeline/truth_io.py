@@ -40,7 +40,7 @@ import threading
 from contextlib import contextmanager
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -180,12 +180,17 @@ def path_lock_held(path: Path | str) -> bool:
     return entry is not None and entry[0].locked()
 
 
+#: Update modes :func:`write_truth_file` accepts. A fifth value is a type
+#: error at the call site; the runtime guard stays for untyped callers.
+TruthWriteMode = Literal["replace", "upsert_yaml", "upsert_markdown_row", "insert_markdown_row"]
+
+
 def write_truth_file(
     project_dir: Path,
     filename: str,
-    new_data: str | dict[str, Any] | list[dict[str, Any]],
+    new_data: str | dict[str, Any] | list[Any],
     *,
-    mode: str = "replace",
+    mode: TruthWriteMode = "replace",
     key_field: str | None = None,
 ) -> None:
     """Write to a truth file thread-safely, respecting update_mode.
@@ -195,10 +200,14 @@ def write_truth_file(
         filename: Relative filename within ``truth/`` (e.g. ``resonance_trend.md``).
         new_data: Content to write. ``str`` for table-row format,
             ``dict[str, Any]`` for bullet-row format (key/value pairs),
-            ``list[dict]`` for YAML records.
+            ``list[dict]`` for YAML records. In ``upsert_markdown_row`` mode
+            a ``list[str]`` is several row units merged in ONE locked
+            read-modify-write; it lands the same bytes as one call per unit
+            (the element type is checked at runtime — the mode decides it).
         mode: ``"replace"`` for atomic overwrite, ``"upsert_yaml"`` for
             structured-record key dedup, ``"upsert_markdown_row"`` for
-            table/bullet-row key-column dedup.
+            table/bullet-row key-column dedup, ``"insert_markdown_row"`` for
+            insert-only rows. See :data:`TruthWriteMode`.
         key_field: Natural key for dedup (e.g. ``"chapter"``, ``"id"``).
             Required for the upsert modes.
 
@@ -239,15 +248,25 @@ def write_truth_file(
         if mode == "upsert_markdown_row":
             if isinstance(new_data, dict):
                 _upsert_markdown_bullet(path, filename, new_data, key_field)
-            elif isinstance(new_data, str):
-                existing = ensure_table_header(
-                    filename, path.read_text(encoding="utf-8") if path.exists() else ""
-                )
-                merged = upsert_markdown_row(existing, new_data, key_field or "chapter")
-                safe_write(path, merged)
-                log.info("truth_file_markdown_row_upserted", file=filename)
-            else:
+                return
+            units: list[Any] = [new_data] if isinstance(new_data, str) else list(new_data)
+            if not all(isinstance(unit, str) for unit in units):
                 raise ValueError("upsert_markdown_row requires str or dict new_data")
+            if not units:
+                return
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+            for index, unit in enumerate(units):
+                if index:
+                    # One call per unit read the file back between writes,
+                    # where universal newlines turned CR line endings into
+                    # LF. Units merged in memory get the same turn so both
+                    # forms land the same bytes.
+                    text = text.replace("\r\n", "\n").replace("\r", "\n")
+                text = upsert_markdown_row(
+                    ensure_table_header(filename, text), unit, key_field or "chapter"
+                )
+            safe_write(path, text)
+            log.info("truth_file_markdown_row_upserted", file=filename)
             return
 
         if mode == "insert_markdown_row":
@@ -325,7 +344,8 @@ _TABLE_HEADER_BOOTSTRAP: dict[str, str] = {
         "| Bridge ID | 钩子内容 | 类型 | 带入卷 | 预期激活章 | 当前状态 | 实际激活章 | 备注 |"
     ),
     # Framework's own post-review persistence (confidence_calibration):
-    # anchor outcome rows land via insert_markdown_row on a missing base —
+    # anchor outcome rows land via upsert_markdown_row keyed on the chapter
+    # (a re-evaluation replaces the chapter's earlier row) on a missing base —
     # unregistered meant 57 chapters of bare headerless rows (phase3).
     "resonance_anchors.md": "| chapter | high_conf_anchors | correct |",
     # batch #15 #44/#38: five single-table keyed files whose first rows-only
@@ -1537,6 +1557,11 @@ def _key_table_tail(lines: list[str], key_name: str) -> int | None:
     comma spec against single header cells, never matched, and a new-key row
     stranded at EOF instead of joining its table.
 
+    Non-table lines between the header and its separator (blank lines, prose
+    — a truth file can carry them) are the table's head, not its end: the
+    body starts at the separator. Stopping at that gap (followups #10)
+    inserted the row between the header and its separator.
+
     None when no table's header matches (callers fall back to EOF append).
     """
     names = [n for n in (part.strip() for part in key_name.split(",")) if n]
@@ -1559,6 +1584,14 @@ def _key_table_tail(lines: list[str], key_name: str) -> int | None:
             arity = len(cells)
             tail = i
             j = i + 1
+            # The separator is the header's next pipe row whatever non-table
+            # lines sit between the two (that is how _structural_table_lines
+            # told this row is a header). Ending the walk at that gap inserted
+            # the row between the header and its separator, where it turned
+            # _key_columns to the first column and a live row then read as a
+            # duplicate (followups #10).
+            while j < len(lines) and split_table_cells(lines[j]) is None:
+                j += 1
             while j < len(lines):
                 row_cells = split_table_cells(lines[j])
                 if row_cells is None:

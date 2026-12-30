@@ -7,10 +7,16 @@ overconfident; the framework recalibrates via anchor hit-rate
 patches the calibrated value into the winning trend row's confidence cell.
 
 Anchor ground truth is cross-signal, not self-reported: an anchor row's
-``correct`` count is framework-derived from whether the chapter's scored
-outcome held up (score at/above floor), recorded when the trend row is
-persisted. Hit-rate with fewer than 3 accumulated high-confidence anchors
-fails open (no downgrade) with explicit disclosure.
+``correct`` count is framework-derived from the revision that followed the
+scoring, not from the score itself. The report's ``anchors:`` line names one
+line number per dimension; an anchor is correct when its line falls within
+±5 lines of prose the revision changed (pre-revision backup vs current text,
+``record_anchor_outcome_from_report``). The row is written right after the
+trend row is persisted and the confidence patched, so the chapter's own row
+joins the hit-rate pool only for later chapters; a chapter whose revision
+cannot be verified writes no row (``anchor_unverifiable``). Hit-rate with
+fewer than 3 accumulated high-confidence anchors fails open (no downgrade)
+with explicit disclosure.
 """
 
 from __future__ import annotations
@@ -46,14 +52,18 @@ def parse_reported_confidence(report_path: Path) -> str | None:
 def record_anchor_outcome(
     project_dir: Path, chapter: int, high_conf_anchors: int, correct: int
 ) -> None:
-    """Upsert one chapter's anchor outcome row ``| {N} | {high} | {correct} |``."""
+    """Upsert one chapter's anchor outcome row ``| {N} | {high} | {correct} |``.
+
+    Keyed on the chapter: a later re-evaluation replaces the chapter's
+    earlier row.
+    """
     from shenbi.pipeline.truth_io import write_truth_file
 
     write_truth_file(
         project_dir,
         _ANCHOR_TRUTH_FILE,
         f"| {chapter} | {high_conf_anchors} | {correct} |",
-        mode="insert_markdown_row",
+        mode="upsert_markdown_row",
         key_field="chapter",
     )
 
@@ -143,13 +153,11 @@ def record_anchor_outcome_from_report(
     Spec v8 block-level cross-signal: an anchor judgment is "correct" when
     the chapter's preceding revision actually rewrote the text the anchor
     covered. Called from the resonance re-parse, which runs BEFORE the next
-    revision's backup exists — so on a first pass the row is 0/0
-    (unverifiable), and on a re-score pass the diff measures the revision
-    that just happened. Ground truth = pre-revision backup vs current prose
-    line diff; anchor line numbers relocate within a ±5-line window. Rows
-    with a ``high=``/dimension-line parse shortfall are 0/0 (unverifiable —
-    excluded from numerator and denominator, disclosed via log, never
-    silently scored).
+    revision's backup exists — so a first pass is unverifiable and writes no
+    row (disclosed via ``anchor_unverifiable``), and a re-score pass measures
+    the revision that just happened. Ground truth = pre-revision backup vs
+    current prose line diff; anchor line numbers relocate within a ±5-line
+    window. A ``high=``/dimension-line parse shortfall is unverifiable too.
     """
     import difflib
 
@@ -157,28 +165,23 @@ def record_anchor_outcome_from_report(
     current = project_dir / "chapters" / f"chapter-{chapter}.md"
     if not report_path.exists():
         log.info("anchor_unverifiable", chapter=chapter, reason="no_report")
-        record_anchor_outcome(project_dir, chapter, 0, 0)
         return
     report_text = report_path.read_text(encoding="utf-8")
     anchor_match = re.search(r"anchors: high=(\d+)(.*)", report_text)
     if anchor_match is None:
         log.info("anchor_unverifiable", chapter=chapter, reason="no_anchor_block")
-        record_anchor_outcome(project_dir, chapter, 0, 0)
         return
     dim_lines = [int(m) for m in _ANCHOR_LINE_RE.findall(anchor_match.group(2))]
     if not dim_lines:
         log.info("anchor_unverifiable", chapter=chapter, reason="parse_shortfall")
-        record_anchor_outcome(project_dir, chapter, 0, 0)
         return
     if not backup.exists() or not current.exists():
         log.info("anchor_unverifiable", chapter=chapter, reason="no_revision_backup")
-        record_anchor_outcome(project_dir, chapter, 0, 0)
         return
     old = backup.read_text(encoding="utf-8").splitlines()
     new = current.read_text(encoding="utf-8").splitlines()
     if old == new:
         log.info("anchor_unverifiable", chapter=chapter, reason="text_unchanged")
-        record_anchor_outcome(project_dir, chapter, 0, 0)
         return
     # Changed regions in the CURRENT text (replace/insert opcodes).
     changed: list[int] = []

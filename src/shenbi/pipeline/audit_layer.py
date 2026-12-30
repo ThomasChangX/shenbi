@@ -1,18 +1,22 @@
 """Audit sub-orchestrator: genre circle activation + boundary circle triggers.
 
-Spec section 6.2 — three-circle audit layer. The core circle (anti-ai,
-continuity, character, pacing, foreshadowing, memo-compliance, pov) runs as
-regular chapter_loop steps before this module is invoked. This module covers
-the two dynamic circles that follow:
+Spec section 6.2 — three-circle audit layer. The core circle (the four
+review groups group-factual/character/craft/plan, sensitivity, and the
+always-run resonance) runs as regular chapter_loop steps before this module
+is invoked; chapter_loop's CORE_AUDITS and ALWAYS_RUN tables name them and
+never cascade-skip them. This module covers the two dynamic circles that
+follow:
 
-* **Genre circle** (gate-driven): ``genre-config.json``'s ``auditDimensions``
+* **Genre circle** (gate-driven): ``genre-config.json``'s ``audit_dimensions``
   dict selects which genre-specific review skills to run. Only activates after
   the core circle fully passes (enforced by the chapter_loop caller).
 * **Boundary circle** (deterministic): fires on chapter-number milestones
   (every 24th chapter for long-span, every 6th for chapter-pattern, etc.).
 
-BLOCKING-severity findings short-circuit into revision; the caller checks
-``AuditResult.blocking_found`` and routes accordingly.
+BLOCKING-severity findings route into revision. The chapter-loop audit wave
+runs this layer at its per-chapter close with an empty genre config (wave 2
+already dispatched the genre circle, so only the boundary circle is left),
+before the revision route is decided from the reports on disk.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from collections.abc import Callable, Mapping
 from shenbi.config.thresholds import resolve_audit_dimensions
 from shenbi.contracts.severity import ROUTING_HARD_TIER_ALIASES, ROUTING_TIERS
 from shenbi.logging import get_logger
-from shenbi.pipeline.dispatch_helper import dispatch_skill, run_gate_g4
+from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill, run_gate_g4
 from shenbi.status import gate_passed
 
 log = get_logger(__name__)
@@ -43,7 +47,7 @@ _ERROR_LABEL_RE = re.compile(r"^\s*-\s*\[(" + "|".join(ROUTING_HARD_TIER_ALIASES
 # ---------------------------------------------------------------------------
 # Genre-circle activation matrix (spec section 6.2)
 #
-# Maps ``genre-config.json`` ``auditDimensions`` keys (camelCase, matching the
+# Maps ``genre-config.json`` ``audit_dimensions`` keys (camelCase, matching the
 # real fixture produced by shenbi-genre-config) to the review skill that
 # implements that dimension. Values are full ``shenbi-*`` skill names so they
 # can be dispatched directly.
@@ -96,10 +100,21 @@ _CRITICAL_GENRE_DIMS = frozenset(d for d in ("texture",) if d in GENRE_ACTIVATIO
 # than chapter number, so they return False here and are activated elsewhere.
 # ---------------------------------------------------------------------------
 def _accumulate_pattern_input(project_dir: Path, chapter: int) -> None:
-    """Spec #33 T1a-2: accumulate the skill's classification input JSON."""
+    """Spec #33 T1a-2: accumulate the skill's classification input JSON.
+
+    Nothing raises here: an input that cannot be decoded or parsed is logged
+    and skipped, and one that parses to another shape is logged and skipped
+    by the accumulation. This runs in the wave's close, where a raise would
+    cut the close short on every re-entry.
+    """
     import json
 
-    src = project_dir / "context" / f"chapter-pattern-input-{chapter}.json"
+    from shenbi.pipeline.helper_injection import (
+        PATTERN_INPUT_STEM,
+        accumulate_pattern_classification,
+    )
+
+    src = project_dir / "context" / f"{PATTERN_INPUT_STEM}{chapter}.json"
     if not src.exists():
         log.warning("pattern_input_missing", chapter=chapter)
         return
@@ -108,8 +123,6 @@ def _accumulate_pattern_input(project_dir: Path, chapter: int) -> None:
     except (OSError, ValueError) as exc:
         log.warning("pattern_input_unparseable", chapter=chapter, error=str(exc))
         return
-    from shenbi.pipeline.helper_injection import accumulate_pattern_classification
-
     accumulate_pattern_classification(project_dir, chapter, payload)
 
 
@@ -137,7 +150,7 @@ class AuditResult:
 def get_active_genre_audits(genre_config: Mapping[str, object]) -> list[str]:
     """Determine which genre-circle audits to run based on genre-config.json.
 
-    Reads the merged ``auditDimensions`` / ``audit_dimensions`` maps via the
+    Reads the merged ``audit_dimensions`` / ``audit_dimensions`` maps via the
     shared resolver (camelCase wins). Filters out core-circle keys that are
     handled by chapter_loop fixed steps. Liveness is ``value is True`` across
     all three governance sites (write side / G0 / runtime); critical dims
@@ -209,6 +222,24 @@ def audit_report_paths(chapter: int, skill: str) -> list[str]:
     return paths or [audit_relative_path(chapter, skill)]
 
 
+def chapter_output_paths(chapter: int, skill: str) -> list[str]:
+    """Contract-declared writes of *skill* for *chapter*, minus the follower (``{N+k}``) forms.
+
+    A dispatch for one chapter owes exactly these products: a bundle skill
+    writes its follower reports only when the bundle has a follower. Falls
+    back to the convention audit path when the contract declares none.
+    """
+    from shenbi.contracts.loader import ContractError, load_contract
+    from shenbi.contracts.paths import resolve_chapter_path
+
+    try:
+        writes = load_contract(skill).get("writes", [])
+    except ContractError:
+        writes = []
+    paths = [resolve_chapter_path(str(rel), chapter) for rel in writes if "{N+" not in str(rel)]
+    return paths or [audit_relative_path(chapter, skill)]
+
+
 # ---------------------------------------------------------------------------
 # Sub-orchestrator
 # ---------------------------------------------------------------------------
@@ -217,32 +248,58 @@ def run_audit_layer(
 ) -> AuditResult:
     """Run genre + boundary audits after the core circle passes.
 
-    Dispatches each active audit skill via the dispatcher, validates the output
-    with G4 (consistent with chapter_loop's per-step G4), and scans for
-    ``BLOCKING`` / ``CRITICAL`` severity markers in the produced report.
+    For each active audit skill, dispatches it — unless the products its
+    contract declares for the chapter are all on disk and valid, which is the
+    judgement the audit wave's completion filter makes; then only the
+    dispatch is skipped. Validates those products with G4 (recorded in the
+    gate manifest), and scans the report — the declared markdown product —
+    for ``BLOCKING`` / ``CRITICAL`` severity markers.
 
-    Returns an :class:`AuditResult`; the caller checks ``blocking_found`` to
-    decide whether to enter revision.
+    Returns an :class:`AuditResult` with the per-report findings.
     """
     project_dir = Path(project_dir)
+    # Late import: chapter_loop imports this module, so the completion
+    # judgement it owns cannot be bound at module load time.
+    from shenbi.pipeline.chapter_loop import audit_products_complete
+
     result = AuditResult()
     active = get_active_genre_audits(genre_config) + get_active_boundary_audits(chapter)
 
     for skill in active:
-        rel_path = audit_relative_path(chapter, skill)
-        log.info("audit_dispatch", skill=skill, chapter=chapter)
+        outputs = chapter_output_paths(chapter, skill)
+        rel_path = next(
+            (p for p in outputs if p.endswith(".md")), audit_relative_path(chapter, skill)
+        )
+        try:
+            complete = audit_products_complete(project_dir, outputs)
+        except (OSError, UnicodeDecodeError):
+            # A product that cannot be read as text is not a valid one. The
+            # skill stays owed its dispatch; the check must not raise here,
+            # where a dispatch used to overwrite the damaged file.
+            complete = False
+        if complete:
+            log.info("audit_dispatch_skipped", skill=skill, chapter=chapter)
+        else:
+            log.info("audit_dispatch", skill=skill, chapter=chapter)
 
-        disp = dispatch_skill(skill, project_dir, f"Execute {skill} audit for chapter {chapter}.")
-        if not disp.success:
-            log.error("audit_dispatch_failed", skill=skill, chapter=chapter)
-            result.blocking_found = True
-            result.issues.append(_issue(skill, chapter, "BLOCKING", "dispatch", rel_path))
-            continue
+            disp = dispatch_skill(
+                skill,
+                project_dir,
+                f"Execute {skill} audit for chapter {chapter}.",
+                ctx=DispatchContext(),
+            )
+            if not disp.success:
+                log.error("audit_dispatch_failed", skill=skill, chapter=chapter)
+                result.blocking_found = True
+                result.issues.append(_issue(skill, chapter, "BLOCKING", "dispatch", rel_path))
+                continue
 
+        # Keyed by chapter: a dispatch that wrote its products and was
+        # interrupted before this point is completed by a later entry.
         if skill == "shenbi-chapter-pattern":
             _accumulate_pattern_input(project_dir, chapter)
 
-        g4 = run_gate_g4(skill, [rel_path], project_dir)
+        g4 = run_gate_g4(skill, outputs, project_dir, chapter=chapter, phase="chapter_loop")
         if not gate_passed(g4):
             log.error("audit_g4_failed", skill=skill, chapter=chapter, g4=g4)
             result.blocking_found = True
@@ -322,7 +379,7 @@ def missing_audit_reads(
     """Required contract reads that do not exist for an audit dispatch (spec #105 T3).
 
     Semantics mirror the escalation reads tri-state probe
-    (revision_router.py:268-303: OPTIONAL_READS fnmatch / self writes+updates /
+    (revision_router.dispatch_escalation: OPTIONAL_READS fnmatch / self writes+updates /
     glob expansion / existence). Scope (plan M1): consumed only by the audit
     dispatch pre-check; the generic ``_resolve_read_with_fallback`` path and
     the F10 legacy fail-open stay untouched.

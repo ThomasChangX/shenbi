@@ -312,6 +312,12 @@ def test_two_chapter_bundle_loop_drive(tmp_path: Path) -> None:
                 DispatchResult(True, 0, "{}", "") for _ in tasks
             ],
         )
+        # The serial WRITE_SHARED member (review-resonance) dispatches through
+        # the parallel_dispatch seam; a failed core audit holds the wave.
+        mp.setattr(
+            "shenbi.pipeline.parallel_dispatch.dispatch_skill",
+            lambda *a, **kw: DispatchResult(True, 0, "{}", ""),
+        )
         mp.setattr(
             "shenbi.pipeline.parallel_dispatch.consolidate_review_results",
             lambda *a, **kw: "No BLOCKING issues.",
@@ -403,8 +409,9 @@ def test_chapter_step_dispatch_carries_path_context(
         pass
 
     def _fake_dispatch(skill, project_dir, prompt, **kw):
+        ctx = kw.get("ctx")
         captured["skill"] = skill
-        captured["path_context"] = kw.get("path_context")
+        captured["path_context"] = ctx.path_context if ctx is not None else None
         raise _StopError
 
     monkeypatch.setattr(chapter_loop, "dispatch_skill", _fake_dispatch)

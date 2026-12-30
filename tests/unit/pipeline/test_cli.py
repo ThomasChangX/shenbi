@@ -120,12 +120,12 @@ class TestInitCommand:
         rc, _ = _run(["init", str(seed_file), "--project-dir", str(project_dir)], monkeypatch)
 
         assert rc == 0
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import PipelinePhase
 
         state = load_state(project_dir)
         assert state.phase == PipelinePhase.GENESIS
-        assert _verify_truth_integrity(state, project_dir) == []
+        assert verify_truth_integrity(state, project_dir) == []
 
     def test_init_auto_flag_disables_review_checkpoints(
         self, tmp_path: Path, sample_seed_content: str, monkeypatch: pytest.MonkeyPatch
@@ -761,7 +761,7 @@ class TestUpdateTotalChapters:
 
     def test_update_from_volume_map_end_pattern(self, tmp_path, monkeypatch):
         """Volume map with Chapter End: N sets total_chapters correctly."""
-        from shenbi.pipeline.cli import _read_total_chapters, _update_total_chapters
+        from shenbi.orchestration.checkpoint_flow import read_total_chapters, update_total_chapters
 
         novel = tmp_path / "novel"
         novel.mkdir()
@@ -780,13 +780,13 @@ class TestUpdateTotalChapters:
             encoding="utf-8",
         )
 
-        result = _update_total_chapters(novel)
+        result = update_total_chapters(novel)
         assert result == 30
-        assert _read_total_chapters(novel) == 30
+        assert read_total_chapters(novel) == 30
 
     def test_update_from_chapter_range(self, tmp_path, monkeypatch):
         """Volume map using Chapters N-M notation sets total_chapters."""
-        from shenbi.pipeline.cli import _read_total_chapters, _update_total_chapters
+        from shenbi.orchestration.checkpoint_flow import read_total_chapters, update_total_chapters
 
         novel = tmp_path / "novel"
         novel.mkdir()
@@ -803,13 +803,13 @@ class TestUpdateTotalChapters:
             encoding="utf-8",
         )
 
-        result = _update_total_chapters(novel)
+        result = update_total_chapters(novel)
         assert result == 20
-        assert _read_total_chapters(novel) == 20
+        assert read_total_chapters(novel) == 20
 
     def test_no_volume_map_returns_zero(self, tmp_path, monkeypatch):
         """No volume_map.md returns 0 and leaves total_chapters unchanged."""
-        from shenbi.pipeline.cli import _update_total_chapters
+        from shenbi.orchestration.checkpoint_flow import update_total_chapters
 
         novel = tmp_path / "novel"
         novel.mkdir()
@@ -818,7 +818,7 @@ class TestUpdateTotalChapters:
             json.dumps({"title": "Test", "total_chapters": 10}), encoding="utf-8"
         )
 
-        result = _update_total_chapters(novel)
+        result = update_total_chapters(novel)
         assert result == 0
         # Verify novel.json unchanged
         data = json.loads((novel / "novel.json").read_text(encoding="utf-8"))
@@ -830,11 +830,11 @@ class TestVerifyTruthIntegrity:
 
     def test_genesis_phase_checks_core_dirs(self, tmp_path, monkeypatch):
         """In genesis phase, missing core dirs are reported."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import PipelinePhase, PipelineState
 
         state = PipelineState(phase=PipelinePhase.GENESIS)
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         assert "truth" in missing
         assert "characters" in missing
         assert "outline" in missing
@@ -842,20 +842,20 @@ class TestVerifyTruthIntegrity:
 
     def test_existing_core_dirs_pass(self, tmp_path, monkeypatch):
         """When core dirs exist, genesis phase passes."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import PipelinePhase, PipelineState
 
         for d in ["truth", "characters", "outline", "world"]:
             (tmp_path / d).mkdir()
 
         state = PipelineState(phase=PipelinePhase.GENESIS)
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         # In genesis phase, only core dirs are checked
         assert missing == []
 
     def test_chapter_loop_finds_missing_genesis_outputs(self, tmp_path, monkeypatch):
         """Chapter loop phase catches missing genesis files."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import (
             ChapterLoopStateData,
             PipelinePhase,
@@ -869,14 +869,14 @@ class TestVerifyTruthIntegrity:
             phase=PipelinePhase.CHAPTER_LOOP,
             chapter_loop=ChapterLoopStateData(current_chapter=1),
         )
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         # Core dirs exist, but genesis outputs like story_bible.md are missing
         assert "world/story_bible.md" in missing
         assert "genre-config.json" in missing
 
     def test_chapter_loop_with_genesis_outputs_passes(self, tmp_path, monkeypatch):
         """Chapter loop with all genesis outputs passes."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import (
             ChapterLoopStateData,
             PipelinePhase,
@@ -910,12 +910,12 @@ class TestVerifyTruthIntegrity:
             phase=PipelinePhase.CHAPTER_LOOP,
             chapter_loop=ChapterLoopStateData(current_chapter=1),
         )
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         assert missing == []
 
     def test_chapter_loop_missing_f354_files_reported(self, tmp_path, monkeypatch):
         """F354: factions.md + review_report.md are required genesis outputs."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import ChapterLoopStateData, PipelinePhase, PipelineState
 
         for d in ("truth", "characters", "outline", "world", "style", "plans", "foundation"):
@@ -943,16 +943,16 @@ class TestVerifyTruthIntegrity:
             phase=PipelinePhase.CHAPTER_LOOP,
             chapter_loop=ChapterLoopStateData(current_chapter=1),
         )
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         assert missing == ["world/factions.md", "foundation/review_report.md"]
 
     def test_genesis_phase_missing_all(self, tmp_path, monkeypatch):
         """Genesis phase with no dirs reports all required ones."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import PipelinePhase, PipelineState
 
         state = PipelineState(phase=PipelinePhase.GENESIS)
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         assert len(missing) >= 4
         assert "truth" in missing
         assert "characters" in missing
@@ -961,11 +961,11 @@ class TestVerifyTruthIntegrity:
 
     def test_phase_none_returns_empty(self, tmp_path, monkeypatch):
         """COMPLETED or FAILED phase returns empty list."""
-        from shenbi.pipeline.cli import _verify_truth_integrity
+        from shenbi.orchestration.checkpoint_flow import verify_truth_integrity
         from shenbi.pipeline.state import PipelinePhase, PipelineState
 
         state = PipelineState(phase=PipelinePhase.COMPLETED)
-        missing = _verify_truth_integrity(state, tmp_path)
+        missing = verify_truth_integrity(state, tmp_path)
         assert isinstance(missing, list)
 
 
@@ -976,7 +976,7 @@ class TestReDispatch:
 
     def test_derived_truth_map_has_chapter_memo(self):
         """CHAPTER_MEMO checkpoint triggers pacing-design re-sync."""
-        from shenbi.pipeline.cli import DERIVED_TRUTH_MAP
+        from shenbi.orchestration.checkpoint_flow import DERIVED_TRUTH_MAP
 
         assert "chapter-memo" in DERIVED_TRUTH_MAP
         entries = DERIVED_TRUTH_MAP["chapter-memo"]
@@ -985,7 +985,7 @@ class TestReDispatch:
 
     def test_derived_truth_map_has_state_settle(self):
         """STATE_SETTLE checkpoint triggers relationship-map + foreshadowing-resolve."""
-        from shenbi.pipeline.cli import DERIVED_TRUTH_MAP
+        from shenbi.orchestration.checkpoint_flow import DERIVED_TRUTH_MAP
 
         assert "state-settle" in DERIVED_TRUTH_MAP
         entries = DERIVED_TRUTH_MAP["state-settle"]
@@ -995,7 +995,7 @@ class TestReDispatch:
 
     def test_queue_re_dispatches_adds_to_state(self, tmp_path):
         """_queue_re_dispatches adds entries to pending_re_dispatches."""
-        from shenbi.pipeline.cli import _queue_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import queue_re_dispatches
         from shenbi.pipeline.state import (
             CheckpointData,
             CheckpointType,
@@ -1005,14 +1005,14 @@ class TestReDispatch:
         state = PipelineState()
         cp = CheckpointData(type=CheckpointType.CHAPTER_MEMO, chapter=3)
 
-        _queue_re_dispatches(state, cp)
+        queue_re_dispatches(state, cp)
         assert len(state.pending_re_dispatches) == 1
         assert state.pending_re_dispatches[0]["skill"] == "shenbi-pacing-design"
         assert state.pending_re_dispatches[0]["chapter"] == 3
 
     def test_queue_re_dispatches_avoids_duplicates(self, tmp_path):
         """Same skill is not queued twice."""
-        from shenbi.pipeline.cli import _queue_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import queue_re_dispatches
         from shenbi.pipeline.state import (
             CheckpointData,
             CheckpointType,
@@ -1022,13 +1022,13 @@ class TestReDispatch:
         state = PipelineState()
         cp = CheckpointData(type=CheckpointType.CHAPTER_MEMO, chapter=3)
 
-        _queue_re_dispatches(state, cp)
-        _queue_re_dispatches(state, cp)
+        queue_re_dispatches(state, cp)
+        queue_re_dispatches(state, cp)
         assert len(state.pending_re_dispatches) == 1
 
     def test_unknown_checkpoint_no_ops(self, tmp_path):
         """Unknown checkpoint type does not queue anything."""
-        from shenbi.pipeline.cli import _queue_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import queue_re_dispatches
         from shenbi.pipeline.state import (
             CheckpointData,
             CheckpointType,
@@ -1038,17 +1038,17 @@ class TestReDispatch:
         state = PipelineState()
         cp = CheckpointData(type=CheckpointType.BOOK_CLOSURE)
 
-        _queue_re_dispatches(state, cp)
+        queue_re_dispatches(state, cp)
         assert state.pending_re_dispatches == []
 
     @patch("shenbi.pipeline.dispatch_helper.subprocess.run")
     def test_execute_empty_no_ops(self, mock_run):
         """_execute_pending_re_dispatches with empty list does nothing."""
-        from shenbi.pipeline.cli import _execute_pending_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import execute_pending_re_dispatches
         from shenbi.pipeline.state import PipelineState
 
         state = PipelineState()
-        result = _execute_pending_re_dispatches(state, Path("/tmp"))
+        result = execute_pending_re_dispatches(state, Path("/tmp"))
         assert result is False
         mock_run.assert_not_called()
 
@@ -1074,6 +1074,7 @@ class TestModifyDecision:
         """MODIFY via cmd_review rolls the step cursor back to chapter-planning."""
         import argparse
 
+        from shenbi.orchestration import checkpoint_flow
         from shenbi.pipeline import cli as pipeline_cli
         from shenbi.pipeline.machine import load_state, save_state, set_checkpoint
         from shenbi.pipeline.state import (
@@ -1095,7 +1096,7 @@ class TestModifyDecision:
         )
         save_state(project, state)
 
-        monkeypatch.setattr(pipeline_cli, "_queue_re_dispatches", lambda *a, **k: None)
+        monkeypatch.setattr(checkpoint_flow, "queue_re_dispatches", lambda *a, **k: None)
 
         feedback = project / "feedback.md"
         feedback.write_text("Fix the pacing in section 3", encoding="utf-8")
@@ -1152,14 +1153,15 @@ class TestResumeFailFastOnMissingTruth:
         """Integrity failures abort resume before later resume machinery runs."""
         import argparse
 
+        from shenbi.orchestration import checkpoint_flow
         from shenbi.pipeline import cli as pipeline_cli
         from shenbi.pipeline.state import PipelinePhase, PipelineState
 
         state = PipelineState(phase=PipelinePhase.GENESIS)
-        monkeypatch.setattr(pipeline_cli, "load_state", lambda pd: state)
-        monkeypatch.setattr(pipeline_cli, "save_state", lambda pd, s: None)
+        monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
+        monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, s: None)
         monkeypatch.setattr("shenbi.pipeline.state_heal.heal_state_counters", lambda s, pd: None)
-        monkeypatch.setattr(pipeline_cli, "_verify_truth_integrity", lambda s, pd: ["truth"])
+        monkeypatch.setattr(checkpoint_flow, "verify_truth_integrity", lambda s, pd: ["truth"])
         called = {"later": False}
 
         def _later(pd):
@@ -1187,7 +1189,10 @@ class TestReDispatchRetryCap:
     """
 
     def test_failed_entry_dropped_after_retry_cap(self, tmp_path, monkeypatch):
-        from shenbi.pipeline.cli import RE_DISPATCH_RETRY_CAP, _execute_pending_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import (
+            RE_DISPATCH_RETRY_CAP,
+            execute_pending_re_dispatches,
+        )
         from shenbi.pipeline.machine import clear_checkpoint
         from shenbi.pipeline.state import PipelineState, ReviewDecision
         from tests.unit.pipeline.conftest import write_chapter_drafts
@@ -1216,13 +1221,13 @@ class TestReDispatchRetryCap:
         # drive the executor across "resumes" until the cap exhausts
         for _ in range(RE_DISPATCH_RETRY_CAP + 2):
             clear_checkpoint(state, ReviewDecision.APPROVE)
-            _execute_pending_re_dispatches(state, tmp_path)
+            execute_pending_re_dispatches(state, tmp_path)
 
         assert not state.pending_re_dispatches, "entry must be dropped after the retry cap"
         assert len(calls) == RE_DISPATCH_RETRY_CAP, "exactly cap-many dispatch attempts"
 
     def test_attempt_counter_increments_on_failure(self, tmp_path, monkeypatch):
-        from shenbi.pipeline.cli import _execute_pending_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import execute_pending_re_dispatches
         from shenbi.pipeline.state import PipelineState
         from tests.unit.pipeline.conftest import write_chapter_drafts
 
@@ -1242,11 +1247,11 @@ class TestReDispatchRetryCap:
             return DispatchResult(False, -1, "", "boom")
 
         monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", always_fail)
-        _execute_pending_re_dispatches(state, tmp_path)
+        execute_pending_re_dispatches(state, tmp_path)
         assert state.pending_re_dispatches[0]["attempts"] == 1
 
     def test_success_clears_entry(self, tmp_path, monkeypatch):
-        from shenbi.pipeline.cli import _execute_pending_re_dispatches
+        from shenbi.orchestration.checkpoint_flow import execute_pending_re_dispatches
         from shenbi.pipeline.state import PipelineState
 
         state = PipelineState.default(str(tmp_path))
@@ -1265,7 +1270,7 @@ class TestReDispatchRetryCap:
             return DispatchResult(True, 0, "{}", "")
 
         monkeypatch.setattr("shenbi.pipeline.dispatch_helper.dispatch_skill", ok)
-        _execute_pending_re_dispatches(state, tmp_path)
+        execute_pending_re_dispatches(state, tmp_path)
         assert not state.pending_re_dispatches
 
 

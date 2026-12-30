@@ -16,6 +16,7 @@ Decision tree (spec §6.3, spec #106 r3 wiring)::
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import glob as glob_module
 import re
@@ -25,7 +26,7 @@ from typing import Any
 
 from shenbi.contracts.paths import PathContext
 from shenbi.logging import get_logger
-from shenbi.pipeline.dispatch_helper import dispatch_skill
+from shenbi.pipeline.dispatch_helper import DispatchContext, dispatch_skill
 
 log = get_logger(__name__)
 
@@ -316,7 +317,9 @@ def dispatch_escalation(
         # Genesis escalation (spec #6 F3B5): book-level sentinel resolves
         # audits/escalation-N-report.md to the genesis artifact name.
         path_ctx = PathContext(escalation="genesis")
-    result = dispatch_skill(ESCALATION_SKILL, project_dir, prompt, path_context=path_ctx)
+    result = dispatch_skill(
+        ESCALATION_SKILL, project_dir, prompt, ctx=DispatchContext(path_context=path_ctx)
+    )
     if not result.success:
         log.error(
             "escalation_dispatch_failed",
@@ -337,8 +340,6 @@ def dispatch_escalation(
             artifact=str(artifact),
         )
         try:
-            from datetime import UTC, datetime
-
             from shenbi.safe_write import safe_write
 
             artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -347,7 +348,7 @@ def dispatch_escalation(
                 (
                     f"# 升级审查报告（机器兜底生成）\n\n"
                     f"**触发上下文**: {context or 'n/a'}\n"
-                    f"**生成时间**: {datetime.now(UTC).isoformat()}\n\n"
+                    f"**生成时间**: {now_iso()}\n\n"
                     f"## 失败明细（来自重试状态的逐次 gate 记录）\n\n"
                     f"{details or '（无明细传入——见 pipeline 日志）'}\n\n"
                     f"> 注：escalation-review 技能派发"

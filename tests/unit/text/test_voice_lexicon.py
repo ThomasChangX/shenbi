@@ -28,6 +28,51 @@ def test_catchphrases_extracted_with_annotation_stripping() -> None:
     assert catchphrases_from_card(card) == ["这笔我先记下", "折旧完了，人就自由了"]
 
 
+@pytest.mark.parametrize(
+    "card",
+    [
+        "---\nname: 林烽\nvoice_profile:\n  catchphrases: 这笔我先记下\n---\n\n正文卡。\n",
+        '---\nname: 林烽\nvoice_profile:\n  catchphrases: "这笔我先记下"\n---\n\n正文卡。\n',
+    ],
+    ids=["plain-scalar", "quoted-scalar"],
+)
+def test_catchphrases_scalar_string_treated_as_one_phrase(card: str) -> None:
+    assert catchphrases_from_card(card) == ["这笔我先记下"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["123", "{a: b}", "true"],
+    ids=["int", "mapping", "bool"],
+)
+def test_catchphrases_non_list_non_string_ignored(value: str) -> None:
+    card = f"---\nname: 林烽\nvoice_profile:\n  catchphrases: {value}\n---\n\n正文卡。\n"
+    assert catchphrases_from_card(card) == []
+
+
+@pytest.mark.parametrize(
+    ("card", "expected"),
+    [
+        (
+            '---\nname: 林烽\nvoice_profile:\n  catchphrases: "先记下---再说"\n---\n\n正文卡。\n',
+            ["先记下---再说"],
+        ),
+        (
+            "---\nname: 林烽\nvoice_profile:\n"
+            '  catchphrases: [先记下---再说, "折旧---完了"]\n---\n\n正文卡。\n',
+            ["先记下---再说", "折旧---完了"],
+        ),
+        (
+            "---\nname: 林烽\nvoice_profile:\n  catchphrases: 先记下---再说\n---\n\n正文卡。\n",
+            ["先记下---再说"],
+        ),
+    ],
+    ids=["quoted-string", "flow-list", "plain-scalar"],
+)
+def test_catchphrases_value_containing_fence(card: str, expected: list[str]) -> None:
+    assert catchphrases_from_card(card) == expected
+
+
 def test_distinct_signals_counting() -> None:
     body = "他心里想：这笔我先记下。利息又涨了。这买卖不亏吧？\n他又数了一遍。"
     # catchphrase 命中(1) + 动词族命中(1, 利息) + 自嘲反问(1) = 3；重复 catchphrase 去重
@@ -43,11 +88,17 @@ def test_genre_params_domains() -> None:
 
     from shenbi.contracts.skills.genre_config import GenreConfig
 
-    gc_path = Path(__file__).resolve().parents[3] / "novel-xinghuo-vol1/genre-config.json"
-    if not gc_path.is_file():
-        pytest.skip("project data not present")
+    gc_path = (
+        Path(__file__).resolve().parents[3]
+        / "tests"
+        / "fixtures"
+        / "genre-config-xinghuo-probe17.json"
+    )
     base = json.loads(gc_path.read_text(encoding="utf-8"))
-    mp = base["market_params"]
+    mp = base.setdefault(
+        "market_params",
+        {"payoff_density": {"window": 3, "min": 1}, "hook_grading": {"max_consecutive_micro": 2}},
+    )
     # 现值合法
     GenreConfig.model_validate(base)
     # quote_type_quota 可选键合法加入

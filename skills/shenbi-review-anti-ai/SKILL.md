@@ -46,7 +46,7 @@ contract:
 
 ```dot
 digraph review_anti_ai {
-    "Read chapter content" -> "Read genre-config.json (fatigueWords + prohibitions)";
+    "Read chapter content" -> "Read genre-config.json (fatigue_words + prohibitions)";
     "Read genre-config.json" -> "Run deterministic checks (inlined below)";
     "Run deterministic checks" -> "Compile results";
     "Compile results" -> "Passed?";

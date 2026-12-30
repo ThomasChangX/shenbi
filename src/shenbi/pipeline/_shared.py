@@ -527,24 +527,40 @@ def reconcile_first_appearances(project_dir: Path) -> list[str]:
     territory. Cards are the per-character authority; index rows must agree.
     Missing values are skipped (pre-relationship-map projects).
     """
+    # Lazy imports keep this module a leaf at import time (truth_index is not
+    # a pipeline cycle member, and the logger is only needed on a bad file).
+    from shenbi.logging import get_logger
+    from shenbi.pipeline.truth_index import is_character_card, read_character_card
+
     rel_path = project_dir / "characters" / "relationships.md"
     if not rel_path.exists():
         return []
     cards: dict[str, int] = {}
     top = project_dir / "characters"
-    for card in [*top.glob("*.md"), *top.glob("major/*.md"), *top.glob("minor/*.md")]:
-        try:
-            m = re.search(
-                r"^first_appearance_chapter:\s*(\d+)\s*$",
-                card.read_text(encoding="utf-8"),
-                re.MULTILINE,
-            )
-        except OSError:
+    for card_path in [*top.glob("*.md"), *top.glob("major/*.md"), *top.glob("minor/*.md")]:
+        if not is_character_card(card_path):
             continue
+        card = read_character_card(project_dir, card_path)
+        if card is None:
+            continue
+        m = re.search(
+            r"^first_appearance_chapter:\s*(\d+)\s*$",
+            card.text,
+            re.MULTILINE,
+        )
         if m:
-            cards[card.stem] = int(m.group(1))
+            cards[card_path.stem] = int(m.group(1))
+    try:
+        relations_text = rel_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        get_logger(__name__).warning(
+            "relationships_index_read_error",
+            path=str(rel_path.relative_to(project_dir)),
+            error=str(exc),
+        )
+        return []
     issues: list[str] = []
-    for line in rel_path.read_text(encoding="utf-8").splitlines():
+    for line in relations_text.splitlines():
         cells = [c.strip() for c in line.split("|")[1:-1]]
         if len(cells) < 5 or cells[1] not in cards:
             continue

@@ -21,6 +21,12 @@ from shenbi.gates.shared import (
 )
 from shenbi.status import GateStatus
 
+#: A markdown product shorter than this, whitespace stripped, did not come out
+#: of a finished dispatch. ``G4.gen.too_short`` fails it, and the audit wave's
+#: completion judge (``chapter_loop.audit_products_complete``) sends the skill
+#: back to dispatch over the same number.
+GENERIC_MIN_MD_CHARS = 50
+
 
 def g4_generic_generative(
     fps: list[str],
@@ -71,7 +77,7 @@ def g4_generic_generative(
             mf.append(f"G4.gen.read_error:{fp_path}")
             continue
         if fp_path.endswith(".md"):
-            if len(content.strip()) < 50:
+            if len(content.strip()) < GENERIC_MIN_MD_CHARS:
                 mf.append(f"G4.gen.too_short:{fp_path}")
             else:
                 c.append(
@@ -567,7 +573,7 @@ def gate_G4(
             for finding in check_year_anchors(p):
                 if "outline" in p.parts or (p.suffix == ".md" and "outline" in str(p)):
                     warns.append(
-                        {"id": "G4.ys.outline_projection", "s": GateStatus.WARN, "f": finding}
+                        {"id": "G4.ys.outline_projection", "s": GateStatus.WARN, "r": finding}
                     )
                 else:
                     must_fix.append(finding)

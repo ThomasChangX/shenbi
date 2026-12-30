@@ -256,10 +256,15 @@ class PipelineState:
     pending_re_dispatches: list[dict[str, Any]] = field(default_factory=list)
     config: PipelineConfig = field(default_factory=PipelineConfig)
     last_trigger_failure: dict[str, Any] | None = None  # set by run_triggered_skills on failure
-    # Trigger fan-out step progress (phase3 adjudication 191): "chN:skill"
-    # keys for steps that already PASSED in this fan-out — a mid-fanout
-    # failure re-entering run_triggered_skills skips them instead of
-    # re-dispatching (L2 waste). Cleared per chapter on fan-out completion.
+    # Trigger fan-out progress, two kinds of entry, both keyed by chapter:
+    # "<chapter>:<skill>[:<mode>]" is a step that already PASSED in this
+    # fan-out (a mode owns its own entry) — a mid-fanout failure re-entering
+    # run_triggered_skills skips it instead of re-dispatching (L2 waste), and
+    # the chapter's entries are dropped once its fan-out completes.
+    # "<chapter>:@fanout-done" (triggers.fanout_done_key) is a fan-out that
+    # passed without raising a checkpoint, so re-entering the bundle pass
+    # does not dispatch that chapter again; orchestration.checkpoint_flow
+    # writes it and drops the marks of chapters outside the closed bundle.
     trigger_steps_done: list[str] = field(default_factory=list)
     # Instance-level lock guarding concurrent mutations to mutable fields
     # (steps_done append, audit_results/retry_counts dict update). MUST be an

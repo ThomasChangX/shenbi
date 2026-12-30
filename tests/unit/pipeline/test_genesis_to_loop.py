@@ -279,7 +279,7 @@ class TestGenesisMultiFileOverride:
         self, seeded_project: Path, genesis_succeeds: SimpleNamespace
     ) -> None:
         run_genesis_step(load_state(seeded_project), seeded_project)
-        override = genesis_succeeds.dispatch.call_args.kwargs.get("outputs_override")
+        override = genesis_succeeds.dispatch.call_args.kwargs["ctx"].outputs_override
         assert override is not None
         assert "world/rules.md" in override
         assert "world/locations.md" in override
@@ -295,6 +295,6 @@ def test_story_architecture_override_includes_skeleton_outputs(
     state = load_state(seeded_project)
     state.genesis.current_step = 3  # 0-based: step 4 = story-architecture
     run_genesis_step(state, seeded_project)
-    override = genesis_succeeds.dispatch.call_args.kwargs.get("outputs_override")
+    override = genesis_succeeds.dispatch.call_args.kwargs["ctx"].outputs_override
     assert "outline/volume_map.md" in override
     assert "outline/rhythm_principles.md" in override

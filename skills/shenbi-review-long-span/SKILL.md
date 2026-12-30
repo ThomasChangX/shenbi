@@ -37,7 +37,7 @@ contract:
 这是条件激活的审计技能。检查跨章词汇/意象/句式重复、6 字 n-gram 重复率、段落长度漂移。
 
 > 激活条件：必须同时满足
-> 1. `genre-config.json` 的 `auditDimensions` 包含维度 10
+> 1. `genre-config.json` 的 `audit_dimensions` 包含维度 10
 > 2. `current_chapter ≥ 3`（短文本统计不可靠）
 
 > 与 `shenbi-review-anti-ai` 区别：anti-ai 检查 AI 味，本审计检查"作者个人漂移模式"——即使非 AI 写作，作者自身也会随字数增加进入表达惯性。

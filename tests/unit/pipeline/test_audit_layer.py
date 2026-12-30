@@ -14,20 +14,29 @@ from unittest.mock import patch
 
 import pytest
 
+from shenbi.gates.gate_manifest import get_gate_result
 from shenbi.pipeline.audit_layer import (
     AUDIT_DIR,
     BOUNDARY_TRIGGERS,
     GENRE_ACTIVATION_MATRIX,
     AuditResult,
     audit_relative_path,
+    chapter_output_paths,
     get_active_boundary_audits,
     get_active_genre_audits,
     run_audit_layer,
 )
-from shenbi.pipeline.dispatch_helper import DispatchResult
+from shenbi.pipeline.dispatch_helper import DispatchResult, run_gate_g4
+from shenbi.status import gate_passed
 
 PATCH_DISPATCH = "shenbi.pipeline.audit_layer.dispatch_skill"
 PATCH_G4 = "shenbi.pipeline.audit_layer.run_gate_g4"
+PATTERN = "shenbi-chapter-pattern"
+PATTERN_MILESTONE = 12
+#: A chapter-pattern report the real G4 passes.
+PATTERN_CLEAN_REPORT = "# 章节模式分析\n\n" + "近十章模式分布健康，无连续超限。" * 4
+#: A report whose verdict line says the audit ran without its inputs.
+PATTERN_STARVED_REPORT = "**判定**: 待补（正文未提供）\n"
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +177,7 @@ class TestAuditRelativePath:
 class TestRunAuditLayerNoActive:
     def test_no_active_audits_clean(self, tmp_project: Path):
         # spec #59 T6: texture is a core dim — inert here, nothing activates
-        result = run_audit_layer(tmp_project, 1, {"auditDimensions": {"texture": False}})
+        result = run_audit_layer(tmp_project, 1, {"audit_dimensions": {"texture": False}})
         assert result.blocking_found is False
         assert result.critical_found is False
         assert result.audit_reports == []
@@ -210,9 +219,9 @@ class TestRunAuditLayer:
     def test_critical_in_content_sets_flag(self, mock_disp, mock_g4, tmp_project: Path):
         mock_disp.return_value = DispatchResult(True, 0, "ok", "")
         mock_g4.return_value = {"status": "PASS"}
-        audit_dir = tmp_project / AUDIT_DIR
-        audit_dir.mkdir()
-        (audit_dir / "chapter-6-chapter-pattern.md").write_text(
+        # chapter-pattern's contract writes its report to outline/, not audits/
+        (tmp_project / "outline").mkdir()
+        (tmp_project / "outline" / "chapter_patterns.md").write_text(
             "# Pattern Review\n\n**CRITICAL**: repetitive chapter type.\n"
         )
         result = run_audit_layer(tmp_project, 6, {})
@@ -220,6 +229,7 @@ class TestRunAuditLayer:
         assert result.blocking_found is False
         assert len(result.issues) == 1
         assert result.issues[0]["severity"] == "CRITICAL"
+        assert result.issues[0]["file"] == "outline/chapter_patterns.md"
 
     @patch(PATCH_G4)
     @patch(PATCH_DISPATCH)
@@ -237,7 +247,7 @@ class TestRunAuditLayer:
             "# Era\n\n### 建议修复\n- [ERROR] L155 时代错位：改称谓。\n",
             encoding="utf-8",
         )
-        gc = {"auditDimensions": {"era": True}}
+        gc = {"audit_dimensions": {"era": True}}
         result = run_audit_layer(tmp_project, 2, gc)
         assert result.blocking_found is True
         assert result.issues[0]["severity"] == "BLOCKING"
@@ -279,9 +289,9 @@ class TestRunAuditLayer:
     def test_boundary_only_no_genre_config(self, mock_disp, mock_g4, tmp_project: Path):
         mock_disp.return_value = DispatchResult(True, 0, "ok", "")
         mock_g4.return_value = {"status": "PASS"}
-        result = run_audit_layer(tmp_project, 12, {"auditDimensions": {"texture": False}})
+        result = run_audit_layer(tmp_project, 12, {"audit_dimensions": {"texture": False}})
         assert mock_disp.call_count == 1  # chapter-pattern only
-        assert "chapter-12-chapter-pattern" in result.audit_reports[0]
+        assert result.audit_reports == ["outline/chapter_patterns.md"]
 
     @patch(PATCH_G4)
     @patch(PATCH_DISPATCH)
@@ -306,6 +316,173 @@ class TestRunAuditLayer:
         assert result.critical_found is False
 
 
+class TestAuditLayerReportPaths:
+    """The audit layer gates and scans what each skill's contract says it
+    writes. chapter-pattern declares outline/chapter_patterns.md and a
+    context JSON — the convention audits/chapter-N-chapter-pattern.md is a
+    path no skill writes, so gating it failed every milestone chapter and
+    left the real report unchecked. The follower (``{N+1}``) form is left
+    out: a boundary dispatch covers one chapter.
+    """
+
+    @pytest.mark.parametrize(
+        ("chapter", "skill", "genre_config", "expected"),
+        [
+            (
+                6,
+                "shenbi-chapter-pattern",
+                {},
+                ["outline/chapter_patterns.md", "context/chapter-pattern-input-6.json"],
+            ),
+            (24, "shenbi-review-long-span", {}, ["audits/chapter-24-long-span.md"]),
+            (
+                7,
+                "shenbi-review-era",
+                {"audit_dimensions": {"era": True}},
+                ["audits/chapter-7-era.md"],
+            ),
+        ],
+    )
+    def test_g4_runs_on_the_contract_products(
+        self, tmp_project: Path, chapter, skill, genre_config, expected
+    ):
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")),
+            patch(PATCH_G4, return_value={"status": "PASS"}) as g4,
+        ):
+            run_audit_layer(tmp_project, chapter, genre_config)
+        gated = [c for c in g4.call_args_list if c.args[0] == skill]
+        assert len(gated) == 1, skill
+        assert gated[0].args[1] == expected
+        # chapter + phase are what record the verdict in the gate manifest
+        assert gated[0].kwargs == {"chapter": chapter, "phase": "chapter_loop"}
+
+
+class TestBoundaryCircleCompletion:
+    """A boundary skill that owes the chapter nothing is not dispatched again.
+
+    Owed products are the contract writes ``chapter_output_paths`` names; they
+    are complete when every one is on disk and valid, judged the way the audit
+    wave's completion filter judges a task. A complete skill skips the
+    dispatch only: its products still go through G4 and the content scan.
+    """
+
+    @staticmethod
+    def _land_pattern_products(project: Path, report: str = PATTERN_CLEAN_REPORT) -> None:
+        (project / "outline").mkdir(exist_ok=True)
+        (project / "outline" / "chapter_patterns.md").write_text(report, encoding="utf-8")
+        (project / "context").mkdir(exist_ok=True)
+        (project / "context" / f"chapter-pattern-input-{PATTERN_MILESTONE}.json").write_text(
+            '[{"num": 12, "pattern": "决战"}]', encoding="utf-8"
+        )
+
+    def test_complete_products_are_not_dispatched_again(self, tmp_project: Path):
+        self._land_pattern_products(tmp_project)
+        with patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched:
+            result = run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        dispatched.assert_not_called()
+        assert result.audit_reports == ["outline/chapter_patterns.md"]
+        assert result.blocking_found is False
+        assert result.issues == []
+
+    @pytest.mark.parametrize("gap", ["missing-report", "missing-input", "starved-report"])
+    def test_an_owed_product_still_dispatches(self, tmp_project: Path, gap: str):
+        """One product missing, or a report on disk whose verdict is starved."""
+        self._land_pattern_products(
+            tmp_project,
+            report=PATTERN_STARVED_REPORT if gap == "starved-report" else PATTERN_CLEAN_REPORT,
+        )
+        if gap == "missing-report":
+            (tmp_project / "outline" / "chapter_patterns.md").unlink()
+        elif gap == "missing-input":
+            (tmp_project / "context" / f"chapter-pattern-input-{PATTERN_MILESTONE}.json").unlink()
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,
+            patch(PATCH_G4, return_value={"status": "PASS"}),
+        ):
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        assert dispatched.call_count == 1
+
+    def test_a_product_that_cannot_be_read_is_still_dispatched(self, tmp_project: Path):
+        """An input JSON cut off inside a multi-byte character (a crash during
+        the write) is not a valid product: the skill is owed its dispatch.
+        """
+        self._land_pattern_products(tmp_project)
+        (tmp_project / "context" / f"chapter-pattern-input-{PATTERN_MILESTONE}.json").write_bytes(
+            b'[{"num": 12, "pattern": "\xe5\x86'
+        )
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,
+            patch(PATCH_G4, return_value={"status": "PASS"}),
+        ):
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        assert dispatched.call_count == 1
+
+    def test_skipped_entry_gates_the_same_products_and_records_the_verdict(self, tmp_project: Path):
+        """Real gate: the entry that dispatches and the entry that skips hand
+        G4 the same arguments, and the skipped entry's verdict lands in the
+        gate manifest too.
+        """
+
+        def _dispatch(skill, project_dir, prompt, **_kw):
+            self._land_pattern_products(tmp_project)
+            return DispatchResult(True, 0, "ok", "")
+
+        with (
+            patch(PATCH_DISPATCH, side_effect=_dispatch) as dispatched,
+            patch(PATCH_G4, wraps=run_gate_g4) as g4,
+        ):
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})  # owes: dispatched
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})  # complete: skipped
+
+        assert dispatched.call_count == 1
+        assert g4.call_count == 2
+        owed = chapter_output_paths(PATTERN_MILESTONE, PATTERN)
+        for call in g4.call_args_list:
+            assert call.args == (PATTERN, owed, tmp_project)
+            assert call.kwargs == {"chapter": PATTERN_MILESTONE, "phase": "chapter_loop"}
+        recorded = get_gate_result(tmp_project, "chapter_loop", PATTERN_MILESTONE, PATTERN, "G4")
+        assert recorded is not None, "the skipped entry's G4 verdict never reached the manifest"
+        assert gate_passed(recorded), recorded
+
+    def test_skipped_entry_still_senses_a_blocking_report(self, tmp_project: Path):
+        self._land_pattern_products(
+            tmp_project,
+            report=(
+                "# 章节模式分析\n\n- [BLOCKING] 第 3、9 章同为决战型，连用超限。\n"
+                "建议下一章改用揭示型，打破连用。\n"
+            ),
+        )
+        with (
+            patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched,
+            patch(PATCH_G4, return_value={"status": "PASS"}),
+        ):
+            result = run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        dispatched.assert_not_called()
+        assert result.blocking_found is True
+        assert result.issues == [
+            {
+                "skill": PATTERN,
+                "chapter": PATTERN_MILESTONE,
+                "severity": "BLOCKING",
+                "source": "content",
+                "file": "outline/chapter_patterns.md",
+            }
+        ]
+
+    def test_skipped_entry_still_accumulates_the_pattern_input(self, tmp_project: Path):
+        """The classification row is keyed by chapter, so a dispatch that
+        wrote its products and was interrupted before the accumulation is
+        completed by the entry that skips.
+        """
+        self._land_pattern_products(tmp_project)
+        with patch(PATCH_DISPATCH, return_value=DispatchResult(True, 0, "ok", "")) as dispatched:
+            run_audit_layer(tmp_project, PATTERN_MILESTONE, {})
+        dispatched.assert_not_called()
+        rows = (tmp_project / "truth" / "chapter_patterns.md").read_text(encoding="utf-8")
+        assert f"| {PATTERN_MILESTONE} | 决战 |" in rows
+
+
 class TestAuditResultDefaults:
     def test_defaults(self):
         r = AuditResult()
@@ -322,7 +499,7 @@ class TestGenreActivationCamelCase:
     """Tests that GENRE_ACTIVATION_MATRIX matches real genre-config.json format."""
 
     def test_real_fixture_routes_only_matrix_dims(self):
-        """Real fixture uses auditDimensions (camelCase) top-level key; its
+        """Real fixture uses audit_dimensions (camelCase) top-level key; its
         dimension keys are all core/exited post spec #59 T6, so nothing
         matrix-dispatches (era/fanfic/highpoint are the only live rows).
         """
@@ -334,7 +511,7 @@ class TestGenreActivationCamelCase:
 
     def test_camelcase_audit_dimensions_read(self):
         """AuditDimensions (camelCase) is the real fixture format."""
-        gc: dict[str, object] = {"auditDimensions": {"era": True, "highpoint": True}}
+        gc: dict[str, object] = {"audit_dimensions": {"era": True, "highpoint": True}}
         result = get_active_genre_audits(gc)
         assert "shenbi-review-era" in result
         assert "shenbi-review-highpoint" in result
@@ -344,7 +521,7 @@ class TestGenreActivationCamelCase:
         config vocabulary but filtered here (group fixed steps carry them).
         """
         gc: dict[str, object] = {
-            "auditDimensions": {
+            "audit_dimensions": {
                 "sensitivity": True,
                 "worldRules": True,
                 "motivation": True,
@@ -356,7 +533,7 @@ class TestGenreActivationCamelCase:
     def test_core_circle_keys_not_in_genre_circle(self):
         """antiAi, character, pacing, continuity, foreshadowing are core circle — not genre."""
         gc: dict[str, object] = {
-            "auditDimensions": {
+            "audit_dimensions": {
                 "antiAi": True,
                 "character": True,
                 "pacing": True,
@@ -377,19 +554,19 @@ class TestGenreActivationCamelCase:
         assert "shenbi-review-era" in result
 
     def test_missing_key_nothing_activates(self):
-        """No auditDimensions key → nothing activates (critical set emptied by
+        """No audit_dimensions key → nothing activates (critical set emptied by
         the texture matrix exit, spec #59 T6).
         """
         assert get_active_genre_audits({}) == []
 
     def test_non_dict_audit_dims_returns_empty(self):
         """AuditDimensions is not a dict → empty list."""
-        assert get_active_genre_audits({"auditDimensions": "invalid"}) == []
+        assert get_active_genre_audits({"audit_dimensions": "invalid"}) == []
 
 
 class TestCriticalitySplitActivation:
     def test_snake_case_still_honored(self):
-        # Derived from the real fixture's auditDimensions shape (G0.9).
+        # Derived from the real fixture's audit_dimensions shape (G0.9).
         active = get_active_genre_audits({"audit_dimensions": {"era": True}})
         assert "shenbi-review-era" in active
 
@@ -397,7 +574,7 @@ class TestCriticalitySplitActivation:
         """Liveness is ``value is True`` (strict): truthy-one on a LIVE matrix
         dim (era) must not dispatch.
         """
-        active = get_active_genre_audits({"auditDimensions": {"era": 1}})
+        active = get_active_genre_audits({"audit_dimensions": {"era": 1}})
         assert active == []
 
     def test_truthy_one_exited_dim_does_not_activate(self):
@@ -423,7 +600,7 @@ class TestRoutingDeprecationExit:
             assert dim in _CORE_CIRCLE_KEYS, dim
 
     def test_genre_audits_filters_core_dims(self):
-        gc = {"auditDimensions": {"worldRules": True, "texture": True, "era": True}}
+        gc = {"audit_dimensions": {"worldRules": True, "texture": True, "era": True}}
         active = get_active_genre_audits(gc)
         assert "shenbi-review-era" in active
         # core dims: filtered, carried by group fixed steps (CHAPTER_STEPS 9-14)

@@ -1,6 +1,7 @@
 """Pytest global fixtures and configuration."""
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,42 @@ os.environ.pop("SHENBI_LLM_API_KEY", None)
 from shenbi.logging import configure_logging  # noqa: E402
 
 configure_logging()
+
+# Second test-environment guard, same shape: the suite must never spawn an
+# IDE agent CLI. With the key stripped, dispatch_skill() falls through to
+# _find_ide_cli(), which looks for ``codex`` then ``zcode`` on PATH — on a
+# machine that has either installed, an unpatched dispatch started the real
+# process (2026-12-25: four ``zcode exec`` launches in one pre-fix run; CI
+# has neither command, so only local runs diverged). Hide both from that one
+# lookup for the whole session; a test that exercises the IDE route on purpose
+# requests ``ide_cli_permitted`` and stubs ``shutil.which`` as before. Only
+# this lookup is covered: the standalone ``shenbi-dispatch`` command probes
+# PATH itself (dispatcher.executor.detect_mode) and is left alone.
+from shenbi.pipeline import dispatch_helper  # noqa: E402
+
+_find_ide_cli = dispatch_helper._find_ide_cli
+_IDE_CLI_VISIBLE = False
+
+
+def _session_find_ide_cli() -> list[str] | None:
+    """Stand-in for ``dispatch_helper._find_ide_cli``: ``None`` unless permitted."""
+    if not _IDE_CLI_VISIBLE:
+        return None
+    return _find_ide_cli()
+
+
+dispatch_helper._find_ide_cli = _session_find_ide_cli
+
+
+@pytest.fixture
+def ide_cli_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let ``_find_ide_cli`` see ``codex`` / ``zcode`` on PATH for this test only.
+
+    Request it from a test that tests the IDE route's own lookup or the route
+    choice between "IDE CLI available" and "no backend"; it restores the
+    session-wide hide on teardown.
+    """
+    monkeypatch.setattr(sys.modules[__name__], "_IDE_CLI_VISIBLE", True)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -84,7 +121,7 @@ def sample_worldbuilding_output(tmp_project_dir: Path) -> Path:
     """Minimal worldbuilding output for testing downstream skills."""
     base = tmp_project_dir
     (base / "novel.json").write_text(
-        '{"title": "Test", "genre": ["test"], "language": "zh", "target_words": 100000}'
+        '{"title": "Test", "genre": ["test"], "language": "zh", "target_word_count": 100000}'
     )
     (base / "world").mkdir()
     (base / "world" / "story_bible.md").write_text("# Bible\n## A\nx\n## B\nx\n## C\nx\n## D\nx\n")

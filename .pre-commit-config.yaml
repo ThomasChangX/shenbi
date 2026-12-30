@@ -87,10 +87,11 @@ repos:
         entry: uv run python tools/lint_repo_consistency.py
         language: system
         pass_filenames: false
+      # Generated-artifact hooks use the same --check commands as just check and
+      # tools/pre-push-check.sh; the generators define the shared path scope.
       - id: contract-sync-idempotency
         name: contract-sync idempotency (spec §5.5)
-        entry: bash -c 'uv run shenbi-sync-contracts >/dev/null &&
-          git diff --exit-code -- tests/tiers/deps.json docs/framework/ skills/'
+        entry: uv run shenbi-sync-contracts --check
         language: system
         pass_filenames: false
       - id: fixture-mirror-sync
@@ -105,8 +106,7 @@ repos:
         pass_filenames: false
       - id: autocheck-docs-idempotency
         name: auto-check docs idempotency (spec P6)
-        entry: bash -c 'uv run python tools/generate_autocheck_docs.py >/dev/null &&
-          git diff --exit-code -- skills/'
+        entry: uv run python tools/generate_autocheck_docs.py --check
         language: system
         pass_filenames: false
       - id: lint-no-forbid-with-computed-field

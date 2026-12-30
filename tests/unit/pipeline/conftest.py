@@ -29,14 +29,6 @@ def _reset_crash_recovery_state() -> Any:
 
 
 @pytest.fixture
-def tmp_project(tmp_path: Path) -> Path:
-    """Temporary novel project directory."""
-    project = tmp_path / "novel-project"
-    project.mkdir()
-    return project
-
-
-@pytest.fixture
 def sample_seed_content() -> str:
     """Minimal seed file content matching outline-example.md format."""
     return """# Test Novel

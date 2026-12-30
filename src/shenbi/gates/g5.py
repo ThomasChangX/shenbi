@@ -33,6 +33,7 @@ from shenbi.gates.shared import (
     sampled_checks_summary,
 )
 from shenbi.contracts.thresholds import T2_PASS
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 
 
 # G5.5 checker -> file pattern mapping (each checker only validates semantically
@@ -167,17 +168,15 @@ def gate_G5(
         if char_dir.exists():
             char_data: dict[str, list[tuple[str, str]]] = {}  # name -> [(file, role)]
             for cf in char_dir.rglob("*.md"):
-                try:
-                    ct = cf.read_text(encoding="utf-8")
-                    nms = re.findall(r"^name:\s*(\S+)", ct, re.MULTILINE)
-                    rms = re.findall(r"^role:\s*(\S+)", ct, re.MULTILINE)
-                    for nm in nms:
-                        if nm not in char_data:
-                            char_data[nm] = []
-                        role_val = rms[0] if rms else "unknown"
-                        char_data[nm].append((cf.name, role_val))
-                except Exception:  # noqa: BLE001 (C13 allowlist: intentional broad catch, structured handling per spec #39 T5)
-                    continue  # unreadable character file → skip, continue scanning
+                if not is_character_card(cf):
+                    continue
+                card = read_character_card(pd5, cf)
+                if card is None:
+                    continue
+                role = card.frontmatter.get("role")
+                if not isinstance(role, str) or not role.strip():
+                    role = "unknown"
+                char_data.setdefault(card.name, []).append((cf.name, role))
             for name, entries in char_data.items():
                 if len(entries) > 1:
                     roles = set(r for _, r in entries)
@@ -234,7 +233,11 @@ def gate_G5(
             ("穿越者", "穿越客"),
         ]
         term_sampled = False  # C29 R2 (F459): disclose G5.3's 3000-char clips
-        char_files_all = list(char_dir.rglob("*.md")) if (char_dir and char_dir.exists()) else []
+        char_files_all = (
+            [cf for cf in char_dir.rglob("*.md") if is_character_card(cf)]
+            if (char_dir and char_dir.exists())
+            else []
+        )
         char_files_sample = char_files_all[:6]  # C29 R2b: intentional count-sampling
         if char_dir and char_dir.exists():
             sample_text = ""

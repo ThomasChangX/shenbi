@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from shenbi.pipeline.audit_context_cache import (
+    SharedAuditContext,
     build_shared_audit_context,
 )
 from tests.pipeline.conftest import assemble_shared_context_project
@@ -42,30 +43,99 @@ def test_shared_context_reduces_repeated_io():
         assert ctx1.chapter_text == ctx2.chapter_text
 
 
+#: SharedAuditContext slice field -> contract path of the file it was cut from.
+_SLICES = {
+    "world_rules": "world/rules.md",
+    "character_list": "truth/character_matrix.md",
+    "style_profile": "style/style_profile.md",
+    "pending_hooks": "truth/pending_hooks.md",
+}
+
+
+def _marked_context() -> SharedAuditContext:
+    """Four slices carrying distinct markers; no file on disk, no raw_files."""
+    return SharedAuditContext(
+        world_rules="切片标记世界规则",
+        character_list="切片标记人物矩阵",
+        style_profile="切片标记文风",
+        pending_hooks="切片标记伏笔",
+    )
+
+
 def test_shared_context_fields_are_injectable(tmp_path):
     """SharedAuditContext cached fields land in the real build_skill_prompt output.
 
     Drives the production injection block (dispatch_helper._INJECT_FROM_CACHE)
-    instead of re-implementing it: canonical keys (C28 R1 F312) must appear
-    in the built user_prompt with the ctx content.
+    instead of re-implementing it: a slice appears under its canonical key
+    (C28 R1 F312) when the skill's contract declares that file.
+    shenbi-review-continuity declares world/rules.md and none of the other three.
+    """
+    from shenbi.pipeline.dispatch_helper import build_skill_prompt
+
+    ctx = _marked_context()
+    _, user_prompt, _, manifest, _ = build_skill_prompt(
+        skill="shenbi-review-continuity",
+        project_dir=tmp_path,
+        prompt="audit chapter 3",
+        chapter=3,
+        shared_context=ctx,
+    )
+    assert [e["path"] for e in manifest if e.get("source") == "cache"] == ["world/rules.md"]
+    assert "world/rules.md" in user_prompt
+    assert ctx.world_rules in user_prompt
+    for field in ("character_list", "style_profile", "pending_hooks"):
+        assert getattr(ctx, field) not in user_prompt, field
+
+
+def test_slice_reaches_a_review_skill_only_when_its_contract_declares_the_file(tmp_path):
+    """Every review skill, every slice: injected iff the contract's reads names the file."""
+    from shenbi.contracts import load_contract
+    from shenbi.gates.shared import SKILLS
+    from shenbi.pipeline.dispatch_helper import build_skill_prompt
+
+    review_skills = sorted(
+        p.name for p in SKILLS.iterdir() if p.is_dir() and p.name.startswith("shenbi-review-")
+    )
+    assert len(review_skills) >= 20
+    ctx = _marked_context()
+    marker_of = {path: getattr(ctx, field) for field, path in _SLICES.items()}
+    for skill in review_skills:
+        declared = set(load_contract(skill)["reads"]) & set(marker_of)
+        _, user_prompt, _, manifest, _ = build_skill_prompt(
+            skill=skill,
+            project_dir=tmp_path,
+            prompt="审计本章",
+            chapter=3,
+            shared_context=ctx,
+        )
+        injected = {
+            e["path"] for e in manifest if e.get("source") == "cache" and e["path"] in marker_of
+        }
+        assert injected == declared, skill
+        for path, marker in marker_of.items():
+            assert (marker in user_prompt) == (path in declared), (skill, path)
+
+
+def test_undeclared_skill_gets_no_slice_from_a_real_shared_context(tmp_path):
+    """The fixture project with a real SharedAuditContext: shenbi-review-anti-ai
+    declares none of the four files, so none of the four slices enters its prompt.
     """
     from shenbi.pipeline.dispatch_helper import build_skill_prompt
 
     assemble_shared_context_project(tmp_path)
-
     ctx = build_shared_audit_context(tmp_path, 3)
-    _, user_prompt, _, _, _ = build_skill_prompt(
+    _, user_prompt, _, manifest, _ = build_skill_prompt(
         skill="shenbi-review-anti-ai",
         project_dir=tmp_path,
         prompt="audit chapter 3",
         chapter=3,
         shared_context=ctx,
     )
-    assert "world/rules.md" in user_prompt
-    assert ctx.world_rules in user_prompt
-    assert "truth/character_matrix.md" in user_prompt
-    assert "style/style_profile.md" in user_prompt
-    assert "truth/pending_hooks.md" in user_prompt
+    assert not [e for e in manifest if e.get("source") == "cache"]
+    for field, path in _SLICES.items():
+        slice_text = getattr(ctx, field)
+        assert slice_text, f"fixture slice {path} should be non-empty"
+        assert slice_text not in user_prompt, path
 
 
 def test_pending_hooks_truncation_disclosed():

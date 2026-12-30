@@ -52,7 +52,7 @@ def _dispatch_fake(
         ),
     ):
         mock_openai.return_value.chat.completions.create.return_value = chunks
-        return dh.dispatch_via_api(skill, tmp_path, prompt, state=state)
+        return dh.dispatch_via_api(skill, tmp_path, prompt, ctx=dh.DispatchContext(state=state))
 
 
 def _state(loop: int = 7, feedback: str | None = "上一轮反馈") -> SimpleNamespace:
@@ -141,9 +141,13 @@ class TestFailureBranches:
         monkeypatch.setattr(dh, "write_parsed_outputs", _boom)
         result = _dispatch_fake(monkeypatch, tmp_path)
         assert not result.success
-        rec = _load_archive(tmp_path)  # 六类无 trace 返回位代表：归档仍在
+        rec = _load_archive(tmp_path)  # 写盘失败的返回位：归档仍在
         assert rec["response_blob"] is not None  # 有计费响应的失败
-        assert not (tmp_path / "trace.jsonl").exists()  # 该失败位不发 DISPATCH trace
+        # 本用例没有预置 trace 流，_emit_dispatch_trace 不新建 trace 面，所以没有文件；
+        # 失败出口本身照发一条 DISPATCH 轨迹事件（有流时），钉在
+        # tests/pipeline/test_dispatch_helper_cap_raise.py 的
+        # test_failure_exit_writes_one_dispatch_trace_event
+        assert not (tmp_path / "trace.jsonl").exists()
 
     def test_prompt_build_failure_no_archive_no_stats(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SHENBI_LLM_API_KEY", "test-key")
@@ -185,7 +189,13 @@ class TestCacheManifestWiring:
 
         mock_contract = {
             "kind": OutputKind.ARTIFACT,
-            "reads": [],
+            # A cached slice is injected only for a file the contract declares.
+            "reads": [
+                "world/rules.md",
+                "truth/character_matrix.md",
+                "style/style_profile.md",
+                "truth/pending_hooks.md",
+            ],
             "writes": [_OUT],
             "updates": [],
         }
@@ -205,7 +215,7 @@ class TestCacheManifestWiring:
             shared_context=shared,
         )
         cache_entries = [e for e in manifest if e.get("source") == "cache"]
-        assert len(cache_entries) >= 3  # rules/character/style 注入（hooks 同）
+        assert len(cache_entries) == 4  # rules/character/style/hooks 四个声明切片
         for e in cache_entries:
             assert e["mode"] == "full" and e["matched_all"] is True
             assert e["path"] in raw_reads  # raw 配对（缓存值）

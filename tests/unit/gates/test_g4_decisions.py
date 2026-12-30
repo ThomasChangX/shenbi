@@ -396,7 +396,7 @@ def test_decisions_doc_chapter_optional():
             "skill": "shenbi-genre-config",
             "selections": [
                 {
-                    "target": "auditDimensions.texture",
+                    "target": "audit_dimensions.texture",
                     "selected": ["disabled"],
                     "basis": "manual_override",
                     "rationale": "替代检测机制：每卷手动感官密度复查，由人工按 checklist 执行",

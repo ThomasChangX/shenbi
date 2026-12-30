@@ -73,7 +73,7 @@ def test_settle_dispatch_sites_all_guarded() -> None:
     src = Path(__file__).resolve().parents[3] / "src" / "shenbi"
     settle_capable = {  # (path-from-src/shenbi, enclosing function)
         ("pipeline/chapter_loop.py", "run_post_draft_pair"),
-        ("pipeline/cli.py", "_execute_pending_re_dispatches"),
+        ("orchestration/checkpoint_flow.py", "execute_pending_re_dispatches"),
         ("pipeline/chapter_loop.py", "_run_serial_dispatch_step"),  # spec #87 T3: 体制拆出
     }
     rest = {  # pre-classified non-settle points (audit r5-I1/r6-I1)
@@ -83,8 +83,7 @@ def test_settle_dispatch_sites_all_guarded() -> None:
         ("pipeline/genesis.py", "run_genesis_step"),
         ("pipeline/closure.py", "run_closure_step"),
         ("pipeline/revision_router.py", "dispatch_escalation"),
-        ("pipeline/chapter_loop.py", "_run_audit_close_for_chapter"),
-        ("pipeline/cli.py", "cmd_resume"),
+        ("orchestration/checkpoint_flow.py", "resume_pipeline"),
         ("pipeline/resonance_policy.py", "resonance_cap_confirm_escalate"),  # spec #106 T2
         ("pipeline/resonance_backfill.py", "backfill_resonance"),  # spec #106 T3b
     }
@@ -106,7 +105,8 @@ def test_settle_dispatch_sites_all_guarded() -> None:
             f"settle-capable 站点 {path}:{fn} 未过 _pre_settle_guard"
         )
     # canary：调用点总数钉死（增减都红——新增派发面强制重新分类）
-    assert len(call_points) == 14, f"dispatch_skill 调用点数变动: {len(call_points)} → 重新分类"
+    # 13 = 14 处减去已删除的串行审校收尾（_run_audit_close_for_chapter）
+    assert len(call_points) == 13, f"dispatch_skill 调用点数变动: {len(call_points)} → 重新分类"
 
 
 def _enclosing(path: Path, line: int) -> str:

@@ -19,5 +19,20 @@
       "reason": "mkdocs-material[imaging] transitive (docs build only); not distributed"
     }
   },
-  "ignore_vulns": {}
+  "ignore_vulns": {
+    "CVE-2026-137940": {
+      "package": "pillow",
+      "version": "13.0.0",
+      "group": "docs",
+      "ledger": "T1302",
+      "reason": "docs-only transitive via mkdocs-material[imaging]; no fixed pillow release exists upstream as of 2026-12-24 (PyPI latest 13.0.0); not distributed, not on runtime path"
+    },
+    "CVE-2026-145808": {
+      "package": "transformers",
+      "version": "5.12.1",
+      "group": "embeddings",
+      "ledger": "T1302",
+      "reason": "advisory targets transformers `serve` HTTP endpoints (/load_model, /v1/audio/transcriptions); shenbi uses transformers only through local sentence-transformers embeddings and never runs `serve`; fixed in 5.25.0, upgrade tracked in dependabot PR #460 (blocked on declaring httpx explicitly)"
+    }
+  }
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from shenbi.orchestration import checkpoint_flow
 from shenbi.pipeline import cli
 from shenbi.pipeline.checkpoint import mark_staging_checkpointed
 from shenbi.pipeline.machine import save_state
@@ -15,8 +16,10 @@ from shenbi.pipeline.state import CheckpointData, CheckpointType, PipelineState
 
 def _spy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, object]]]:
     seen: list[tuple[str, dict[str, object]]] = []
-    monkeypatch.setattr(cli.log, "warning", lambda event, **kw: seen.append((event, kw)))
-    monkeypatch.setattr(cli.log, "error", lambda event, **kw: seen.append((event, kw)))
+    monkeypatch.setattr(
+        checkpoint_flow.log, "warning", lambda event, **kw: seen.append((event, kw))
+    )
+    monkeypatch.setattr(checkpoint_flow.log, "error", lambda event, **kw: seen.append((event, kw)))
     return seen
 
 

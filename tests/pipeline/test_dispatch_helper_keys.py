@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
+from shenbi.pipeline.audit_context_cache import SharedAuditContext
 from shenbi.pipeline.dispatch_helper import _input_key
-from tests.pipeline.conftest import assemble_shared_context_project
 
 
 def test_input_key_uses_relative_path():
@@ -23,38 +23,40 @@ def test_input_key_distinguishes_same_basename_different_dirs():
     assert b == "dir_b/hooks.md"
 
 
-#: The exact key set the production injection block (dispatch_helper
-#: `_INJECT_FROM_CACHE`) must inject. C28 R1 (F312) canonical paths — the old
-#: truth/world_rules.md and truth/style_profile.md entries were phantoms.
-#: Drift in the injection block's key set turns this red.
-EXPECTED_INJECTION_KEYS = (
-    "world/rules.md",
-    "truth/character_matrix.md",
-    "style/style_profile.md",
-    "truth/pending_hooks.md",
-)
+#: One review skill per canonical path — each declares that file under reads,
+#: which is what lets its slice be injected. C28 R1 (F312) canonical paths —
+#: the old truth/world_rules.md and truth/style_profile.md entries were phantoms.
+DECLARING_SKILL = {
+    "world/rules.md": "shenbi-review-continuity",
+    "truth/character_matrix.md": "shenbi-review-pov",
+    "style/style_profile.md": "shenbi-review-resonance",
+    "truth/pending_hooks.md": "shenbi-review-foreshadowing",
+}
 
 
 def test_injection_block_pins_canonical_keys(tmp_path):
     """SharedAuditContext injection drives build_skill_prompt with the canonical keys.
 
-    Regression guard for spec §6.1 C1 + C28 R1 (F312): the injected keys must
-    match the disk-read key form AND the canonical paths. A phantom key or a
-    key drift in _INJECT_FROM_CACHE fails here (the old form called the same
-    helper twice and compared — always green).
+    Regression guard for spec §6.1 C1 + C28 R1 (F312): an injected key must
+    match the disk-read key form AND the canonical path, and only the slice the
+    skill's contract declares is injected. A phantom key, a key drift or an
+    undeclared injection in _INJECT_FROM_CACHE fails here.
     """
-    from shenbi.pipeline.audit_context_cache import build_shared_audit_context
     from shenbi.pipeline.dispatch_helper import build_skill_prompt
 
-    assemble_shared_context_project(tmp_path)
-
-    ctx = build_shared_audit_context(tmp_path, 3)
-    _, user_prompt, _, _, _ = build_skill_prompt(
-        skill="shenbi-review-anti-ai",
-        project_dir=tmp_path,
-        prompt="audit chapter 3",
-        chapter=3,
-        shared_context=ctx,
+    ctx = SharedAuditContext(
+        world_rules="W", character_list="C", style_profile="S", pending_hooks="H"
     )
-    for key in EXPECTED_INJECTION_KEYS:
+    seen = set()
+    for key, skill in DECLARING_SKILL.items():
+        _, user_prompt, _, manifest, _ = build_skill_prompt(
+            skill=skill,
+            project_dir=tmp_path,
+            prompt="audit chapter 3",
+            chapter=3,
+            shared_context=ctx,
+        )
+        assert [e["path"] for e in manifest if e.get("source") == "cache"] == [key], key
         assert key in user_prompt, f"injection key drifted/missing: {key}"
+        seen.add(key)
+    assert seen == set(DECLARING_SKILL)

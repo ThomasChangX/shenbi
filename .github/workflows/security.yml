@@ -20,7 +20,12 @@ jobs:
       # --all-extras 含 embeddings；默认 export 仅 prod+dev 是 T1303 盲区）。
       # C25 (#63) 合写面：本 audit 步骤归 spec #41 R1 所有，C25 侧清单对账勿重排。
       - run: uv export --frozen --all-groups --all-extras --no-emit-project -o req-audit.txt
-      - run: uv run pip-audit -r req-audit.txt --no-deps --disable-pip
+      # Temporary exceptions (2026-12-24 advisories; registered in
+      # tools/supply_chain_exceptions.json): pillow has no fixed release yet
+      # (docs-only), transformers advisory targets its `serve` HTTP handlers.
+      - run: >-
+          uv run pip-audit -r req-audit.txt --no-deps --disable-pip
+          --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-145808
       # Spec #41 (C27) R2: SBOM 按组分层（F1041 过度包含修复）。requirements 子命令
       # 产物不含许可证元数据，故按组 sync 后用 environment 子命令读实装 dist-info
       # （cyclonedx-py 在 dev 组，docs-only 环境用 uvx 调用避免工具缺席）。

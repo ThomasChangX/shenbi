@@ -15,7 +15,7 @@ PRODUCTION_DIR = Path(__file__).resolve().parents[3] / "tests/fixtures/productio
 
 def test_production_texture_is_enabled():
     cfg = json.loads((PRODUCTION_DIR / "genre-config.json").read_text(encoding="utf-8"))
-    assert cfg["auditDimensions"]["texture"] is True, (
+    assert cfg["audit_dimensions"]["texture"] is True, (
         "production texture audit must stay enabled (E34 root cause)"
     )
 

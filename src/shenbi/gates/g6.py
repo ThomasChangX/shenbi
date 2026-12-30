@@ -5,10 +5,6 @@ Gate validation logic (originally extracted from tests/validate-gate.py in PR-19
 
 from shenbi.status import GateStatus
 
-from shenbi.logging import get_logger
-
-log = get_logger(__name__)
-
 
 import json
 import re
@@ -19,7 +15,9 @@ from pydantic import ValidationError
 
 from shenbi.contracts.schemas.deps import load_deps as deps_load
 from shenbi.gates.g6_checks import check_continuity, check_pacing, check_style_consistency
+from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_terms
+from shenbi.text.voice_lexicon import catchphrases_from_card
 from shenbi.gates.shared import (
     CHAPTER_WORD_FLOOR,
     FIXTURES,
@@ -53,14 +51,20 @@ def gate_G6(
     pd = Path(project_dir) if project_dir else PROJECT
 
     # G6.1: chapter count >= ceil(expected * min_ratio)
-    # D26: producer (seed_parser) writes target_word_count; unify on it as
-    # authoritative, falling back to the legacy target_words key so existing
-    # projects/fixtures still compute expected chapter counts. Mirrors the
-    # tolerance already in g4/worldbuilding.py.
+    # D26: producer (seed_parser) writes the canonical target_word_count key
+    # (legacy target_words retired per ADR-0010). Missing / null / non-positive
+    # values fall back to the historical 100000 default.
     nj = pd / "novel.json"
     if nj.exists():
         _nj = jload(str(nj))
-        target_words = _nj.get("target_word_count") or _nj.get("target_words", 100000)
+        raw_target = _nj.get("target_word_count")
+        target_words = (
+            int(raw_target)
+            if isinstance(raw_target, (int, float))
+            and not isinstance(raw_target, bool)
+            and raw_target > 0
+            else 100000
+        )
     else:
         target_words = 100000
     gc = pd / "genre-config.json"
@@ -81,7 +85,8 @@ def gate_G6(
 
         # spec #72 R4-I6: pre-revision backups are NOT chapters (glob hits
         # chapter-N-pre-rev.md → G6.1 count inflation + G6.2 duplicate ids).
-        # Precedent form: triggers.py:110 / dispatch_helper.py:1701.
+        # Precedent form: triggers._style_profile_is_stale /
+        # dispatch_helper._check_content_size_guard.
         chapters = sorted(
             (f for f in ch_dir.glob("chapter-*.md") if not f.name.endswith("-pre-rev.md")),
             key=chapter_sort_key,
@@ -210,35 +215,23 @@ def gate_G6(
     if char_dir6.exists() and chapters:
         char_voice: dict[str, dict[str, Any]] = {}  # name -> voice_data
         for cf in char_dir6.rglob("*.md"):
-            try:
-                ct = cf.read_text(encoding="utf-8")
-                nm_m = re.search(r"^name:\s*(\S+)", ct, re.MULTILINE)
-                if not nm_m:
-                    continue
-                cname = nm_m.group(1)
-                has_vp = "voice_profile:" in ct
-                cps: list[str] = []
-                if has_vp:
-                    # Extract catchphrases — bounded at the NEXT top-level
-                    # field, not EOF (F4A4: quotes from later sections leaked
-                    # into the catchphrase list).
-                    vp_start = ct.index("voice_profile:")
-                    rest = ct[vp_start:]
-                    after_line = rest[rest.index("\n") + 1 :] if "\n" in rest else ""
-                    next_field = re.search(r"^[A-Za-z_][\w]*:", after_line, re.MULTILINE)
-                    cp_section = (
-                        ct[vp_start : len(ct) - len(after_line) + next_field.start()]
-                        if next_field
-                        else ct[vp_start:]
-                    )
-                    cps = re.findall(r'"([^"]{2,30})"', cp_section)
-                char_voice[cname] = {
-                    "has_voice_profile": has_vp,
-                    "catchphrases": cps,
-                    "file": cf.name,
-                }
-            except Exception as e:
-                log.warning("g6_char_voice_parse_failed", file=cf.name, error=str(e))
+            if not is_character_card(cf):
+                continue
+            card = read_character_card(pd, cf)
+            # characters/ also holds files that are not character cards, such
+            # as an index: a file whose frontmatter declares no name is not
+            # counted as a character.
+            if card is None or "name" not in card.frontmatter:
+                continue
+            cname = card.name
+            has_vp = "voice_profile" in card.frontmatter
+            # Same reader as G4 voice density and lint_voice_meme: frontmatter only.
+            cps = catchphrases_from_card(cf.read_text(encoding="utf-8")) if has_vp else []
+            char_voice[cname] = {
+                "has_voice_profile": has_vp,
+                "catchphrases": cps,
+                "file": cf.name,
+            }
         # Ghost detection: character appears in chapters but no voice_profile
         g68_sampled = False  # C29 R2 (F459): disclose G6.8's 5000-char clips
         g68_chapters_sample = chapters[:15]  # C29 R2b: intentional count-sampling

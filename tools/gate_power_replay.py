@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from shenbi.gates.g4.chapter_drafting import (
+    _PROTAGONIST_CARD,
+    _load_protagonist_names,
     ending_archetype_of,
     g4_chapter_drafting,
 )
@@ -29,6 +31,7 @@ from shenbi.gates.shared import (
     strip_narrative_body,
     strip_scene_markers,
 )
+from shenbi.text.cjk import CJK_EXT_CHAR_RE
 
 # 附录 A 口径列（spec r2）＋ M3 对齐（hook_type_rotation 读 plans 历史 → truth 依赖）。
 # I1 口径双形统一（spec #116 Task 4 审查移交）：canonical id 统一取 check 行发射形
@@ -118,7 +121,7 @@ HOOK_TENSION_RE = re.compile(
 # 的 pattern 钉执法）。
 SINGLE_CHAR_TENSION = frozenset("但却还仍瞒藏账欠谜")
 _Q_RE = re.compile(r"[？?]")
-_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+_CJK_RE = CJK_EXT_CHAR_RE
 # 账目钩臂阈（锚 chapter_drafting.py:1232——窗口内 ≥2 个独立数字串才算账目行）
 _LEDGER_MIN_RUNS = 2
 
@@ -230,18 +233,41 @@ def _caliber(cid: str) -> str:
     return "—"
 
 
-def _protagonist_names(project_dir: Path) -> list[str]:
-    """Re-derive the gate's protagonist roster (frontmatter name + 他)."""
-    protag = project_dir / "characters" / "protagonist.md"
-    if not protag.is_file():
-        return []
-    names: list[str] = []
-    m = re.search(r"^name:\s*(.+)$", protag.read_text(encoding="utf-8"), re.MULTILINE)
-    if m:
-        names.append(m.group(1).strip())
-    if "他" not in names:
-        names.append("他")
-    return names
+def _protagonist_report_lines(project_dir: Path, contents: list[str]) -> list[str]:
+    """Protagonist section: roster (with or without chapters), unreadable card, or no card."""
+    names = _load_protagonist_names(str(project_dir))
+    if names:
+        header = "### protagonist（name frontmatter＋他 再推导）"
+        if contents:
+            totals = [sum(c.count(n) for n in names) for c in contents]
+            return [
+                header,
+                "",
+                f"- 名单: {'、'.join(names)}",
+                f"- 出现总数中位: {statistics.median(totals)} / 最小: {min(totals)}",
+                "",
+            ]
+        return [
+            header,
+            "",
+            f"- 名单: {'、'.join(names)}",
+            "- 章数 0：有主角卡、无章可统计",
+            "",
+        ]
+    if (project_dir / _PROTAGONIST_CARD).exists():
+        return [
+            "### protagonist",
+            "",
+            f"- 主角卡读不出来：{_PROTAGONIST_CARD}（不是 UTF-8，或 frontmatter 不是合法 YAML；"
+            "与门 FAIL 口径一致）",
+            "",
+        ]
+    return [
+        "### protagonist",
+        "",
+        "- SKIP：无 characters/protagonist.md（与门 SKIP 口径一致）",
+        "",
+    ]
 
 
 def render_report(
@@ -303,23 +329,7 @@ def render_report(
         f"- gate_class 三向: {gate_class_n}（spec #118 T2）",
         "",
     ]
-    names = _protagonist_names(project_dir)
-    if names and contents:
-        totals = [sum(c.count(n) for n in names) for c in contents]
-        lines += [
-            "### protagonist（name frontmatter＋他 再推导）",
-            "",
-            f"- 名单: {'、'.join(names)}",
-            f"- 出现总数中位: {statistics.median(totals)} / 最小: {min(totals)}",
-            "",
-        ]
-    else:
-        lines += [
-            "### protagonist",
-            "",
-            "- SKIP：无 characters/protagonist.md（与门 SKIP 口径一致）",
-            "",
-        ]
+    lines += _protagonist_report_lines(project_dir, contents)
     if contents:
         trans = [count_transition_words(strip_narrative_body(c)) for c in contents]
         ending_none = sum(1 for c in contents if ending_archetype_of(c) is None)

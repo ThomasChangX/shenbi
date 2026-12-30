@@ -5,10 +5,10 @@ lines; a partial/corrupt line is skipped, never crashing the report.
 """
 
 from __future__ import annotations
+from shenbi.safe_write import now_iso
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from collections.abc import Iterator
@@ -81,7 +81,7 @@ class TokenLedger:
             # forcing $0 keeps Total cost metered-only (report breaks them out).
             cost = 0.0
         rec = TokenUsageRecord(
-            timestamp=datetime.now(UTC).isoformat(),
+            timestamp=now_iso(),
             skill=skill,
             chapter=chapter,
             model=resolved,

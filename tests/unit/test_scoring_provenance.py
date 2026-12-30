@@ -12,17 +12,15 @@ def test_scored_by_in_all_enums() -> None:
 
 
 @pytest.mark.parametrize(
-    ("argv_extra", "expected"),
+    ("flags", "expected"),
     [
-        (["--subagent"], "subagent"),
-        (["--interactive"], "interactive"),
-        ([], "file"),
+        ({"subagent": True}, "subagent"),
+        ({"interactive": True}, "interactive"),
+        ({}, "file"),
+        ({"subagent": True, "interactive": True}, "subagent"),
     ],
 )
-def test_scored_by_three_values(
-    monkeypatch: pytest.MonkeyPatch, argv_extra: list[str], expected: str
-) -> None:
+def test_scored_by_three_values(flags: dict[str, bool], expected: str) -> None:
     from shenbi.scoring import _resolve_scored_by
 
-    monkeypatch.setattr("sys.argv", ["scoring.py", "r.md", "s.json", *argv_extra])
-    assert _resolve_scored_by() == expected
+    assert _resolve_scored_by(**flags) == expected

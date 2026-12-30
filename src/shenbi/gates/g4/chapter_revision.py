@@ -1,8 +1,9 @@
 """G4 checker for shenbi-chapter-revision outputs.
 
-Validates revision-specific content WITHIN the DecisionsDoc schema
-(selections/adjustments), NOT against a non-existent `changes` array.
-DecisionsDoc has `extra="forbid"`, so the checker must not invent fields.
+Validates revision-specific content WITHIN RevisionDecisionsDoc
+(shenbi-revision-decisions-v1, selections/adjustments), NOT against a
+non-existent `changes` array. RevisionDecisionsDoc has `extra="forbid"`, so
+the checker must not invent fields.
 
 Returns a JSON result string matching the G4 checker protocol:
 make_composite_checker (decisions_validator.py::make_composite_checker) does
@@ -21,24 +22,19 @@ from shenbi.contracts.enums import (
     RevisionSeverity,
     RevisionStatus,
 )
-from shenbi.gates.shared import resolve_input_path
+from pydantic import ValidationError
+
+from shenbi.contracts.schemas.decisions import RevisionDecisionsDoc
+from shenbi.contracts.severity import LEGACY_SEVERITY_MAP
+from shenbi.gates.shared import parse_decisions_payload, resolve_input_path
 from shenbi.status import GateStatus
 
 # Minimum rationale length per adjustment entry (the Adjustment model requires
 # `rationale` but does not enforce a minimum length).
 _MIN_RATIONALE_LEN = 20
 
-# spec #34 T903: legacy production severity values normalized read-side.
-_LEGACY_SEVERITY: dict[str, str] = {
-    "blocking": "high",
-    "critical": "high",
-    "critical_per_audit": "high",
-    "warning": "medium",
-    "minor": "low",
-    "info": "low",
-    "none": "low",
-    "observation": "low",
-}
+# Backward-compatible module reference to the single source in contracts.severity.
+_LEGACY_SEVERITY = LEGACY_SEVERITY_MAP
 
 
 def g4_chapter_revision(
@@ -47,7 +43,7 @@ def g4_chapter_revision(
     project_dir: str | None = None,
     repo_root: str | None = None,
 ) -> str:
-    """Validate revision decisions for content quality within DecisionsDoc.
+    """Validate revision decisions for content quality within RevisionDecisionsDoc.
 
     Works WITHIN the existing schema (selections/adjustments). Checks:
         - If ``adjustments`` is empty, ``selections`` MUST document a no-op/
@@ -67,14 +63,22 @@ def g4_chapter_revision(
             continue  # Only check revision decisions JSON
 
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            content = p.read_text(encoding="utf-8")
+        except OSError:
             issues.append(f"G4.rev.invalid_json:{p.name}")
             continue
 
-        if not isinstance(data, dict):
-            issues.append(f"G4.rev.not_object:{p.name}")
+        data, parse_failures = parse_decisions_payload(content, p.name, "G4.rev")
+        if parse_failures or data is None:
+            issues.append(f"G4.rev.invalid_json:{p.name}")
             continue
+
+        try:
+            RevisionDecisionsDoc.model_validate(data)
+        except ValidationError as e:
+            for err in e.errors():
+                loc = ".".join(str(part) for part in err.get("loc", ()))
+                issues.append(f"G4.rev.schema:{p.name}:{loc}: {err.get('msg', 'invalid')}")
 
         adjustments = data.get("adjustments", [])
 

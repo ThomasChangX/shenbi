@@ -7,6 +7,7 @@ mutator that rewrites deps.json + every SKILL.md (never operate on real files).
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -104,7 +105,7 @@ def test_main_end_to_end_regenerates_artifacts(
         },
     )
     # real registry is read-only; keep the production loader for registry
-    assert sc.main() == 0
+    assert sc.main([]) == 0
     # deps.json: expected_outputs regenerated in place, org fields preserved
     deps_out = json.loads(paths["deps"].read_text(encoding="utf-8"))
     assert deps_out["t2-phases"]["p1"]["expected_outputs"] == ["out/alpha.md"]
@@ -121,7 +122,7 @@ def test_main_end_to_end_regenerates_artifacts(
 def test_main_bails_when_no_contracts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _make_tmp_repo(tmp_path, monkeypatch)
     monkeypatch.setattr(sc, "load_all_contracts", dict)
-    assert sc.main() == 1
+    assert sc.main([]) == 1
 
 
 def test_main_fails_closed_on_corrupt_deps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,6 +140,113 @@ def test_main_fails_closed_on_corrupt_deps(tmp_path: Path, monkeypatch: pytest.M
         },
     )
     paths["deps"].write_text("{corrupt", encoding="utf-8")
-    assert sc.main() == 1
+    assert sc.main([]) == 1
     # fail-closed: no partial artifact writes before the deps bail
     assert not paths["index"].exists()
+
+
+# ---------------------------------------------------------------------------
+# --check: render and compare only
+# ---------------------------------------------------------------------------
+
+_ARTIFACTS = ("skill_md", "deps", "index")
+
+
+def _cli(entry: Callable[..., int], *argv: str) -> int:
+    """Run a CLI entry point with an explicit argv."""
+    return entry(list(argv))
+
+
+def _forbid_write(*_args: object, **_kwargs: object) -> None:
+    raise AssertionError("--check wrote a file")
+
+
+def _one_skill_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    """A tmp repo with one contracted skill; paths to its three generated artifacts."""
+    paths = _make_tmp_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        sc,
+        "load_all_contracts",
+        lambda: {
+            "shenbi-alpha": {
+                "kind": "artifact",
+                "reads": ["truth/a.md"],
+                "writes": ["out/alpha.md"],
+                "updates": [],
+            }
+        },
+    )
+    paths["skill_md"] = paths["skills"] / "shenbi-alpha" / "SKILL.md"
+    return paths
+
+
+def _artifact_texts(paths: dict[str, Path]) -> dict[str, str | None]:
+    """On-disk text of the three artifacts; None where the file is absent."""
+    return {
+        name: paths[name].read_text(encoding="utf-8") if paths[name].exists() else None
+        for name in _ARTIFACTS
+    }
+
+
+def test_check_stale_artifacts_exit_1_each_named_and_left_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _one_skill_repo(tmp_path, monkeypatch)
+    before = _artifact_texts(paths)  # nothing generated yet: all three lag
+    monkeypatch.setattr(sc, "safe_write", _forbid_write)
+
+    assert _cli(sc.main, "--check") == 1
+
+    out = capsys.readouterr().out
+    for name in _ARTIFACTS:
+        assert str(paths[name]) in out, f"{name} not named in:\n{out}"
+    assert _artifact_texts(paths) == before  # incl. the missing index: not created
+
+
+def test_check_names_only_the_tampered_artifact_and_does_not_repair_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _one_skill_repo(tmp_path, monkeypatch)
+    assert _cli(sc.main) == 0  # generate, then tamper one artifact
+    paths["index"].write_text("{}\n", encoding="utf-8")
+    before = _artifact_texts(paths)
+    monkeypatch.setattr(sc, "safe_write", _forbid_write)
+
+    assert _cli(sc.main, "--check") == 1
+
+    out = capsys.readouterr().out
+    assert str(paths["index"]) in out
+    assert str(paths["deps"]) not in out
+    assert str(paths["skill_md"]) not in out
+    assert _artifact_texts(paths) == before
+
+
+def test_check_current_artifacts_exit_0_without_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _one_skill_repo(tmp_path, monkeypatch)
+    assert _cli(sc.main) == 0
+    before = _artifact_texts(paths)
+    inodes = {name: paths[name].stat().st_ino for name in _ARTIFACTS}
+    monkeypatch.setattr(sc, "safe_write", _forbid_write)
+
+    assert _cli(sc.main, "--check") == 0
+
+    assert capsys.readouterr().out == ""
+    assert _artifact_texts(paths) == before
+    assert {name: paths[name].stat().st_ino for name in _ARTIFACTS} == inodes
+
+
+def test_without_check_still_writes_stale_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _one_skill_repo(tmp_path, monkeypatch)
+    assert not paths["index"].exists()
+
+    assert _cli(sc.main) == 0
+
+    after = _artifact_texts(paths)
+    assert sc.BODY_BANNER in (after["skill_md"] or "")
+    assert json.loads(after["index"] or "{}")["truth/a.md"]["reads"] == ["shenbi-alpha"]
+    deps = json.loads(after["deps"] or "{}")
+    assert deps["t2-phases"]["p1"]["expected_outputs"] == ["out/alpha.md"]

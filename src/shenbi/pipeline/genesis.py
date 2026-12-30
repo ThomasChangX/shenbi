@@ -26,6 +26,7 @@ from pathlib import Path
 from shenbi.contracts.paths import PathContext
 from shenbi.logging import get_logger
 from shenbi.pipeline.dispatch_helper import (
+    DispatchContext,
     dispatch_skill,
     requires_independent,
     run_gate_g3,
@@ -607,13 +608,15 @@ def run_genesis_step(state: PipelineState, project_dir: Path | str) -> bool:
         step.skill,
         project_dir,
         prompt,
-        path_context=step_ctx,
-        # Stage-8 review I1: the GenesisStep's declared output IS the genesis
-        # output set — keeps per-chapter-mode contract writes (lifecycle's
-        # bridge_tracker) out of the genesis "Files to create" instruction.
-        # Static decisions sidecars stay IN (spec #30 T2; probe3: excluding
-        # them meant the sidecar was never requested and never produced).
-        outputs_override=outputs_override,
+        ctx=DispatchContext(
+            path_context=step_ctx,
+            # Stage-8 review I1: the GenesisStep's declared output IS the genesis
+            # output set — keeps per-chapter-mode contract writes (lifecycle's
+            # bridge_tracker) out of the genesis "Files to create" instruction.
+            # Static decisions sidecars stay IN (spec #30 T2; probe3: excluding
+            # them meant the sidecar was never requested and never produced).
+            outputs_override=outputs_override,
+        ),
     )
     if not result.success:
         log.error("genesis_dispatch_failed", step=step.step_num, skill=step.skill)

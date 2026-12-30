@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from shenbi.truth_format import split_frontmatter
+
 #: 账房动词族（封闭多字形集）。单字排除：裸「记」在旧九章每章 8-26 次，
 #: 计入即证伪密度基线（#76 plan R1 审查实测）；集合变更须 bump 版本注释。
 #: v1 (2026-10-26, spec #76): 折旧/入账/对账/盘点/结余/亏空/利息/挂账/冲销/清账/翻账/结清
@@ -66,18 +68,21 @@ _SELF_MOCK_RE = re.compile(r"[^。！？]{2,24}(吧|呢|不成|得了)[？?]\s*$
 def catchphrases_from_card(card_text: str) -> list[str]:
     """Extract protagonist catchphrases from card YAML frontmatter.
 
+    Frontmatter fence boundary is single-sourced via
+    :func:`shenbi.truth_format.split_frontmatter` (same boundary as
+    ``read_character_card``). A scalar ``catchphrases`` value is one phrase;
+    values that are neither a list nor a string are ignored.
     yaml.safe_load precedent (chapter_drafting frontmatter parsing); 类括注
     剥离——`（初期）` 等尾注剥去取净串（xinghuo-ranqiong fixture 卡全带括注）。
     """
-    if not card_text.lstrip().startswith("---"):
+    fm_text, _body = split_frontmatter(card_text)
+    if not fm_text:
         return []
-    parts = card_text.split("---", 2)
-    if len(parts) < 3:
-        return []
+    fm_core = "\n".join(fm_text.split("\n")[1:-2])
     try:
         import yaml
 
-        fm = yaml.safe_load(parts[1])
+        fm = yaml.safe_load(fm_core)
     except Exception:  # noqa: BLE001 (C13 allowlist: broad catch, structured fallback below)
         return []
     if not isinstance(fm, dict):
@@ -85,8 +90,15 @@ def catchphrases_from_card(card_text: str) -> list[str]:
     raw = fm.get("voice_profile")
     if not isinstance(raw, dict):
         return []
+    catchphrases = raw.get("catchphrases")
+    if isinstance(catchphrases, str):
+        phrases: list[object] = [catchphrases]
+    elif isinstance(catchphrases, list):
+        phrases = catchphrases
+    else:
+        return []
     out: list[str] = []
-    for phrase in raw.get("catchphrases") or []:
+    for phrase in phrases:
         if not isinstance(phrase, str):
             continue
         net = re.sub(r"[（(][^）)]*[）)]", "", phrase).strip(" 。.，,")

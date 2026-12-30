@@ -37,7 +37,7 @@ class QualityThresholds:
     resonance_floor_cap: int = 80
     #: Prior scored rows below this → cold start, fall back to the static config floor.
     resonance_floor_cold_start_min: int = 8
-    # Minimum CJK characters per chapter (matches G4 chapter-word checks).
+    # Minimum chapter length in non-whitespace total characters (matches G2/G4 total_chars_md_text).
     word_count_floor: int = 3000
     # Minimum protagonist name mentions per chapter.
     protagonist_mention_floor: int = 3
@@ -54,7 +54,7 @@ DEFAULT_THRESHOLDS = QualityThresholds()
 
 #: Which audit dimensions are quality safety nets that cannot be disabled
 #: without an explicit rationale. Keys mirror ``genre-config.json ->
-#: auditDimensions``. A dimension absent from this matrix is treated as
+#: audit_dimensions``. A dimension absent from this matrix is treated as
 #: non-critical (can be freely disabled).
 AUDIT_SAFETY_MATRIX: dict[str, dict[str, object]] = {
     "texture": {
@@ -100,22 +100,14 @@ def is_critical_audit_dimension(dim: str) -> bool:
 
 
 def resolve_audit_dimensions(config: Mapping[str, object]) -> tuple[dict[str, object], bool]:
-    """Merge camelCase/snake_case audit-dimension maps, single source for all consumers.
+    """Read the canonical ``audit_dimensions`` map (single source, no camelCase alias).
 
-    camelCase ``auditDimensions`` wins on key collision; snake_case
-    ``audit_dimensions`` only contributes keys camelCase lacks. Any present
-    but non-dict key shape makes the whole thing malformed (fail-safe).
-    Returns (merged_dims, malformed).
+    Any present non-dict value is malformed (fail-safe).
+    Returns (dims, malformed).
     """
-    camel = config.get("auditDimensions")
-    snake = config.get("audit_dimensions")
-    if (camel is not None and not isinstance(camel, dict)) or (
-        snake is not None and not isinstance(snake, dict)
-    ):
+    dims = config.get("audit_dimensions")
+    if dims is None:
+        return {}, False
+    if not isinstance(dims, dict):
         return {}, True
-    merged: dict[str, object] = {}
-    if isinstance(snake, dict):
-        merged.update(snake)
-    if isinstance(camel, dict):
-        merged.update(camel)
-    return merged, False
+    return dict(dims), False

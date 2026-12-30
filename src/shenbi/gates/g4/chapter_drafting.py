@@ -1,7 +1,7 @@
 """G4 checker for shenbi-chapter-drafting."""
 
 from __future__ import annotations
-from shenbi.truth_format import find_hook_ids, split_frontmatter  # spec #85 T5/T6
+from shenbi.truth_format import find_hook_ids  # spec #85 T5
 from shenbi.status import GateStatus
 from typing import Any
 import math
@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from shenbi.pipeline.truth_index import read_character_card
 from shenbi.text.voice_lexicon import (
     ACCOUNTING_VERBS,
     DEFAULT_VOICE_DENSITY_MIN,
@@ -496,41 +497,40 @@ def _check_protagonist_presence(
     return issues
 
 
-def _load_protagonist_names(project_dir: str) -> list[str]:
-    """Load protagonist names from character design files."""
-    names: list[str] = []
-    chars_dir = Path(project_dir) / "characters"
-    if not chars_dir.exists():
-        return []
-    protag = chars_dir / "protagonist.md"
-    if protag.exists():
-        text = protag.read_text(encoding="utf-8")
-        # spec #118 T3 裁定 A：frontmatter regex 与 YAML 双解析同名双 append 修复
-        # ——YAML 单源优先（split_frontmatter 边界单源 #85 T6），regex 仅作
-        # YAML 失败时的回退（双源同名只入表一次）。
-        name: str | None = None
-        fm_text, _body = split_frontmatter(text)
-        if fm_text:
-            try:
-                import yaml as _yaml
+#: The protagonist card, relative to the project directory. Gate output names
+#: it in this form.
+_PROTAGONIST_CARD = "characters/protagonist.md"
 
-                fm_core_lines = fm_text.split("\n")
-                fm_core = "\n".join(
-                    fm_core_lines[1:-2] if fm_core_lines[-1] == "" else fm_core_lines[1:-1]
-                )
-                fm = _yaml.safe_load(fm_core)
-                if isinstance(fm, dict) and "name" in fm:
-                    name = str(fm["name"]).strip()
-            except Exception:  # noqa: BLE001 (C13 allowlist: intentional broad catch, structured handling per spec #39 T5)
-                pass  # malformed YAML frontmatter → fall back to regex name match below
-        if name is None:
-            match = re.search(r"^name:\s*(.+)$", text, re.MULTILINE)
-            if match:
-                name = match.group(1).strip()
-        if name:
-            names.append(name)
-    if not names:
+
+def _protagonist_root(project_dir: str | None, project_root: Path, chapter_path: Path) -> Path:
+    """Single resolution of the directory that holds ``characters/protagonist.md``.
+
+    Same base as voice_density: an explicit ``project_dir`` wins. Without one,
+    the chapter's project root, with a chapter under ``chapters/`` resolving to
+    that directory's parent.
+    """
+    if project_dir:
+        return Path(project_dir)
+    if chapter_path.parent.name == "chapters":
+        return chapter_path.parent.parent
+    return project_root
+
+
+def _load_protagonist_names(project_dir: str) -> list[str]:
+    """Load protagonist names from character design files.
+
+    Empty when the card is absent and also when it is there but
+    ``read_character_card`` cannot read it; the caller tells the two apart by
+    checking whether the file exists.
+    """
+    root = Path(project_dir)
+    protag = root / _PROTAGONIST_CARD
+    if not protag.exists():
         return []
+    card = read_character_card(root, protag)
+    if card is None:
+        return []
+    names = [card.name]
     # Always include common pronoun
     if "他" not in names:
         names.append("他")
@@ -1036,17 +1036,17 @@ def _check_transitions(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
 def _fatigue_word_list(gc: dict[str, Any]) -> list[str]:
     """Fatigue word list from genre-config's contract shape (spec #93 T6).
 
-    The skill contract writes a camelCase nested object
-    ``fatigueWords: {禁用: [...], 慎用: [...], 替换建议: {...}}``
-    (contracts/skills/genre_config.py alias; read_genre_config returns the
-    raw JSON). The gate counts the 禁用∪慎用 union — the config replaces
-    FATIGUE_BASE entirely when present; missing/malformed shapes fall back
-    to FATIGUE_BASE (never crash the gate).
+    The skill contract writes ``fatigue_words: {forbidden: [...], caution:
+    [...], replacements: {...}}`` (contracts/skills/genre_config.py;
+    read_genre_config returns the raw JSON). The gate counts the
+    forbidden∪caution union — the config replaces FATIGUE_BASE entirely when
+    present; missing/malformed shapes fall back to FATIGUE_BASE (never crash
+    the gate).
     """
-    fw = gc.get("fatigueWords")
+    fw = gc.get("fatigue_words")
     if isinstance(fw, dict):
         words: list[str] = []
-        for key in ("禁用", "慎用"):
+        for key in ("forbidden", "caution"):
             group = fw.get(key)
             if isinstance(group, list):
                 words.extend(w for w in group if isinstance(w, str))
@@ -1221,7 +1221,9 @@ def _check_scene_concreteness(ctx: CheckContext, c: list[dict[str, Any]], mf: li
     for p in ctx.paragraphs:
         if p.startswith("#") or p.startswith("##") or p.startswith(">") or p.startswith("---"):
             continue
-        cjk_in_p = len(re.findall(r"[\u4e00-\u9fff\u3400-\u4dbf]", p))
+        from shenbi.text.cjk import CJK_EXT_CHAR_RE
+
+        cjk_in_p = len(CJK_EXT_CHAR_RE.findall(p))
         has_vn = bool(re.search(r"(走|跑|推|拉|抓|坐|站|躺|倒|看|听|触|发现|看到|听到)", p))
         has_di = bool(re.search(r"[「\u201c].*?[」\u201d]", p))
         body_paragraphs.append((has_vn, has_di, cjk_in_p))
@@ -1255,7 +1257,7 @@ def _check_scene_concreteness(ctx: CheckContext, c: list[dict[str, Any]], mf: li
 
 #: 章尾钩多字张力词（spec #118 T2 裁定 A：多字∨？∨账目行=hard 臂；单字集
 #: 但却还仍瞒藏账欠谜 与账房腔母题同词表——单字-only 命中降 WARN）。
-#: vol1 定标，跨书重跑复核（B5）。镜像=tools/gate_power_replay.py:110（同形同步义务）。
+#: vol1 定标，跨书重跑复核（B5）。镜像=tools/gate_power_replay.py 的 SINGLE_CHAR_TENSION（同形同步义务）。
 HOOK_MULTI_TENSION_RE = re.compile(r"(然而|不过|依然|尚未|未解|不知|等待|没说|没答|未完|代价)")
 HOOK_SINGLE_TENSION = frozenset("但却还仍瞒藏账欠谜")
 
@@ -1281,7 +1283,9 @@ def _check_chapter_end_hook(ctx: CheckContext, c: list[dict[str, Any]], mf: list
             p for p in ctx.paragraphs[-8:] if not p.startswith(("#", "##", ">", "---", "- [ ]"))
         ]
         window_text = "".join(hook_window)
-        window_cjk = len(re.findall(r"[\u4e00-\u9fff\u3400-\u4dbf]", window_text))
+        from shenbi.text.cjk import CJK_EXT_CHAR_RE
+
+        window_cjk = len(CJK_EXT_CHAR_RE.findall(window_text))
         from shenbi.gates.g4.quote_verbatim import extract_anchor_quotes, quote_in_chapter
 
         _spec82_hook_rotation(ctx.content, ctx.pf.name, ctx.project_dir, ctx.memo_text, mf, c)
@@ -1354,8 +1358,22 @@ def _check_chapter_end_hook(ctx: CheckContext, c: list[dict[str, Any]], mf: list
 def _check_protagonist(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]) -> None:
     """Protagonist presence >= threshold."""
     # G4.cd.protagonist_presence: protagonist appears >= threshold times
-    protagonist_names = _load_protagonist_names(str(ctx.project_root)) if ctx.project_dir else []
-    if not protagonist_names:
+    card_root = _protagonist_root(ctx.project_dir, ctx.project_root, ctx.pf)
+    protagonist_names = _load_protagonist_names(str(card_root))
+    if protagonist_names:
+        protagonist_issues = _check_protagonist_presence(ctx.content, protagonist_names)
+        if protagonist_issues:
+            mf.extend(protagonist_issues)
+        else:
+            c.append({"id": "G4.cd.protagonist_presence", "file": ctx.fp, "s": GateStatus.PASS})
+    elif (card_root / _PROTAGONIST_CARD).exists():
+        # An empty roster with the card on disk means read_character_card
+        # rejected it: fail closed instead of skipping the check.
+        mf.append(
+            f"G4.cd.protagonist_presence:{ctx.fp}:主角卡读不出来：{_PROTAGONIST_CARD}"
+            "（不是 UTF-8，或 frontmatter 不是合法 YAML）——主角在场检查没做，先修好这张卡再跑"
+        )
+    else:
         c.append(
             {
                 "id": "G4.cd.protagonist_presence",
@@ -1364,12 +1382,6 @@ def _check_protagonist(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]
                 "r": "no protagonist data",
             }
         )
-    else:
-        protagonist_issues = _check_protagonist_presence(ctx.content, protagonist_names)
-        if protagonist_issues:
-            mf.extend(protagonist_issues)
-        else:
-            c.append({"id": "G4.cd.protagonist_presence", "file": ctx.fp, "s": GateStatus.PASS})
 
 
 def _check_surge(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]) -> None:
@@ -1522,10 +1534,13 @@ def _check_voice_density(ctx: CheckContext, c: list[dict[str, Any]], mf: list[st
     """
     _body = ctx.narrative
     _cps: list[str] = []
-    if ctx.project_dir:
-        _pcard = Path(ctx.project_dir) / "characters" / "protagonist.md"
-        if _pcard.is_file():
-            _cps = catchphrases_from_card(_pcard.read_text(encoding="utf-8"))
+    _card_root = _protagonist_root(ctx.project_dir, ctx.project_root, ctx.pf)
+    _pcard = _card_root / _PROTAGONIST_CARD
+    if _pcard.is_file():
+        # Same reader as the presence check: an unreadable card yields no
+        # catchphrases instead of raising.
+        _card = read_character_card(_card_root, _pcard)
+        _cps = catchphrases_from_card(_card.text) if _card is not None else []
     _signals = distinct_voice_signals(_body, _cps)
     _vdm = (
         (read_genre_config(ctx.project_dir or str(ctx.pf.parent)) or {})

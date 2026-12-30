@@ -97,7 +97,7 @@ def test_red_helper_with_two_raises() -> None:
 
 
 def test_real_source_mutation_is_caught_on_the_mutated_line() -> None:
-    cli_py = REPO_ROOT / "src/shenbi/pipeline/cli.py"
+    cli_py = REPO_ROOT / "src/shenbi/orchestration/checkpoint_flow.py"
     text = cli_py.read_text(encoding="utf-8")
     needle = "_raise_staging_checkpoint("
     first = text.index(needle)

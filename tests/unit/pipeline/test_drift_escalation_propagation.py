@@ -62,7 +62,7 @@ def test_escalation_converted_to_checkpoint(monkeypatch, tmp_path):
     """
     from typing import Any, ClassVar
 
-    from shenbi.pipeline import cli
+    from shenbi.orchestration import checkpoint_flow
     from shenbi.pipeline.chapter_loop import DriftEscalationError
     from shenbi.pipeline.state import CheckpointType, PipelinePhase
 
@@ -85,12 +85,12 @@ def test_escalation_converted_to_checkpoint(monkeypatch, tmp_path):
     def raising_genesis(state, project_dir):
         raise DriftEscalationError("Chapter 4: system term density 233.0 per mille.")
 
-    monkeypatch.setattr(cli, "set_checkpoint", fake_set_checkpoint)
+    monkeypatch.setattr(checkpoint_flow, "set_checkpoint", fake_set_checkpoint)
     monkeypatch.setattr("shenbi.pipeline.genesis.run_genesis_step", raising_genesis)
-    monkeypatch.setattr(cli, "save_state", lambda *a, **k: None)
+    monkeypatch.setattr(checkpoint_flow, "save_state", lambda *a, **k: None)
 
     st = _State()
-    cli._orchestrate_to_checkpoint(st, tmp_path)  # pyright: ignore[reportArgumentType]
+    checkpoint_flow.orchestrate_to_checkpoint(st, tmp_path)  # pyright: ignore[reportArgumentType]
 
     assert captured["type"] is CheckpointType.ESCALATION
     assert "drift ESCALATE" in captured["context"]

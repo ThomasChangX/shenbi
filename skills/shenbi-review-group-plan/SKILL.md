@@ -68,7 +68,7 @@ Evaluate the provided chapter from two independent dimensions. Score each separa
 
 This dimension supersedes the deprecated `shenbi-review-memo-compliance` skill.
 
-> Activation: conditioned on `genre-config.json` `auditDimensions` including dimension 33.
+> Activation: conditioned on `genre-config.json` `audit_dimensions` including dimension 33.
 
 > Relationship with `shenbi-chapter-planning`: the memo is generated during planning; this audit only checks "was it delivered" -- it does NOT modify the memo itself.
 
