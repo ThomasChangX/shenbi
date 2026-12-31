@@ -201,8 +201,9 @@ def test_configured_decimal_units_share_compound_chain() -> None:
 
 
 def test_fen_homograph_guard_blocks_time_and_degree_reads() -> None:
-    # 「分」守卫两档（评审 F3）：散文扫描档拦截 N分+普通字与时钟分钟读法
-    # [二三四五两]十分；直读/结构化档放行全部 N十分 合法分位金额
+    # 「分」守卫两档（评审 F3；第 6 轮 F1 收口）：散文扫描档拦截 N分+普通字、
+    # 整族时钟分钟读法 [二三四五六七八九两]十分 与 百/千分族；直读/结构化档
+    # 放行全部 N十分 合法分位金额；散文面唯一豁免出口是显式货币字跟随
     for probe in (
         "他挑了七分熟的牛排",
         "九分满意",
@@ -217,12 +218,25 @@ def test_fen_homograph_guard_blocks_time_and_degree_reads() -> None:
         "还剩两十分",
         "百分之五十",
         "万分之一",
+        # 第 6 轮 F1：60-99 分族与 百/千分族在散文面一律不读成金额
+        "时间还剩六十分。",
+        "他考了八十分",
+        "袋底还剩八十分。",
+        "袋底还剩一百分。",
+        "他百分百确定",
+        "千分",
     ):
         assert _sentence_values_re(None).search(probe) is None, probe
-    # 散文档放行超时钟范围的分位金额（九十分/一百分）
-    m90 = _balance_re(None).search("袋底还剩九十分。")
+    assert _balance_re(None).search("时间还剩六十分。") is None
+    # 同形词不再对正确稿铸假 FAIL（余额锚门负例臂）
+    assert check_balance_value_drift("时间还剩六十分。", 100) == ([], [])
+    assert check_balance_value_drift("袋底还剩八十分。", 100) == ([], [])
+    assert check_balance_value_drift("袋底还剩一百分。", 100) == ([], [])
+    # 裸 N十分/百分 散文不命中；显式货币字跟随是唯一豁免出口
+    # （九十分钱/三十分钱/一百分银）
+    m90 = _balance_re(None).search("袋底还剩九十分钱。")
     assert m90 is not None and "九十分" in m90.group("amount")
-    assert _sentence_values_re(None).search("袋底还剩一百分。") is not None
+    assert _sentence_values_re(None).search("袋底还剩一百分银。") is not None
     # 直读/结构化档：N十分 全族可读并折算到元（评审 F3）
     assert parse_currency_amount("十分") == 0.1
     assert parse_currency_amount("二十分") == 0.2
@@ -239,16 +253,19 @@ def test_fen_homograph_guard_blocks_time_and_degree_reads() -> None:
         ("十分钱", "十分"),
         ("袋底还剩十分。", "十分"),
         ("三十分钱", "三十分"),
+        ("九十分钱", "九十分"),
+        ("一百分银", "一百分"),
     ):
         m = _sentence_values_re(None).search(probe)
         assert m is not None and m.group("amount") == want, probe
     # 同形词不再对正确稿铸假 FAIL，也不再抑制 FAIL 臂
     assert check_balance_value_drift("他心里还剩七分把握。", 100) == ([], [])
     assert check_balance_value_drift("时间还剩三十分。", 100) == ([], [])
-    # F3：账本读得出「余额九十分」时锚门照跑（0.9 == 0.9 零信号）
-    assert check_balance_value_drift("袋底还剩九十分。", 0.9) == ([], [])
+    # F3：账本读得出「余额九十分」时锚门照跑（0.9 == 0.9 零信号；散文面
+    # 命中走显式货币字跟随「九十分钱」——第 6 轮 F1 收口）
+    assert check_balance_value_drift("袋底还剩九十分钱。", 0.9) == ([], [])
     # 账本金额读不出（None）时整条跳过（行为面），可观测性由 debug 日志承载
-    assert check_balance_value_drift("袋底还剩九十分。", None) == ([], [])
+    assert check_balance_value_drift("袋底还剩九十分钱。", None) == ([], [])
     fails, _ = check_balance_value_drift("袋底还剩八元，十五元的单子，七分熟的牛排。", 30)
     assert fails, "同形词不得抑制 FAIL 臂"
 

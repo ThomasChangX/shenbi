@@ -104,16 +104,20 @@ _CURRENCY_MONEY_FOLLOW = r"[文钱元两块角毛分厘毫圆吊贯币锭银铜�
 #: 共同面：任何位置的「分」都须后接 _CURRENCY_NEXT_OK 或显式货币字
 #: （三十分钱/一百分银）——七分熟/九分满意/十分满意/十分之一/一毫不差
 #: 一律不读；缺单位的「三百」仍不匹配（单位字仍是必需收尾）。
-#: - strict 散文扫描档（_balance_re/_sentence_values_re）：另排除时钟分钟
-#:   读法 [二三四五两]十分（20/30/40/50 分与「两十分」——两十分是上一轮
-#:   I4 已关闭负例，不随收窄放行）；六十分以上（九十分）与百位分位
-#:   （一百分）放行，百分之五十/万分之一 由 NEXT_OK（「之」不在允许集）
-#:   排除。
+#: - strict 散文扫描档（_balance_re/_sentence_values_re）：另排除整族时钟
+#:   分钟读法 [二三四五六七八九两]十分 与 百/千分族（六十分/一百分/百分百/
+#:   千分——第 6 轮 F1 收口，放行上界回到整族）；被排除形式的唯一豁免
+#:   出口是显式货币字跟随（九十分钱/三十分钱/一百分银）；百分之五十/
+#:   万分之一 仍由 NEXT_OK（「之」不在允许集）排除。
 #: - loose 直读/结构化档（parse_currency_amount/_ledger_value_re/
 #:   _balance_decl_re/_event_decl_re）：不排除 N十分——二十分/一百二十分
 #:   等合法分位金额可读。
 _FEN_GUARD_STRICT = (
-    r"(?:(?<![二三四五两]十)分" + _CURRENCY_NEXT_OK + r"|分(?=" + _CURRENCY_MONEY_FOLLOW + r"))"
+    r"(?:(?<![二三四五六七八九两]十)(?<![百千万])分"
+    + _CURRENCY_NEXT_OK
+    + r"|分(?="
+    + _CURRENCY_MONEY_FOLLOW
+    + r"))"
 )
 _FEN_GUARD_LOOSE = r"(?:分" + _CURRENCY_NEXT_OK + r"|分(?=" + _CURRENCY_MONEY_FOLLOW + r"))"
 
@@ -214,9 +218,11 @@ def currency_unit_pattern(units: Sequence[str] | None = None, *, strict_prose: b
     as the numeral 2 only at a numeral token's head (两百文/两千五百元/两角五分);
     after another digit character it is a weight/currency unit (三两银/二十三两银).
     The 分 guard has two strictness levels via *strict_prose* (评审 F3): prose
-    scanning (default) additionally blocks the clock-minute family
-    [二三四五两]十分 (还剩三十分/还剩两十分) while releasing larger 分 amounts
-    (九十分/一百分); direct parsing and structured declarations pass
+    scanning (default) additionally blocks the whole clock-minute family
+    [二三四五六七八九两]十分 (还剩三十分/时间还剩六十分) and the 百/千 分
+    family (一百分/他百分百确定/千分 — 第 6 轮 F1 收口), releasing a blocked
+    form only when an explicit currency character follows (九十分钱/三十分钱/
+    一百分银); direct parsing and structured declarations pass
     strict_prose=False so any unit-terminated amount reads (二十分/一百二十分).
     Decimal values are compared in 元 — cross-surface comparison goes through
     :func:`currency_amount_canonical`.
