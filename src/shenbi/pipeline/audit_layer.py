@@ -241,6 +241,27 @@ def chapter_output_paths(chapter: int, skill: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Report reader
+# ---------------------------------------------------------------------------
+def read_audit_report(path: Path) -> str | None:
+    """The text of the audit report at *path*, or None when it cannot be read.
+
+    Nothing raises. A report that cannot be read as text (gone, or cut off
+    inside a multi-byte character by a crash during the write) is logged once,
+    naming the file, and the caller walks on without it. The audit wave's
+    close reads reports in several places — the consolidation, the blocking
+    probe, the per-skill history entries, this layer's content scan — and a
+    raise at any of them cut the close short: the summary was never written
+    and every re-entry hit the same file.
+    """
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning("audit_report_unreadable", path=str(path), error=str(exc))
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Sub-orchestrator
 # ---------------------------------------------------------------------------
 def run_audit_layer(
@@ -253,7 +274,8 @@ def run_audit_layer(
     judgement the audit wave's completion filter makes; then only the
     dispatch is skipped. Validates those products with G4 (recorded in the
     gate manifest), and scans the report — the declared markdown product —
-    for ``BLOCKING`` / ``CRITICAL`` severity markers.
+    for ``BLOCKING`` / ``CRITICAL`` severity markers. A report that cannot be
+    read as text is named in a warning and records no content issue.
 
     Returns an :class:`AuditResult` with the per-report findings.
     """
@@ -308,8 +330,8 @@ def run_audit_layer(
 
         audit_file = project_dir / rel_path
         result.audit_reports.append(rel_path)
-        if audit_file.exists():
-            content = audit_file.read_text(encoding="utf-8")
+        content = read_audit_report(audit_file) if audit_file.exists() else None
+        if content is not None:
             # audit-S8 M-6: tier words from the single source (non-anchored
             # substring sensing is this layer's documented semantics — kept
             # as-is, but the vocabulary is no longer hand-copied).

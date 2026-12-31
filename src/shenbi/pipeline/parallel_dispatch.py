@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
 
 from shenbi.logging import get_logger
+from shenbi.pipeline.audit_layer import read_audit_report
 from shenbi.pipeline.dispatch_helper import DispatchContext, DispatchResult, dispatch_skill
 
 if TYPE_CHECKING:
@@ -358,7 +359,10 @@ def consolidate_review_results(
             *dispatched_skills* is not given, results are labelled by it too.
         project_dir: Project root — when given, the audits/chapter-N-*.md
             FILES are scanned for severity markers (the actual artifacts;
-            stdout is routinely empty).
+            stdout is routinely empty). A file that cannot be read as text
+            is skipped and named in the summary: its content is unknown, so
+            it is neither passed nor failed, and it withholds the clean
+            summary sentence like an invalid product does.
         cascade_skipped: Skills skipped by the N-streak cascade this chapter
             (disclosed in the summary).
         invalid_reports: Report files judged invalid (input gap — spec #109
@@ -376,6 +380,7 @@ def consolidate_review_results(
     labels = dispatched_skills if dispatched_skills is not None else skills
     blocking_lines: list[str] = []
     critical_lines: list[str] = []
+    unreadable: list[str] = []
 
     def _label(i: int) -> str:
         return labels[i] if i < len(labels) else f"Review #{i + 1}"
@@ -406,7 +411,13 @@ def consolidate_review_results(
         # builder——差分基线钉的就是这个生产构造）。
         blocking_re, critical_re = build_consolidator_sensors()
         for audit_file in sorted(audit_dir.glob(f"chapter-{chapter}-*.md")):
-            content = audit_file.read_text(encoding="utf-8")
+            content = read_audit_report(audit_file)
+            if content is None:
+                # Nothing re-dispatches over the file: the warning named it,
+                # and the summary names it again, so the reviews are not
+                # passed over a report nobody could scan.
+                unreadable.append(audit_file.name)
+                continue
             hit = None
             if blocking_re.search(content):
                 hit = "BLOCKING"
@@ -461,6 +472,14 @@ def consolidate_review_results(
             f"- **输入缺口（invalid 产物）**: {len(invalid_reports)} 份（{names}）"
             "——不计通过、不构成净结论，按输入缺口重派"
         )
+    if unreadable:
+        # The same rule as over an invalid product: an input gap forbids the
+        # clean-summary sentence. Unlike an invalid product, no skill owes
+        # this file a re-dispatch, so the line promises none.
+        parts.append(
+            f"- **读不出的报告（unreadable）**: {len(unreadable)} 份（{', '.join(unreadable)}）"
+            "——未扫描，不计通过、不构成净结论"
+        )
     parts += [
         "",
     ]
@@ -475,7 +494,13 @@ def consolidate_review_results(
         parts.extend(critical_lines)
         parts.append("")
 
-    if not blocking_lines and not critical_lines and failed_count == 0 and not invalid_reports:
+    if (
+        not blocking_lines
+        and not critical_lines
+        and failed_count == 0
+        and not invalid_reports
+        and not unreadable
+    ):
         parts.append("No BLOCKING or CRITICAL issues found across all reviews.")
         parts.append("")
 
