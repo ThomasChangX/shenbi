@@ -61,7 +61,7 @@ _SIMILE_PARAS = [
     "更鼓声像两笔记进红笔的账，一声一声。",
     "雪落得像纸页翻动，没有声音。",
 ]
-# 收尾多样性（账目形态原型）：strip 后尾窗 ≥2 个阿拉伯数字串即归类
+# 收尾多样性（数字收束原型）：strip 后尾窗 ≥2 个阿拉伯数字串即归类
 _LEDGER_CLOSER = "这一夜他合上册子，又数了一遍：外欠 30 文，袋底剩 17 文。"
 # 口癖短语（真实 protagonist.md voice_profile.catchphrases 原串）→中性语
 _VOICE_NEUTRAL = [
@@ -314,7 +314,7 @@ def simile_flooded(text: str) -> str:
 
 
 def ending_ledgered(text: str) -> str:
-    """末段追记账目收束句（≥2 阿拉伯数字串）→ ending_archetype_of=账目形态."""
+    """末段追记数字收尾句（≥2 阿拉伯数字串）→ ending_archetype_of=数字收束."""
     paras = narrative_window(text)
     tail = paras[-11:]
     tail[-1] += _LEDGER_CLOSER

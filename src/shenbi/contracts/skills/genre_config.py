@@ -8,6 +8,7 @@ Chinese keys are rejected (extra="forbid") so drift fails loud.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import re
 from typing import Any
 
@@ -32,6 +33,22 @@ _OPTIONAL_TOP_KEYS = frozenset(
     }
 )
 _REQUIRED_TOP_KEYS = tuple(sorted(k for k in GENRE_KEYS if k not in _OPTIONAL_TOP_KEYS))
+
+#: 写侧锚点占位词标记——占位词表值落库会让门禁静默空转，一律拒绝。
+_LEXICON_PLACEHOLDER_MARKERS = ("示例", "占位")
+
+
+def _iter_lexicon_strings(value: Any, path: str = "domain_lexicon") -> Iterator[tuple[str, str]]:
+    """Yield ``(path, text)`` for every key/value string in a dumped lexicon."""
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield f"{path}.<key>", key
+            yield from _iter_lexicon_strings(item, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            yield from _iter_lexicon_strings(item, f"{path}[{index}]")
 
 
 class FatigueWordsConfig(BaseModel):
@@ -113,6 +130,19 @@ class DomainLexiconConfig(BaseModel):
                     f"domain_lexicon.voice_verbs entries must be at least 2 chars, got {verb!r}"
                 )
         return v
+
+    @model_validator(mode="after")
+    def _reject_placeholder_and_blank_entries(self) -> DomainLexiconConfig:
+        for path, text in _iter_lexicon_strings(self.model_dump()):
+            if not text.strip():
+                raise ValueError(f"domain_lexicon entry must not be blank: {path}")
+            for marker in _LEXICON_PLACEHOLDER_MARKERS:
+                if marker in text:
+                    raise ValueError(
+                        f"domain_lexicon placeholder entry rejected: {path}={text!r} "
+                        f"contains {marker!r}; write real project vocabulary or leave it empty"
+                    )
+        return self
 
 
 class GenreConfig(BaseModel):

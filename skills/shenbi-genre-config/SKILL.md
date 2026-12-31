@@ -137,19 +137,17 @@ digraph genre_config {
     "retention_anchor": { "from_ch": 1, "to_ch": null, "shadow": true }
   },
   "domain_lexicon": {
-    "voice_verbs": ["示例动词"],
-    "simile_domains": { "示例域": ["示例词"] },
-    "opening_verb_families": { "示例族": ["示例动作"] },
-    "monotonous_opener_families": ["示例族"],
-    "counter_anchors": [
-      { "counter": "示例计数名", "family": ["示例量词"], "anchors": ["示例锚词"] }
-    ],
-    "ending_archetypes": [{ "name": "示例收束形", "pattern": "示例.*收束" }],
-    "currency_units": ["示例币"],
-    "drift_system_terms": ["示例系统词"],
-    "drift_pattern_fingerprints": ["示例指纹"],
-    "reserved_names": ["示例禁用名"],
-    "known_orgs": ["示例机构"]
+    "voice_verbs": [],
+    "simile_domains": {},
+    "opening_verb_families": {},
+    "monotonous_opener_families": [],
+    "counter_anchors": [],
+    "ending_archetypes": [],
+    "currency_units": [],
+    "drift_system_terms": [],
+    "drift_pattern_fingerprints": [],
+    "reserved_names": [],
+    "known_orgs": []
   },
   "chapter_word": {
     "default": 3200,
@@ -348,7 +346,7 @@ cp genre-config.json genre-config.json.bak
 | custom_rules | array | 否 | 每项含 id/description/enforcement/example，enforcement ∈ {warning, blocking} |
 | approval | object | 是 | **REQUIRED**。含 reviewer/decision/date，decision ∈ {approved, rejected}。缺失即不合格 |
 
-**顶层字段**：8 必填（version, updated, fatigue_words, pacing, chapter_types, audit_dimensions, custom_rules, approval——trope_inventory 为可选基线块而非必填）+ 5 可选（trope_inventory——每条 trope 必含 name/role/plan/signatures/rewrite_hint，块内必含 overuse_threshold 数值；chapter_word——章数数学/字数地板的同源基线块，见上文模板；可选子键 chapter_header_style：english（缺省，z11 F1301 契约头形不变）|two_line_zh（spec #84——章文件两行式中文章头，dispatch_helper 注入器按首个字面 META-END 感知判据）；primary_platform——#72 双平台发布层键 qidian|fanqie，缺省时消费方回退 v1 默认；market_params——#73 市场参数块：payoff_density（window∈[1,10]/min≥1）/hook_grading（max_consecutive_micro∈[1,3]）两键块在场必齐（spec #82 起 emotion_band 退役——死键，存量容忍新项目勿写；新增九键 spec #82：cold_streak_cap max∈[1,12]/hot_hook_floor window∈[1,50] min≥1/payoff_magnitude_floor window∈[1,50] min 小中大或数值/temperature_profile window∈[1,50] hot_ratio_min∈(0,1]/hook_max_age max∈[1,50]/hook_defer_budget per_volume∈[0,20]/hook_rotation·quote_anchor shadow 位/retention_anchor from_ch≥1 to_ch null 或 ≥from_ch——全部可选、shadow 默认 true 首束 WARN 试运行；spec #83 §10 shadow 位键 post_transition_cross（POST 转折词交叉门 cd.post_transition_cross 的转正旗标，束4 后入枚举）；spec #95 T2 新增 volume_opening_protocol——卷期开卷热协议（扁平标量子键，热开篇/倒计时等；planning/drafting 经 volume_opening_protocol extractor 常驻注入，冷三连 cp.cold_opening_triple shadow WARN 挂此键）——全部可选、shadow 默认 true），voice_density_min/meme_quota 数值域随 #76 定档；domain_lexicon——题材中性词表块（voice_verbs 每项 ≥2 字 / simile_domains / opening_verb_families / monotonous_opener_families / counter_anchors（counter+family+anchors）/ ending_archetypes（name+可编译 pattern）/ currency_units / drift_system_terms / drift_pattern_fingerprints / reserved_names / known_orgs，全部默认空表、块内 extra=forbid；块缺席即中性空词表，**写侧锚点：本文件模板与键集说明是 domain_lexicon 的权威写入声明**，供 schema validator 与写审计消费）——顶层缺块合法（存量兼容），块内缺子键或越域 FAIL）。
+**顶层字段**：8 必填（version, updated, fatigue_words, pacing, chapter_types, audit_dimensions, custom_rules, approval——trope_inventory 为可选基线块而非必填）+ 5 可选（trope_inventory——每条 trope 必含 name/role/plan/signatures/rewrite_hint，块内必含 overuse_threshold 数值；chapter_word——章数数学/字数地板的同源基线块，见上文模板；可选子键 chapter_header_style：english（缺省，z11 F1301 契约头形不变）|two_line_zh（spec #84——章文件两行式中文章头，dispatch_helper 注入器按首个字面 META-END 感知判据）；primary_platform——#72 双平台发布层键 qidian|fanqie，缺省时消费方回退 v1 默认；market_params——#73 市场参数块：payoff_density（window∈[1,10]/min≥1）/hook_grading（max_consecutive_micro∈[1,3]）两键块在场必齐（spec #82 起 emotion_band 退役——死键，存量容忍新项目勿写；新增九键 spec #82：cold_streak_cap max∈[1,12]/hot_hook_floor window∈[1,50] min≥1/payoff_magnitude_floor window∈[1,50] min 小中大或数值/temperature_profile window∈[1,50] hot_ratio_min∈(0,1]/hook_max_age max∈[1,50]/hook_defer_budget per_volume∈[0,20]/hook_rotation·quote_anchor shadow 位/retention_anchor from_ch≥1 to_ch null 或 ≥from_ch——全部可选、shadow 默认 true 首束 WARN 试运行；spec #83 §10 shadow 位键 post_transition_cross（POST 转折词交叉门 cd.post_transition_cross 的转正旗标，束4 后入枚举）；spec #95 T2 新增 volume_opening_protocol——卷期开卷热协议（扁平标量子键，热开篇/倒计时等；planning/drafting 经 volume_opening_protocol extractor 常驻注入，冷三连 cp.cold_opening_triple shadow WARN 挂此键）——全部可选、shadow 默认 true），voice_density_min/meme_quota 数值域随 #76 定档；domain_lexicon——题材中性词表块（voice_verbs 每项 ≥2 字 / simile_domains / opening_verb_families / monotonous_opener_families / counter_anchors（counter+family+anchors）/ ending_archetypes（name+可编译 pattern）/ currency_units / drift_system_terms / drift_pattern_fingerprints / reserved_names / known_orgs，全部默认空表、块内 extra=forbid；词表项须为本项目真实词表，占位词会被 validator 拒绝，空表即中性默认；块缺席即中性空词表，**写侧锚点：本文件模板与键集说明是 domain_lexicon 的权威写入声明**，供 schema validator 与写审计消费）——顶层缺块合法（存量兼容），块内缺子键或越域 FAIL）。
 
 ### 可自动检查的计数规则
 

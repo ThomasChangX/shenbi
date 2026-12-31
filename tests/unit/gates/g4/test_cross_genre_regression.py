@@ -59,7 +59,7 @@ def test_three_genres_have_zero_genre_lexicon_false_positives(tmp_path: Path, ge
     project = _genre_project(tmp_path, genre, {})
     # 空词表：声口/收束/喻体/开头同构/机构默认全部中性
     assert distinct_voice_signals(prose, []) == 0
-    assert ending_archetype_of(prose) not in {"账目形态"}
+    assert ending_archetype_of(prose) is None
     assert fingerprints(project, 2) == []
     # 无系统词误报（系统流含「系统」词也按 0 计）
     assert compute_linguistic_metrics(prose)["system_term_density"] == 0.0

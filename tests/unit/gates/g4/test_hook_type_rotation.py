@@ -142,17 +142,17 @@ FIX = Path(__file__).resolve().parents[3] / "fixtures" / "spec82"
 def test_ending_archetype_ignores_meta_tail() -> None:
     """PR #263 Copilot: real chapters end with a META POST self-check whose
     digit-heavy tail made the raw-window classifier call every chapter
-    账目形态 (diversity sentinel deaf + garbage ending_history). The closing
+    数字收束 (diversity sentinel deaf + garbage ending_history). The closing
     window must be prose-based (strip_narrative_body), proven on real fixtures.
     """
     from shenbi.gates.g4.chapter_drafting import ending_archetype_of
 
     for name in ("chapter-1", "chapter-6"):
         raw = (FIX / "chapters" / f"{name}.md").read_text(encoding="utf-8")
-        # spec #118 T6 扩表改钉：意图=「META 数字尾不算账目形态」（strip 后
+        # spec #118 T6 扩表改钉：意图=「META 数字尾不算数字收束」（strip 后
         # prose 窗判）——扩表后同尾窗可合法命中散文形态（如 未答回避），
-        # is None 过钉；保意图改钉为 ≠ 账目形态。
-        assert ending_archetype_of(raw) != "账目形态", name
+        # is None 过钉；保意图改钉为 ≠ 数字收束。
+        assert ending_archetype_of(raw) != "数字收束", name
 
 
 def test_ending_archetype_ledger_prose_survives_meta_tail() -> None:

@@ -88,3 +88,37 @@ def test_all_tracked_genre_config_fixtures_validate() -> None:
     for rel in configs:
         data = json.loads(Path(rel).read_text(encoding="utf-8"))
         GenreConfig.model_validate(data)
+        assert "示例" not in json.dumps(data.get("domain_lexicon", {}), ensure_ascii=False), (
+            f"{rel}: domain_lexicon must not carry placeholder lexicon entries"
+        )
+
+
+def test_domain_lexicon_rejects_placeholder_entries() -> None:
+    placeholders = [
+        {"voice_verbs": ["示例动词"]},
+        {"simile_domains": {"示例域": ["示例词"]}},
+        {"opening_verb_families": {"示例族": ["示例动作"]}},
+        {"monotonous_opener_families": ["示例族"]},
+        {
+            "counter_anchors": [
+                {"counter": "示例计数", "family": ["示例量词"], "anchors": ["示例锚词"]}
+            ]
+        },
+        {"ending_archetypes": [{"name": "示例收束", "pattern": "示例.*收束"}]},
+        {"currency_units": ["示例币"]},
+        {"drift_system_terms": ["示例系统词"]},
+        {"drift_pattern_fingerprints": ["示例指纹"]},
+        {"reserved_names": ["示例禁用名"]},
+        {"known_orgs": ["示例机构"]},
+        {"known_orgs": ["占位机构"]},
+    ]
+    for block in placeholders:
+        with pytest.raises(ValidationError, match="placeholder"):
+            DomainLexiconConfig.model_validate(block)
+
+
+def test_domain_lexicon_rejects_blank_entries() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        DomainLexiconConfig.model_validate({"currency_units": ["  "]})
+    with pytest.raises(ValidationError, match="blank"):
+        DomainLexiconConfig.model_validate({"known_orgs": [""]})

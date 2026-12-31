@@ -171,56 +171,16 @@
     "date": "2026-07-16"
   },
   "domain_lexicon": {
-    "voice_verbs": [
-      "示例动词",
-      "示例动作"
-    ],
-    "simile_domains": {
-      "示例域": [
-        "示例词",
-        "示例物"
-      ]
-    },
-    "opening_verb_families": {
-      "示例族": [
-        "示例动作",
-        "示例起手"
-      ]
-    },
-    "monotonous_opener_families": [
-      "示例族"
-    ],
-    "counter_anchors": [
-      {
-        "counter": "示例计数",
-        "family": [
-          "示例量词"
-        ],
-        "anchors": [
-          "示例锚词"
-        ]
-      }
-    ],
-    "ending_archetypes": [
-      {
-        "name": "示例收束",
-        "pattern": "示例.*收束"
-      }
-    ],
-    "currency_units": [
-      "示例币"
-    ],
-    "drift_system_terms": [
-      "示例系统词"
-    ],
-    "drift_pattern_fingerprints": [
-      "示例指纹"
-    ],
-    "reserved_names": [
-      "示例禁用名"
-    ],
-    "known_orgs": [
-      "示例机构"
-    ]
+    "voice_verbs": [],
+    "simile_domains": {},
+    "opening_verb_families": {},
+    "monotonous_opener_families": [],
+    "counter_anchors": [],
+    "ending_archetypes": [],
+    "currency_units": [],
+    "drift_system_terms": [],
+    "drift_pattern_fingerprints": [],
+    "reserved_names": [],
+    "known_orgs": []
   }
 }

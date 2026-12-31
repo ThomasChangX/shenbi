@@ -17,11 +17,13 @@ from shenbi.gates.g4.chapter_planning import (
 )
 from shenbi.gates.g4.cross_chapter import (
     CrossChapterContext,
+    _balance_decl_re,
     check_cross_chapter,
     load_known_orgs,
     load_name_registry,
 )
 from shenbi.gates.g4.post_declarations import (
+    _sentence_values_re,
     check_balance_value_drift,
     parse_ledger_current_value,
     parse_spend_events,
@@ -67,6 +69,20 @@ def test_post_declarations_accept_configured_currency_units() -> None:
     assert parse_spend_events("- 事件: 支出|四十灵石|买丹\n") == [40]
     fails, _ = check_balance_value_drift("袋底剩五十灵石。他收好。", 100, currency_units=["灵石"])
     assert fails
+
+
+def test_default_currency_unit_rejects_non_unit_and_unitless_amounts() -> None:
+    # 缺省单位只收货币单位字：真实余额 FAIL 不被同句计数吞掉，计数词不铸假 FAIL
+    fails, _ = check_balance_value_drift("袋底还剩八文。五个人，三个箱子。", 103)
+    assert any("章首首现余额 8" in f for f in fails), fails
+    fails2, warns2 = check_balance_value_drift("桌上一共摆着三样东西。他把茶盏搁下。", 103)
+    assert fails2 == [] and warns2 == []
+    # 缺单位的「三百」不得被回溯读成 300 或 3
+    assert parse_ledger_current_value("| 第 1 章 | 余额三百 | 未动 |") is None
+    assert parse_spend_events("- 事件: 支出|三百|买丹") == []
+    assert _balance_decl_re(None).search("- 余额: 三百") is None
+    # 推导集只收带单位的取值
+    assert _sentence_values_re(None).search("三步。十二年。五个人，三个箱子。") is None
 
 
 def test_cross_chapter_reads_currency_units_from_project_config(tmp_path: Path) -> None:
