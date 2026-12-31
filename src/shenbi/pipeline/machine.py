@@ -69,6 +69,7 @@ def set_checkpoint(
     context: str | None = None,
     options: list[str] | None = None,
     failed_skills: list[str] | None = None,
+    source: str | None = None,
 ) -> None:
     """Set the pending checkpoint on the state."""
     if options is None:
@@ -81,6 +82,7 @@ def set_checkpoint(
         options=options,
         created_at=now_iso(),
         failed_skills=list(failed_skills or []),
+        source=source,
     )
 
 

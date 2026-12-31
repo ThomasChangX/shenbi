@@ -79,6 +79,15 @@ class PipelineConfig:
     resonance_policy: dict[str, Any] | None = None
 
 
+#: What raised an ESCALATION checkpoint (spec #12): the audit wave's G4 loop
+#: stamps this on ``CheckpointData.source`` so the disposition can branch —
+#: approve accepts the failing report, reject re-arms the corrective
+#: re-dispatch, modify re-judges the edited report. Every other raiser — a
+#: serial step's failure, a trigger, the shutdown path — leaves it None and
+#: keeps its disposition unchanged.
+AUDIT_WAVE_SOURCE = "audit_wave"
+
+
 @dataclass
 class CheckpointData:
     type: CheckpointType = CheckpointType.NONE
@@ -91,6 +100,11 @@ class CheckpointData:
     #: carries every failed audit here so reject feedback routes to their
     #: retry-feedback keys rather than the cursor's first step.
     failed_skills: list[str] = field(default_factory=list)
+    #: Structured raiser (spec #12): ``AUDIT_WAVE_SOURCE`` when the audit
+    #: wave's G4 loop escalated a core audit's failed corrective re-dispatch,
+    #: None for every other raiser — the serial step's ESCALATION disposition
+    #: is unchanged.
+    source: str | None = None
 
 
 @dataclass
@@ -415,6 +429,7 @@ class PipelineState:
                 "options": self.pending_checkpoint.options,
                 "created_at": self.pending_checkpoint.created_at,
                 "failed_skills": self.pending_checkpoint.failed_skills,
+                "source": self.pending_checkpoint.source,
             },
             "checkpoint_history": self.checkpoint_history,
             "closure_step": self.closure_step,
@@ -502,6 +517,7 @@ class PipelineState:
                 options=cp_data.get("options", []),
                 created_at=cp_data.get("created_at"),
                 failed_skills=list(cp_data.get("failed_skills", [])),
+                source=cp_data.get("source"),
             ),
             pending_re_dispatches=data.get("pending_re_dispatches", []),
             checkpoint_history=data.get("checkpoint_history", []),
