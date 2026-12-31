@@ -477,12 +477,14 @@ def _audit_product_valid(path: Path) -> bool:
 # ``spent`` once it failed again and the wave escalated, ``accepted`` once a
 # human approved that escalation and took the failing report as it stands
 # (spec #12 — the disposition's third exit; a re-judgement discloses the
-# accepted FAIL, holds nothing and moves the cursor past the wave). The wave
+# accepted FAIL, holds nothing and moves the cursor past the wave), and
+# ``edited`` once a modify handed the report back — the human's edit is judged
+# where it stands, and no dispatch rides over it until that judgement. The wave
 # records the phase, per chapter, under ``audit_results["g4_redispatch_<phase>"]``
 # as a list of skill names (the shape ``cascade_skipped`` uses). Durable like
 # the rest of the chapter state; unlike the retry counters it survives an
 # escalation.
-_G4Redispatch = Literal["owed", "spent", "accepted"]
+_G4Redispatch = Literal["owed", "spent", "accepted", "edited"]
 _G4_REDISPATCH_PHASES: tuple[_G4Redispatch, ...] = get_args(_G4Redispatch)
 
 
@@ -491,8 +493,11 @@ def _g4_redispatch_phase(state: PipelineState, chapter: int, skill: str) -> _G4R
 
     The one judgement of whether an audit owes a re-dispatch its products
     cannot show: the completion filter and the wave's read pre-check both ask
-    here. An ``accepted`` audit is not dispatched again — its failing report
-    was taken as it stands (spec #12) — so only ``owed`` keeps a task.
+    here. Only ``owed`` keeps a task — the report on disk failed the gate and
+    owes its corrective re-dispatch. An ``accepted`` audit is dispatched no
+    more whatever its products say (its failing report was taken as it
+    stands, spec #12), and an ``edited`` one is held off dispatch for the
+    wave's judgement of the human's edit.
     """
     cs = state.chapter_loop.chapter_states.get(str(chapter))
     results = cs.audit_results if cs is not None else {}
@@ -543,9 +548,12 @@ def _filter_completed_audit_tasks(
 
     Given *state*, a core audit that owes its gate-corrective re-dispatch is
     kept whatever its products say: the report on disk is the one that failed
-    (``_g4_redispatch_phase``). One the human accepted is judged by its
-    products like any completed audit — the failing report on disk is final,
-    so nothing re-dispatches over it (spec #12).
+    (``_g4_redispatch_phase``). One the human accepted is dropped whatever its
+    products say too — the failing report on disk was taken as it stands and
+    no dispatch replaces it (spec #12); the wave's G4 loop judges it and
+    discloses the accepted FAIL. One a modify marked edited is dropped as
+    well: the human's edit on disk is what the next G4 judgement reads, and
+    no dispatch overwrites it before that judgement.
     """
     from shenbi.pipeline.parallel_dispatch import task_path_context
 
@@ -556,9 +564,13 @@ def _filter_completed_audit_tasks(
             out.append(t)
             continue
         chapter = context.chapter
-        if state is not None and _g4_redispatch_phase(state, chapter, t.skill) == "owed":
-            out.append(t)  # the report on disk failed the gate: one corrective re-dispatch
-            continue
+        if state is not None:
+            phase = _g4_redispatch_phase(state, chapter, t.skill)
+            if phase == "owed":
+                out.append(t)  # the report on disk failed the gate: one corrective re-dispatch
+                continue
+            if phase in ("accepted", "edited"):
+                continue  # taken or edited by the human: judged where it stands, never replaced
         bundle = (
             wave_chapters if wave_chapters is not None else bundle_chapters(project_dir, chapter)
         )
@@ -4807,9 +4819,10 @@ def _run_audit_wave_step(
     # retry budget. A FAIL of that re-dispatch escalates instead, and the
     # audit is not dispatched again for the chapter unless a reject re-arms
     # it as a redo (the next entry then re-dispatches it once with the
-    # corrective feedback) or a modify hands it back for a fresh judgement
-    # of the edited report. An approve accepts the failing report: the next
-    # entry discloses the accepted FAIL, holds nothing and moves the cursor
+    # corrective feedback) or a modify marks it edited for a fresh judgement
+    # of the report as the human wrote it — judged, never dispatched over.
+    # An approve accepts the failing report: the next entry discloses the
+    # accepted FAIL, holds nothing, dispatches nothing and moves the cursor
     # past the wave (spec #12). A WARN on the report of that re-dispatch
     # accepts the report and settles the re-dispatch.
     _g4_held: list[tuple[ChapterStep, list[str]]] = []
@@ -4848,8 +4861,9 @@ def _run_audit_wave_step(
             # A WARN discloses the report and holds nothing. On the report of
             # the corrective re-dispatch it accepts that report: the re-dispatch
             # is settled, so a later entry judges the audit by its products and
-            # dispatches it no more.
-            if _g4_redispatch_phase(state, chapter, task.skill) == "owed":
+            # dispatches it no more. On the report a modify handed back the
+            # WARN is the edit's own verdict: settle the edit the same way.
+            if _g4_redispatch_phase(state, chapter, task.skill) in ("owed", "edited"):
                 _mark_g4_redispatch(state, chapter, task.skill, None)
             continue
         _must_fix = list(
@@ -4870,13 +4884,21 @@ def _run_audit_wave_step(
                 must_fix=list(_hard),
             )
             continue
-        if _g4_redispatch_phase(state, chapter, task.skill) is not None:
+        if _g4_redispatch_phase(state, chapter, task.skill) == "edited":
+            # A modify handed this audit back for a judgement of the human's
+            # edit (spec #12): the completion filter dispatched nothing over
+            # it, so this verdict is the edit's own. Judged, the marker's job
+            # is done — clear it and let the FAIL below stand as a first
+            # verdict, re-arming the corrective redo over the report this
+            # judgement just failed.
+            _mark_g4_redispatch(state, chapter, task.skill, None)
+        elif _g4_redispatch_phase(state, chapter, task.skill) is not None:
             # The corrective re-dispatch failed too — or its escalation is
             # resolved and the report on disk still fails: escalate instead
             # of re-dispatching. A reject moves the audit back to owed, so
             # the next entry re-dispatches it once with the corrective
-            # feedback; a modify clears the marker, so the edited report is
-            # judged from scratch.
+            # feedback; a modify marks it edited for a judgement of the
+            # human's edit.
             _mark_g4_redispatch(state, chapter, task.skill, "spent")
             _g4_escalations.append((_step, list(_hard)))
             continue

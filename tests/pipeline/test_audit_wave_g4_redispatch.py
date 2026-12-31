@@ -7,13 +7,14 @@ budget. A FAIL of that re-dispatch escalates through the serial step's path;
 the escalation's resolution then branches three ways (spec #12): an approve
 accepts the failing report — the audit is marked accepted, the gate manifest
 and the wave's summary disclose the human acceptance, and the next entry moves
-the cursor past the wave; a reject re-arms the corrective redo (owed, fresh
-budget) with or without new feedback; a modify clears the marker so the edited
-report is judged from scratch. A serial step's escalation — no wave source —
-keeps its disposition unchanged. A WARN on the re-dispatch accepts the report
-and settles it. PASS, WARN, the genre circle and the boundary circle keep
-their behaviour: a verdict other than PASS is disclosed and the cursor moves
-on.
+the cursor past the wave, dispatching nothing over the accepted report whatever
+its products say; a reject re-arms the corrective redo (owed, fresh budget)
+with or without new feedback; a modify marks the audit edited so the edited
+report is judged where it stands, dispatched over no more. A serial step's
+escalation — no wave source — keeps its disposition unchanged. A WARN on the
+re-dispatch accepts the report and settles it. PASS, WARN, the genre circle
+and the boundary circle keep their behaviour: a verdict other than PASS is
+disclosed and the cursor moves on.
 """
 
 from __future__ import annotations
@@ -632,11 +633,11 @@ def test_reject_without_feedback_re_arms_the_corrective_redispatch_with_the_exis
 def test_modify_hands_the_report_back_for_a_fresh_judgement_without_redispatching_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Modifying the wave's escalation clears the marker (spec #12): the next
-    entry dispatches nothing — the human-edited report is judged as it
-    stands, never overwritten by a re-dispatch — and a PASS closes the wave
-    with the cursor past it. The marker is the modify's only clearing: the
-    corrective feedback in the key survives untouched.
+    """Modifying the wave's escalation marks the audit edited (spec #12): the
+    next entry dispatches nothing — the human-edited report is judged as it
+    stands, never overwritten by a re-dispatch — and a PASS settles the edit
+    (marker cleared) and closes the wave with the cursor past it. The marker
+    is the modify's own: the corrective feedback in the key survives untouched.
     """
     project = _project(tmp_path)
     _land_core_circle(project, LEADER)
@@ -647,7 +648,7 @@ def test_modify_hands_the_report_back_for_a_fresh_judgement_without_redispatchin
     modified = _review(project, second.state, "modify")
 
     audit_results = modified.chapter_loop.chapter_states[str(LEADER)].audit_results
-    assert not any(k.startswith("g4_redispatch_") for k in audit_results)
+    assert audit_results.get("g4_redispatch_edited") == [CRAFT]
     assert _CRAFT_ITEM in (modified.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
 
     third = _enter_wave(
@@ -658,24 +659,25 @@ def test_modify_hands_the_report_back_for_a_fresh_judgement_without_redispatchin
     assert third.escalations.calls == []
     assert third.checkpoint is CheckpointType.NONE
     assert third.state.chapter_loop.step_index > LAST_AUDIT
+    settled = third.state.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert not any(k.startswith("g4_redispatch_") for k in settled)
 
 
 def test_modify_on_a_report_that_still_fails_owes_its_corrective_redispatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The edited report fails the fresh gate judgement too: the FAIL is a
-    first verdict again (no marker), so the audit owes its corrective
-    re-dispatch — the cursor stays on the wave, no escalation.
+    first verdict again (the edit's marker is spent by its own judgement), so
+    the audit owes its corrective re-dispatch — the cursor stays on the wave,
+    no escalation.
     """
     project = _project(tmp_path)
     _land_core_circle(project, LEADER)
     first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
     second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail()]}))
     modified = _review(project, second.state, "modify")
-    assert not any(
-        k.startswith("g4_redispatch_")
-        for k in modified.chapter_loop.chapter_states[str(LEADER)].audit_results
-    )
+    audit_results = modified.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_edited") == [CRAFT]
 
     third = _enter_wave(
         project, monkeypatch, chapter=LEADER, state=modified, gate=_Gate({CRAFT: [_fail()]})
@@ -687,6 +689,86 @@ def test_modify_on_a_report_that_still_fails_owes_its_corrective_redispatch(
     assert third.state.chapter_loop.step_index == FIRST_AUDIT
     audit_results = third.state.chapter_loop.chapter_states[str(LEADER)].audit_results
     assert audit_results.get("g4_redispatch_owed") == [CRAFT]
+
+
+def test_approve_with_an_invalid_product_on_disk_still_never_redispatches_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real gate's production FAIL form — a craft report under the generic
+    gate's floor is no valid product, and the completion filter judges a
+    completed audit by its products. Not one the human accepted: the accepted
+    phase dispatches nothing, whatever its products say (spec #12). The
+    accepted report survives verbatim, the entry discloses the acceptance and
+    moves the cursor past the wave, and the summary names the acceptance.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER, gate_clean=True)
+    rel = chapter_output_paths(LEADER, CRAFT)[0]
+    (project / rel).write_text(SHORT_REPORT, encoding="utf-8")
+    reports = {CRAFT: SHORT_REPORT}
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True, reports=reports)
+    second = _reenter(tmp_path, monkeypatch, previous=first, real_gate=True, reports=reports)
+    assert second.checkpoint is CheckpointType.ESCALATION
+    assert second.state.pending_checkpoint.failed_skills == [CRAFT]
+
+    approved = _review(project, second.state, "approve")
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=approved, real_gate=True, reports=reports
+    )
+
+    assert third.wave.skills == []
+    assert (project / rel).read_text(encoding="utf-8") == SHORT_REPORT
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+    summary = (project / "audits" / f"chapter-{LEADER}-review-summary.md").read_text(
+        encoding="utf-8"
+    )
+    assert "G4 FAIL 已由人接受" in summary
+    assert CRAFT in summary
+
+
+def test_modify_with_an_invalid_product_on_disk_judges_the_edit_without_redispatching_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real gate's production FAIL form under a modify: the human's edit is
+    itself under the generic gate's floor — no valid product, which the
+    completion filter used to answer with a re-dispatch that overwrote the
+    edit before any gate judgement. The edited phase holds the dispatch off
+    instead: the entry judges the edit where it stands, the edit survives
+    verbatim, and only the FAIL that judgement itself returned re-arms the
+    corrective redo — one re-dispatch carrying the edit's own must_fix rides
+    the next entry.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER, gate_clean=True)
+    rel = chapter_output_paths(LEADER, CRAFT)[0]
+    (project / rel).write_text(SHORT_REPORT, encoding="utf-8")
+    reports = {CRAFT: SHORT_REPORT}
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True, reports=reports)
+    second = _reenter(tmp_path, monkeypatch, previous=first, real_gate=True, reports=reports)
+    assert second.checkpoint is CheckpointType.ESCALATION
+
+    modified = _review(project, second.state, "modify")
+    audit_results = modified.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_edited") == [CRAFT]
+
+    edited = "略（人改）。\n"
+    (project / rel).write_text(edited, encoding="utf-8")
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=modified, real_gate=True, reports=reports
+    )
+
+    assert third.wave.skills == []
+    assert (project / rel).read_text(encoding="utf-8") == edited
+    assert [skill for skill, _files in third.gate.calls if skill == CRAFT] == [CRAFT]
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index == FIRST_AUDIT
+
+    fourth = _reenter(tmp_path, monkeypatch, previous=third, real_gate=True, reports=reports)
+    assert fourth.wave.skills == [CRAFT]
+    assert "too_short" in fourth.wave.prompt(CRAFT)
 
 
 def test_serial_escalation_disposition_is_unchanged(

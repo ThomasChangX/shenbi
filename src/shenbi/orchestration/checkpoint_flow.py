@@ -1813,12 +1813,15 @@ def review_checkpoint(
                             },
                         )
                 elif decision == ReviewDecision.MODIFY:
-                    # The human edited the reports: hand the audits back for
-                    # a fresh judgement — no marker, so the next wave entry
-                    # runs G4 over the edited report and no re-dispatch rides
-                    # stale feedback over the manual edit.
+                    # The human edited the reports: mark the audits edited —
+                    # the next wave entry judges the report as the human wrote
+                    # it, from scratch, and the completion filter dispatches
+                    # nothing over it meanwhile, so the manual edit reaches
+                    # that judgement no matter what the product judge thinks
+                    # of it (spec #12; a bare clear let a re-dispatch replace
+                    # an edit the gate never saw).
                     for failed_skill in cp.failed_skills:
-                        _mark_g4_redispatch(state, cp.chapter, failed_skill, None)
+                        _mark_g4_redispatch(state, cp.chapter, failed_skill, "edited")
 
             # G4: On modify, queue re-dispatches for derived truth files
             # (spec section 9.2: truth-sync propagation after human edit).
