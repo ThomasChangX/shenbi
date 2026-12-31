@@ -23,6 +23,9 @@ from shenbi.gates.g4.quote_verbatim import (
     quote_in_chapter,
 )
 from shenbi.gates.shared import strip_narrative_body
+from shenbi.logging import get_logger
+
+log = get_logger(__name__)
 
 POST_GOLDEN_LINE_RE = re.compile(r"^\s*[-*]\s*\[[ xX]\]\s*金句位\s*[：:](.*)$", re.M)
 POST_TAIL_LINE_RE = re.compile(r"^\s*[-*]\s*\[[ xX]\]\s*章尾张力（G4\.cd 口径）\s*[：:](.*)$", re.M)
@@ -168,51 +171,64 @@ def _balance_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
 def _ledger_value_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
     from shenbi.text.voice_lexicon import currency_amount_pattern
 
-    return re.compile(r"余[额]?\s*(?P<amount>" + currency_amount_pattern(units) + r")")
+    # 结构化声明走 loose 分守卫（评审 F3）——「余额九十分」这类合法分位
+    # 金额可读；散文同形词拦截只在 _balance_re/_sentence_values_re 的
+    # strict_prose 档生效。
+    return re.compile(
+        r"余[额]?\s*(?P<amount>" + currency_amount_pattern(units, strict_prose=False) + r")"
+    )
 
 
 def parse_ledger_current_value(
     ledger_text: str, currency_units: Sequence[str] | None = None
-) -> int | None:
+) -> int | float | None:
     """Last matching value row of truth/particle_ledger.md (Chinese-digit).
 
     Real form (r5-C1 replay): ``| 第 36 章 | 余额一百零三文 | 未动 | …`` —
     余额-prefixed; bare-余 forms exist at multiple history rows, the LAST
     hit wins (tail rows may be out of chronological order); 无/未动 rows
-    with no value form never match.
+    with no value form never match. Values come back in the same scale as
+    :func:`shenbi.text.voice_lexicon.parse_currency_amount` (十进制折算到
+    元、非十进制单位保面值)——与正文侧同标比较（评审 F1）。
     """
     from shenbi.text.voice_lexicon import parse_currency_amount
 
-    value: int | None = None
+    value: int | float | None = None
     for m in _ledger_value_re(currency_units).finditer(ledger_text):
         amount = parse_currency_amount(m.group("amount"), currency_units)
         if amount is not None:
-            value = int(amount)
+            value = amount
     return value
 
 
 def _spend_line_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
     from shenbi.text.voice_lexicon import currency_amount_pattern
 
-    return re.compile(r"支出[|｜]\s*(?P<amount>" + currency_amount_pattern(units) + r")")
+    return re.compile(
+        r"支出[|｜]\s*(?P<amount>" + currency_amount_pattern(units, strict_prose=False) + r")"
+    )
 
 
-def parse_spend_events(memo_text: str, currency_units: Sequence[str] | None = None) -> list[int]:
+def parse_spend_events(
+    memo_text: str, currency_units: Sequence[str] | None = None
+) -> list[int | float]:
     """Spend amounts from plan ``- 事件: 支出|N文|…`` segments (spec #83 T6).
 
     Line-anchored AND mid-line scans (ch4 compound ``收入|…｜支出|六文|…``);
-    无/零文 yield nothing (0 never exempts).
+    无/零文 yield nothing (0 never exempts). Values are in the
+    :func:`shenbi.text.voice_lexicon.parse_currency_amount` scale (十进制
+    折算到元、非十进制保面值).
     """
     from shenbi.text.voice_lexicon import parse_currency_amount
 
-    out: list[int] = []
+    out: list[int | float] = []
     for m in _spend_line_re(currency_units).finditer(memo_text):
         raw = m.group("amount")
         if raw in ("无", "零", "0"):
             continue
         amount = parse_currency_amount(raw, currency_units)
         if amount:
-            out.append(int(amount))
+            out.append(amount)
     return out
 
 
@@ -238,8 +254,12 @@ def first_scene_span(content: str) -> tuple[int, int] | None:
     return start, end
 
 
-def _cn_amount_loose(raw: str, currency_units: Sequence[str] | None = None) -> float | None:
-    """Parse a matched amount (两/零 numerals, 半 trailing, compound units)."""
+def _cn_amount_loose(raw: str, currency_units: Sequence[str] | None = None) -> int | float | None:
+    """Parse a matched amount (两/零 numerals, 半 trailing, compound units).
+
+    Direct-parse scale: 十进制折算到元、非十进制单位保面值（评审 F1）——
+    与账本侧 parse_ledger_current_value 同标。
+    """
     from shenbi.text.voice_lexicon import parse_currency_amount
 
     return parse_currency_amount(raw, currency_units)
@@ -264,6 +284,15 @@ def _paragraph_at(content: str, pos: int) -> str:
     return content[start:] if end == -1 else content[start:end]
 
 
+#: 十进制折算到元后的算术容差（评审 W2）：0.85−0.15 这类浮点减法会留
+#: 1e-16 级尾差，等值/配对比较须走容差而不是 ``==``。
+_AMOUNT_EPS = 1e-9
+
+
+def _values_close(a: float, b: float) -> bool:
+    return abs(a - b) <= _AMOUNT_EPS
+
+
 def _derived_from_sentence_items(
     sentence: str, hit_value: float, currency_units: Sequence[str] | None = None
 ) -> bool:
@@ -272,27 +301,31 @@ def _derived_from_sentence_items(
     Price-total sentences (盐十四文，对联纸四文，一共十八文 / 年货十八文+馍四文半
     =二十二文半 / 月俸150 扣98 =52) are itemizations, not balance spoilers:
     pairwise ± derivation (hit==x±y, hit+x==y, x−hit==y) over the paragraph skips the FAIL arm
-    (WARN face keeps it). L-C: pure arithmetic, decidable.
+    (WARN face keeps it). L-C: pure arithmetic, decidable. 元标浮点值走
+    :func:`_values_close` 容差（评审 W2）。
     """
     others: list[float] = []
     for m in _sentence_values_re(currency_units).finditer(sentence):
         val = _cn_amount_loose(m.group("amount"), currency_units)
-        if val is not None and val != hit_value:
+        if val is not None and not _values_close(val, hit_value):
             others.append(val)
     for i, x in enumerate(others):
-        if any(hit_value + x == y or x - hit_value == y for y in others[i + 1 :] + others[:i]):
+        if any(
+            _values_close(hit_value + x, y) or _values_close(x - hit_value, y)
+            for y in others[i + 1 :] + others[:i]
+        ):
             return True
         for y in others[i + 1 :]:
-            if hit_value == x + y or hit_value == x - y:
+            if _values_close(hit_value, x + y) or _values_close(hit_value, x - y):
                 return True
     return False
 
 
 def check_balance_value_drift(
     content: str,
-    ledger_value: int | None,
+    ledger_value: int | float | None,
     *,
-    spend_events: list[int] | None = None,
+    spend_events: Sequence[int | float] | None = None,
     currency_units: Sequence[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Balance anchor (spec #83 T6): FAIL arm = first-scene first occurrence
@@ -301,10 +334,15 @@ def check_balance_value_drift(
     a declared spend (ch23 post-payment deep occurrence exempt; ch1
     multi-timepoint progression warns). Dual-surface: raw content, META
     regions positionally excluded, scene span in the same coordinates.
+    Both sides read in the parse scale (十进制折算到元、非十进制保面值，
+    评审 F1)——跨量纲同值两写（正文「十分」vs 账本「余额一角」）不再铸假
+    FAIL。
     """
     from shenbi.gates.g4.quote_verbatim import meta_regions
 
     if ledger_value is None:
+        # 账本金额读不出（评审 F3 可观测性）：整条检查跳过不再是静默行为
+        log.debug("balance_anchor_skipped_no_ledger_value")
         return [], []
     meta_spans: list[tuple[int, int]] = [(rs, re_) for _r, rs, re_ in meta_regions(content)]
     scene = first_scene_span(content)
@@ -325,9 +363,9 @@ def check_balance_value_drift(
     _derived = _derived_from_sentence_items(
         _paragraph_at(content, first_start), float(first_value), currency_units
     )
-    if in_first_scene and first_value != ledger_value and not _derived:
+    if in_first_scene and not _values_close(first_value, ledger_value) and not _derived:
         fails.append(
-            f"cd.balance_value_drift:章首首现余额 {first_value:g} ≠ ledger 现值 {ledger_value}"
+            f"cd.balance_value_drift:章首首现余额 {first_value:g} ≠ ledger 现值 {ledger_value:g}"
             "——时序泄漏（章首不应携带本章结算后值；修复者: drafting）"
         )
     spent = spend_events or []
@@ -336,12 +374,12 @@ def check_balance_value_drift(
     # 时首现归 WARN 面——全部命中入迭代
     _warn_hits = hits[1:] if in_first_scene else hits
     for _start, value in _warn_hits:
-        if value == ledger_value:
+        if _values_close(value, ledger_value):
             continue
-        if (ledger_value - value) in spent:
+        if any(_values_close(ledger_value - value, s) for s in spent):
             continue  # declared spend covers the drop (signed: income never exempts)
         warns.append(
-            f"cd.balance_value_drift:余额命中 {value} ≠ 现值 {ledger_value} 且无对应支出声明"
+            f"cd.balance_value_drift:余额命中 {value:g} ≠ 现值 {ledger_value:g} 且无对应支出声明"
             "——异值余额供人工裁决"
         )
     return fails, warns

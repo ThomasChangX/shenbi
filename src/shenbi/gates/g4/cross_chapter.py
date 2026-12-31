@@ -135,9 +135,11 @@ _CN_NUM_VALS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七
 def _event_decl_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
     from shenbi.text.voice_lexicon import currency_amount_pattern
 
+    # 结构化声明走 loose 分守卫（评审 F3）——「支出|十五分|买盐」等分位
+    # 金额可读；散文同形词拦截只在 strict_prose=True 的散文扫描档生效。
     return re.compile(
         r"^-\s*事件[：:]\s*(收入|支出)\|\s*(?P<amount>"
-        + currency_amount_pattern(units)
+        + currency_amount_pattern(units, strict_prose=False)
         + r")\|\s*(.+?)\s*$",
         re.MULTILINE,
     )
@@ -147,7 +149,9 @@ def _balance_decl_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
     from shenbi.text.voice_lexicon import currency_amount_pattern
 
     return re.compile(
-        r"^-\s*余额[：:]\s*(?P<amount>" + currency_amount_pattern(units) + r")\s*$",
+        r"^-\s*余额[：:]\s*(?P<amount>"
+        + currency_amount_pattern(units, strict_prose=False)
+        + r")\s*$",
         re.MULTILINE,
     )
 
@@ -700,7 +704,11 @@ def check_cross_chapter(
     memo_text = memo_path.read_text(encoding="utf-8") if memo_path and memo_path.is_file() else ""
     whitelist, reserved = load_name_registry(ctx.registry_dir)
     whitelist = whitelist if ctx.registry_dir else ctx.name_whitelist
-    from shenbi.text.voice_lexicon import currency_amount_canonical, load_domain_lexicon
+    from shenbi.text.voice_lexicon import (
+        currency_amount_canonical,
+        currency_amount_canonical_with_level,
+        load_domain_lexicon,
+    )
 
     _currency_units = load_domain_lexicon(ctx.project_dir).currency_units
 
@@ -928,15 +936,23 @@ def check_cross_chapter(
     if prev_bal is None:
         prev_bal = _bal_re.search(prev_text)
     if cur_bal and prev_bal:
-        # 量纲统一（评审 I2）：复合金额合并值落在尾单位量纲（八角五分 → 85 分
-        # 标）而单单位保面值（九角 → 9 角标），两种标不能直接相减——十进制
-        # 层级（元/圆/块、角/毛、分、厘、毫）折算到元后比较，非十进制单位
-        # （文/两/灵石…）保面值并按单位标比较；标不同视为不可比（跳过）。
-        cur_canon = currency_amount_canonical(cur_bal.group("amount"), _currency_units)
-        prev_canon = currency_amount_canonical(prev_bal.group("amount"), _currency_units)
+        # 量纲统一（评审 I2/F1）：复合金额合并值落在尾单位量纲（八角五分 →
+        # 85 分标）而单单位保面值（九角 → 9 角标），两种标不能直接相减——
+        # 十进制层级（元/圆/块、角/毛、分、厘、毫）折算到元后比较，非十进制
+        # 单位（文/两/灵石…）保面值并按单位标比较；标不同视为不可比（跳过）。
+        # 跳变阈值随参与比较的最粗量纲折算（评审 F2）：取两侧最粗十进制单位
+        # 层级的较小者，阈值=该量纲 10 个面值单位折算到元（元标 10 元、角标
+        # 1 元、分标 0.1 元…）；非十进制保持 10 个面值单位。
+        cur_canon = currency_amount_canonical_with_level(cur_bal.group("amount"), _currency_units)
+        prev_canon = currency_amount_canonical_with_level(prev_bal.group("amount"), _currency_units)
         if cur_canon is not None and prev_canon is not None and cur_canon[0] == prev_canon[0]:
+            if cur_canon[2] is not None and prev_canon[2] is not None:
+                base_level = min(cur_canon[2], prev_canon[2])
+                jump_threshold = round(10.0 * (10**-base_level), 6)
+            else:
+                jump_threshold = 10
             delta = cur_canon[1] - prev_canon[1]
-            if abs(delta) >= 10:
+            if abs(delta) >= jump_threshold:
                 events = _evt_re.findall(memo_text)
                 if not events:
                     issues.append(
@@ -947,15 +963,15 @@ def check_cross_chapter(
                         )
                     )
                 else:
-                    # 对账：声明事件净额须覆盖跳变（容差 max(10, 20%)——散文允许
-                    # 未声明的小额流动）；方向相反或量级悬殊 = 假声明。事件逐条
-                    # 折算到同一标，标不同的（混合量纲）不计入净额。
+                    # 对账：声明事件净额须覆盖跳变（容差 max(跳变阈值, 20%)——
+                    # 散文允许未声明的小额流动）；方向相反或量级悬殊 = 假声明。
+                    # 事件逐条折算到同一标，标不同的（混合量纲）不计入净额。
                     net: float = 0.0
                     for kind, amt, _src in events:
                         ev_canon = currency_amount_canonical(amt, _currency_units)
                         if ev_canon is not None and ev_canon[0] == cur_canon[0]:
                             net += ev_canon[1] if kind == "收入" else -ev_canon[1]
-                    if abs(delta - net) > max(10, abs(delta) * 0.2):
+                    if abs(delta - net) > max(jump_threshold, abs(delta) * 0.2):
                         issues.append(
                             (
                                 "balance_jump",
