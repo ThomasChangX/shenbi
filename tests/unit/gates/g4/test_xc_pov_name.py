@@ -40,7 +40,7 @@ def test_wound2_lamp_binding_fixture() -> None:
         FIX / "chapters" / "chapter-4.md",
         FIX / "chapters" / "chapter-3.md",
         None,
-        CrossChapterContext(),
+        CrossChapterContext(project_dir=FIX, registry_dir=FIX / "truth"),
     )
     assert any("称谓违例" in det and "灯" in det for _cid, det in issues)
 
@@ -67,6 +67,9 @@ def test_clean_adjacent_no_false_positive() -> None:
             "他抬起头。临把灯芯拨亮了一点。他转身出去。", encoding="utf-8"
         )
         issues = check_cross_chapter(
-            d / "chapter-2.md", d / "chapter-1.md", None, CrossChapterContext()
+            d / "chapter-2.md",
+            d / "chapter-1.md",
+            None,
+            CrossChapterContext(name_whitelist=("临", "他")),
         )
         assert issues == []

@@ -26,14 +26,16 @@ def test_token_buckets_segment_and_disambiguate() -> None:
     prot = _card_name(
         (FIX / "characters" / "protagonist.md").read_text(encoding="utf-8"), "protagonist"
     )
-    b = voice_token_buckets(cards, prot)
+    from shenbi.text.voice_lexicon import ACCOUNTING_VERBS
+
+    verbs = ("折旧", "入账", "对账")
+    b = voice_token_buckets(cards, prot, verbs)
     assert len(b) >= 5  # ≥5 marker cards (len<5 hard-FAIL guard upstream)
     # catchphrase 切段（全句精确匹配漏标点变体——「灯在人在。路通行通。」→ 灯在人在/路通行通）
     assert any("灯在人在" in toks for toks in b.values())
-    # protagonist 桶含账房动词族
-    from shenbi.text.voice_lexicon import ACCOUNTING_VERBS
-
-    assert any(v in b[prot] for v in ACCOUNTING_VERBS[:3])
+    # protagonist 桶含配置的声口动词族（默认中性空集）
+    assert any(v in b[prot] for v in verbs)
+    assert ACCOUNTING_VERBS == ()
     # 全局去歧：无任何 token 属多卡（共享 token 弃）
     all_toks = [t for toks in b.values() for t in toks]
     assert len(all_toks) == len(set(all_toks))

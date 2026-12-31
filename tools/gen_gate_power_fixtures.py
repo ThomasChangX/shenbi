@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date
 from pathlib import Path
 
@@ -22,7 +22,7 @@ from shenbi.gates.g4.chapter_drafting import (
     _text_fingerprint,  # 门指纹单源复用（测量面=执法面，C3）
 )
 from shenbi.gates.shared import strip_scene_markers
-from shenbi.text.voice_lexicon import ACCOUNTING_VERBS  # voice_stripped 三类灭（spec #118 T1）
+from shenbi.text.voice_lexicon import load_domain_lexicon  # voice_stripped 三类灭（spec #118 T1）
 from tools.gate_power_replay import (
     narrative_window,  # 同目录工具互引（E402 豁免 sys.path 修改）
 )
@@ -219,16 +219,16 @@ def pre_removed(text: str) -> str:
     return _drop_meta_block(text, "## PRE_WRITE_CHECK")
 
 
-def voice_stripped(text: str) -> str:
-    """口癖→中性语＋账房动词/自嘲反问中和 → signals=0（spec #118 T1 改钉）.
+def voice_stripped(text: str, voice_verbs: Iterable[str] = ()) -> str:
+    """口癖→中性语＋配置声口动词/自嘲反问中和 → signals=0（spec #118 T1 改钉）.
 
-    仅灭口癖留 signals=1（账房动词残存，如「利息」）——两级化后 1≥presence_min
-    不 FAIL；须三类全灭保 test_voice_stripped_fails_voice_density_gate 的
-    must_fix 断言（0<1，原 FAIL 方向保留 C1）。
+    仅灭口癖留 signals=1（声口动词残存）——两级化后 1≥presence_min 不 FAIL；
+    须三类全灭保 test_voice_stripped_fails_voice_density_gate 的 must_fix 断言
+    （0<1，原 FAIL 方向保留 C1）。``voice_verbs`` 来自 domain_lexicon。
     """
     for phrase, neutral in _VOICE_NEUTRAL:
         text = text.replace(phrase, neutral)
-    for verb in ACCOUNTING_VERBS:
+    for verb in voice_verbs:
         text = text.replace(verb, "记下")
     # 自嘲反问收尾中和——有意取窄面（吧？/呢？ 全角收束形；_SELF_MOCK_RE 的
     # 不成？/得了？/半角 ? 形不中和：源漂移引入残余自嘲信号会让 FAIL 面红测
@@ -407,6 +407,13 @@ def main() -> int:
         if args.donor is None:
             parser.error("--donor required for content_duplicated")
         mutated = content_duplicated(src, args.donor.read_text(encoding="utf-8"))
+    elif args.mutation == "voice_stripped":
+        resolved = args.source.resolve()
+        project_dir = next(
+            (p.parent for p in resolved.parents if (p / "genre-config.json").is_file()),
+            resolved.parent,
+        )
+        mutated = voice_stripped(src, load_domain_lexicon(project_dir).voice_verbs)
     else:
         mutated = MUTATIONS[args.mutation](src)
     note = (

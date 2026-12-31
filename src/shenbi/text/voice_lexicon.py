@@ -4,65 +4,95 @@ Consumed by G4.cd (chapter density), tools/lint_voice_meme.py (chapter/volume
 modes) — one definition, no drift. Deterministic closed sets only; counting
 is exact-string / regex over the stripped chapter body (G2 snapshot-exempt
 domain), never LLM-judged.
+
+06 号票：题材专属词表不再硬编码在框架代码里，统一由 genre-config.json 的
+可选 ``domain_lexicon`` 块提供；模块级默认常量为中性空集，经
+:func:`load_domain_lexicon` 读取项目配置。
 """
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Sequence
+from pathlib import Path
 
+from pydantic import ValidationError
+
+from shenbi.contracts.skills.genre_config import DomainLexiconConfig
+from shenbi.logging import get_logger
+from shenbi.text.cjk import CJK_CHAR_CLASS
 from shenbi.truth_format import split_frontmatter
 
-#: 账房动词族（封闭多字形集）。单字排除：裸「记」在旧九章每章 8-26 次，
-#: 计入即证伪密度基线（#76 plan R1 审查实测）；集合变更须 bump 版本注释。
-#: v1 (2026-10-26, spec #76): 折旧/入账/对账/盘点/结余/亏空/利息/挂账/冲销/清账/翻账/结清
-ACCOUNTING_VERBS: tuple[str, ...] = (
-    "折旧",
-    "入账",
-    "对账",
-    "盘点",
-    "结余",
-    "亏空",
-    "利息",
-    "挂账",
-    "冲销",
-    "清账",
-    "翻账",
-    "结清",
-)
+log = get_logger(__name__)
+
+#: 账房动词族（封闭多字形集）——中性默认空集，由 domain_lexicon.voice_verbs 提供。
+#: 单字排除：每项长度须 ≥2（schema validator 同源校验）。
+ACCOUNTING_VERBS: tuple[str, ...] = ()
 
 #: 自嘲式反问收尾句式（protagonist voice_profile 形态——反问+自答/吧呢收束）。
 #: 密度下限缺省（genre-config 缺席时消费端回退——validator 不代入，无副作用）。
 DEFAULT_VOICE_DENSITY_MIN = 2
 
 #: 声口在场性 hard 臂缺省（spec #118 T1 裁定 B 两级拆分：在场 ≥1 hard——三类
-#: 信号（口癖精确串/账房动词任一/自嘲反问）任一在场即过，absent＝三类全零才
+#: 信号（口癖精确串/声口动词任一/自嘲反问）任一在场即过，absent＝三类全零才
 #: FAIL）。genre-config 覆盖键 voice_density_min.presence_min（validator 域
 #: [1,5]——0 非法，堵逐书清零 hard 臂面）；旧键 min_per_chapter 只填密度/WARN
 #: 臂（deprecate）。
 #: v1 (2026-11-20, spec #118): 1（vol1 定标，跨书重跑复核——B5）
 DEFAULT_VOICE_PRESENCE_MIN = 1
 
-#: 喻体域五类封闭词表（spec #77；v1 2026-10-26）。「其他」不入词表——
-#: >70% 其他降级 INFO「词表需扩」。字面记账动词（ACCOUNTING_VERBS）不入
-#: 喻体口径（#76 校准条款：字面用法 vs 比喻句喻体分账）。
-SIMILE_DOMAINS: dict[str, tuple[str, ...]] = {
-    "纸账册": ("纸", "账", "册", "簿", "卷", "页", "契", "帖", "鉴录"),
-    "粮食物": ("米", "面", "饼", "粮", "粟", "谷", "粥", "盐", "糖"),
-    "器物": ("刀", "绳", "布", "锁", "秤", "斗", "壶", "碗", "灯", "哨"),
-    "自然": ("雪", "雨", "风", "河", "井", "土", "灰", "石", "月", "日"),
-    "身体": ("手", "眼", "骨", "血", "心", "喉", "背", "指", "腕", "肩"),
-}
+#: 喻体域词表（domain_lexicon.simile_domains 提供）——中性默认空集。
+#: 「其他」不入词表——>70% 其他降级 INFO「词表需扩」；空词表时消费端跳过指标。
+SIMILE_DOMAINS: dict[str, tuple[str, ...]] = {}
 
-#: 开头动作动词族（书 tic 词表；spec #77 v1）。genre-config seed 可扩。
-OPENING_VERB_FAMILIES: dict[str, tuple[str, ...]] = {
-    "清点": ("清点", "点数", "数了", "数着", "盘点", "清了清"),
-    "数数": ("数到", "数完", "数了三", "数出"),
-    "拆包": ("拆开", "解开", "翻开", "打开"),
-    "量取": ("量了", "称了", "掂了", "比了比"),
-    "翻检": ("翻检", "翻找", "检了", "归置", "收拢"),
-}
+#: 开头动作动词族（domain_lexicon.opening_verb_families 提供）——中性默认空集。
+OPENING_VERB_FAMILIES: dict[str, tuple[str, ...]] = {}
 
 _SELF_MOCK_RE = re.compile(r"[^。！？]{2,24}(吧|呢|不成|得了)[？?]\s*$", re.MULTILINE)
+
+
+def load_domain_lexicon(project_dir: str | Path | None) -> DomainLexiconConfig:
+    """Read ``genre-config.json -> domain_lexicon`` from *project_dir*.
+
+    Missing project, missing file, missing block, unreadable JSON or an
+    invalid block all fall back to the neutral empty :class:`DomainLexiconConfig`
+    (an invalid block is logged as a warning; G4 genre-config reports the error).
+    """
+    if not project_dir:
+        return DomainLexiconConfig()
+    gc = Path(project_dir) / "genre-config.json"
+    if not gc.is_file():
+        return DomainLexiconConfig()
+    try:
+        data = json.loads(gc.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return DomainLexiconConfig()
+    block = data.get("domain_lexicon") if isinstance(data, dict) else None
+    if not isinstance(block, dict):
+        return DomainLexiconConfig()
+    try:
+        return DomainLexiconConfig.model_validate(block)
+    except ValidationError as exc:
+        log.warning(
+            "domain_lexicon_invalid",
+            project_dir=str(project_dir),
+            error=str(exc),
+        )
+        return DomainLexiconConfig()
+
+
+def currency_unit_pattern(units: Sequence[str] | None = None) -> str:
+    """Regex fragment matching the configured currency units.
+
+    Configured units are escaped and matched longest-first. With no configured
+    units the neutral default matches 1-4 generic CJK characters (excluding 半,
+    which the amount patterns capture separately as the half-unit suffix).
+    """
+    cleaned = sorted({u for u in (units or ()) if u}, key=len, reverse=True)
+    if cleaned:
+        return "(?:" + "|".join(re.escape(u) for u in cleaned) + ")"
+    return rf"(?:(?!半){CJK_CHAR_CLASS}){{1,4}}?"
 
 
 def catchphrases_from_card(card_text: str) -> list[str]:
@@ -107,17 +137,23 @@ def catchphrases_from_card(card_text: str) -> list[str]:
     return out
 
 
-def distinct_voice_signals(body: str, catchphrases: list[str] | None = None) -> int:
+def distinct_voice_signals(
+    body: str,
+    catchphrases: list[str] | None = None,
+    voice_verbs: Sequence[str] | None = None,
+) -> int:
     """Count DISTINCT voice signals in a chapter body (each source scores once).
 
-    Signal classes: protagonist catchphrases (exact strings), accounting-verb
-    family (any member present), self-mock rhetorical closing (regex hit).
+    Signal classes: protagonist catchphrases (exact strings), configured
+    voice-verb family (any member present), self-mock rhetorical closing
+    (regex hit). ``voice_verbs`` defaults to the neutral empty tuple.
     """
     signals = 0
     for phrase in catchphrases or []:
         if phrase and phrase in body:
             signals += 1
-    if any(v in body for v in ACCOUNTING_VERBS):
+    verbs = ACCOUNTING_VERBS if voice_verbs is None else tuple(voice_verbs)
+    if any(v in body for v in verbs):
         signals += 1
     if _SELF_MOCK_RE.search(body):
         signals += 1

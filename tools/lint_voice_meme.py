@@ -32,6 +32,7 @@ from shenbi.text.voice_lexicon import (
     DEFAULT_VOICE_DENSITY_MIN,
     catchphrases_from_card,
     distinct_voice_signals,
+    load_domain_lexicon,
 )
 
 _CN = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
@@ -143,7 +144,8 @@ def lint_chapter(project: Path, chapter: int) -> list[str]:
         protagonist = read_character_card(project, pcard)
         if protagonist is not None:
             cps = catchphrases_from_card(protagonist.text)
-    signals = distinct_voice_signals(strip_narrative_body(body), cps)
+    lexicon = load_domain_lexicon(project)
+    signals = distinct_voice_signals(strip_narrative_body(body), cps, lexicon.voice_verbs)
     # spec #118 T1 起 min_per_chapter 语义=密度/WARN 臂（本工具报告密度面——
     # 取键口径不变；在场 hard 臂归门侧 presence_min，非本工具面）。
     vmin = int(

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
 
@@ -19,7 +20,12 @@ from shenbi.cli_utils import echo
 
 from shenbi.gates.shared import SIMILE_MARKERS, strip_narrative_body
 from shenbi.text.cjk import find_quote_spans
-from shenbi.text.voice_lexicon import OPENING_VERB_FAMILIES, SIMILE_DOMAINS
+
+from shenbi.text.voice_lexicon import (
+    OPENING_VERB_FAMILIES,
+    SIMILE_DOMAINS,
+    load_domain_lexicon,
+)
 
 #: 实测定档（spec #77 校准条款；2026-10-26 旧九章对白域实测：
 #: 25.6/23.9/5.0/13.8/20.5/22.5/1.7/18.4/26.0——P50≈20，取 20 保
@@ -74,17 +80,21 @@ def question_density(body: str) -> tuple[float, int]:
     return (marks * 1000 / n_chars, n_chars)
 
 
-def simile_domains(body: str) -> dict[str, int]:
+def simile_domains(body: str, domains: Mapping[str, Sequence[str]] | None = None) -> dict[str, int]:
     """喻体域计数：marker→句内名词窗（至句读标点止，实测形态「像+名词短语+。」）。
 
     词素防误：像 前接 好/影/画/录/想 等复合词素不计（好像/影像类）；
-    似的 为后缀形态——取其前方名词窗。
+    似的 为后缀形态——取其前方名词窗。词表来自 domain_lexicon.simile_domains
+    （缺省中性空集 → 返回空计数，不产生「其他域」误报）。
     """
-    counts: dict[str, int] = dict.fromkeys(SIMILE_DOMAINS, 0)
+    domain_map = SIMILE_DOMAINS if domains is None else domains
+    if not domain_map:
+        return {}
+    counts: dict[str, int] = dict.fromkeys(domain_map, 0)
     counts["其他"] = 0
 
     def _classify(vehicle: str) -> None:
-        for domain, words in SIMILE_DOMAINS.items():
+        for domain, words in domain_map.items():
             if any(w in vehicle for w in words):
                 counts[domain] += 1
                 return
@@ -114,8 +124,11 @@ def simile_domains(body: str) -> dict[str, int]:
     return counts
 
 
-def classify_opener(body: str) -> str | None:
-    """Strip 后首条非对白句的动词族归类。"""
+def classify_opener(body: str, families: Mapping[str, Sequence[str]] | None = None) -> str | None:
+    """Strip 后首条非对白句的动词族归类（词表来自 domain_lexicon）。"""
+    family_map = OPENING_VERB_FAMILIES if families is None else families
+    if not family_map:
+        return None
     text = strip_narrative_body(body)
     for line in text.split("\n"):
         line = line.strip()
@@ -123,7 +136,7 @@ def classify_opener(body: str) -> str | None:
             continue
         if find_quote_spans(line) and line[0] in "「『“":
             continue
-        for family, verbs in OPENING_VERB_FAMILIES.items():
+        for family, verbs in family_map.items():
             if any(v in line[:24] for v in verbs):
                 return family
         return None
@@ -133,6 +146,7 @@ def classify_opener(body: str) -> str | None:
 def fingerprints(project_dir: Path, chapter: int) -> list[str]:
     """近 N 章窗口重算四指标；返回 WARN/INFO 行（不含行首 dash）。"""
     th = _thresholds(project_dir)
+    lexicon = load_domain_lexicon(project_dir)
     chapters_dir = project_dir / "chapters"
     window = [
         (n, chapters_dir / f"chapter-{n}.md")
@@ -162,60 +176,66 @@ def fingerprints(project_dir: Path, chapter: int) -> list[str]:
             f"（{_names}；>{_limit:.0f}/千字）"
         )
 
-    # 2 喻体域集中度：窗口合并样本 ≥5 且单域 >70%
-    merged: dict[str, int] = {}
-    for b in bodies.values():
-        for d, c in simile_domains(b).items():
-            merged[d] = merged.get(d, 0) + c
-    total = sum(c for d, c in merged.items() if d != "其他")
-    if total >= th["simile_min_n"]:
-        for d, c in merged.items():
-            if d == "其他":
-                continue
-            if c / total > th["simile_share"]:
-                rows.append(
-                    f"[style-warn:喻体域] ch{chapter} 比喻同域：{d} {c}/{total}"
-                    f"（>{th['simile_share']:.0%}）"
+    # 2 喻体域集中度：窗口合并样本 ≥5 且单域 >70%（空词表跳过指标）
+    if lexicon.simile_domains:
+        merged: dict[str, int] = {}
+        for b in bodies.values():
+            for d, c in simile_domains(b, lexicon.simile_domains).items():
+                merged[d] = merged.get(d, 0) + c
+        total = sum(c for d, c in merged.items() if d != "其他")
+        if total >= th["simile_min_n"]:
+            for d, c in merged.items():
+                if d == "其他":
+                    continue
+                if c / total > th["simile_share"]:
+                    rows.append(
+                        f"[style-warn:喻体域] ch{chapter} 比喻同域：{d} {c}/{total}"
+                        f"（>{th['simile_share']:.0%}）"
+                    )
+                    break
+        # 其他域样本自身足量且占比过高 → INFO（词表覆盖不足，非同域问题）
+        others = merged.get("其他", 0)
+        if others >= th["simile_min_n"] and others / (total + others) > th["simile_share"]:
+            rows.append(f"[style-info:喻体域] ch{chapter} 其他域占比过高——词表需扩")
+
+    # 3 开头同构 + 4 计数开头频次：词表为空时整体跳过（中性默认零词表）
+    if lexicon.opening_verb_families:
+        # 3 开头同构：窗口内同族连续 ≥N（含本章）
+        families = [
+            classify_opener(b, lexicon.opening_verb_families) for _n, b in sorted(bodies.items())
+        ]
+        last = families[-1]
+        if last is not None:
+            run = 0
+            for f in reversed(families):
+                if f == last:
+                    run += 1
+                else:
+                    break
+            if run >= th["opener_run"]:
+                rows.append(f"[style-warn:开头同构] ch{chapter} 开头模板：{last} 连续{run}章")
+
+        # 4 数数开头频次（派生统计，卷内窗 ≥6 章才计；族名由配置声明）
+        monotonous = set(lexicon.monotonous_opener_families)
+        all_ch = sorted(
+            int(m.group(1))
+            for f in chapters_dir.glob("chapter-*.md")
+            if (m := _CHAPTER_FILE_RE.fullmatch(f.name))
+        )
+        if len(all_ch) >= _OPENER_MIN_CHAPTERS and monotonous:
+            count_openers = 0
+            for n in all_ch:
+                body_n = strip_narrative_body(
+                    (chapters_dir / f"chapter-{n}.md").read_text(encoding="utf-8")
                 )
-                break
-    # 其他域样本自身足量且占比过高 → INFO（词表覆盖不足，非同域问题）
-    others = merged.get("其他", 0)
-    if others >= th["simile_min_n"] and others / (total + others) > th["simile_share"]:
-        rows.append(f"[style-info:喻体域] ch{chapter} 其他域占比过高——词表需扩")
-
-    # 3 开头同构：窗口内同族连续 ≥N（含本章）
-    families = [classify_opener(b) for _n, b in sorted(bodies.items())]
-    last = families[-1]
-    if last is not None:
-        run = 0
-        for f in reversed(families):
-            if f == last:
-                run += 1
-            else:
-                break
-        if run >= th["opener_run"]:
-            rows.append(f"[style-warn:开头同构] ch{chapter} 开头模板：{last} 连续{run}章")
-
-    # 4 数数开头频次（派生统计，卷内窗 ≥6 章才计）
-    all_ch = sorted(
-        int(m.group(1))
-        for f in chapters_dir.glob("chapter-*.md")
-        if (m := _CHAPTER_FILE_RE.fullmatch(f.name))
-    )
-    if len(all_ch) >= _OPENER_MIN_CHAPTERS:
-        count_openers = 0
-        for n in all_ch:
-            body_n = strip_narrative_body(
-                (chapters_dir / f"chapter-{n}.md").read_text(encoding="utf-8")
-            )
-            if classify_opener(body_n) in ("清点", "数数"):
-                count_openers += 1
-        share = count_openers / len(all_ch)
-        if share > th["opener_share"]:
-            rows.append(
-                f"[style-warn:数数开头] ch{chapter} 计数开篇占比 {count_openers}/{len(all_ch)}"
-                f"={share:.0%}>{th['opener_share']:.0%}"
-            )
+                if classify_opener(body_n, lexicon.opening_verb_families) in monotonous:
+                    count_openers += 1
+            share = count_openers / len(all_ch)
+            if share > th["opener_share"]:
+                rows.append(
+                    f"[style-warn:数数开头] ch{chapter} 计数开篇占比 {count_openers}/{len(all_ch)}"
+                    f"={share:.0%}>{th['opener_share']:.0%}"
+                )
     return rows
 
 

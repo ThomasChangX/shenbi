@@ -32,13 +32,15 @@ def test_ledger_parse_fixture_value() -> None:
 
 def test_ch26_opening_balance_mismatch_fails() -> None:
     # ch26:26 章首（场景 1）「纸包里剩一百零三文」≠ check 时点 113 → FAIL 臂红
-    fails, _ = check_balance_value_drift(_text(26), 113)
+    fails, _ = check_balance_value_drift(_text(26), 113, currency_units=("文",))
     assert any("balance_value_drift" in f and "章首" in f for f in fails)
 
 
 def test_spend_exemption_arithmetic() -> None:
     # 轮 6 I2：带符号 ledger−occurrence——ch23 183−143=+40 ∈ {40} 豁免（符号翻转实现即红）
-    fails, warns = check_balance_value_drift(_text(23), 183, spend_events=[40])
+    fails, warns = check_balance_value_drift(
+        _text(23), 183, spend_events=[40], currency_units=("文",)
+    )
     assert fails == []
     assert not any("一百四十三文" in w for w in warns)  # :300 零信号
 
@@ -46,7 +48,7 @@ def test_spend_exemption_arithmetic() -> None:
 def test_ch23_none_state_exactly_one_warn() -> None:
     # 轮 7 I1 定稿：None 态 :300 深位命中（143）合法 WARN 恰一条；:351 POST 两命中
     # 被 META 位置排除（183 消息零出现=排除行为证；>1 条 143=META 排除失效）
-    fails, warns = check_balance_value_drift(_text(23), 183)
+    fails, warns = check_balance_value_drift(_text(23), 183, currency_units=("文",))
     assert fails == []
     assert not any("一百八十三文" in w for w in warns)
     assert len([w for w in warns if "143" in w]) == 1
@@ -54,7 +56,7 @@ def test_ch23_none_state_exactly_one_warn() -> None:
 
 def test_ch1_multi_timepoint_warn_face() -> None:
     # ch1 :37 一共十七文（=17 首现绿）→ :39 剩五十二文（≠17 无支出声明）WARN ≥1
-    fails, warns = check_balance_value_drift(_text(1), 17)
+    fails, warns = check_balance_value_drift(_text(1), 17, currency_units=("文",))
     assert fails == []
     assert any("52" in w for w in warns)
 
@@ -66,7 +68,7 @@ def test_price_sentence_not_anchored() -> None:
 
 def test_deep_first_occurrence_outside_first_scene_green() -> None:
     # ch23 首现 :300 在场景 3（标记 :26/:107/:228）——非首场景不触发 FAIL
-    fails, _ = check_balance_value_drift(_text(23), 183, spend_events=[40])
+    fails, _ = check_balance_value_drift(_text(23), 183, spend_events=[40], currency_units=("文",))
     assert fails == []
 
 
@@ -98,7 +100,7 @@ def test_shadow_registration_rows8_9() -> None:
 
 def test_ling_digit_parses_ch30_healthy_green() -> None:
     # audit-T10 C1 回归钉：ch30:55「余额一百零三文」@现值 103 == 103 → 零 FAIL
-    fails, warns = check_balance_value_drift(_text(30), 103)
+    fails, warns = check_balance_value_drift(_text(30), 103, currency_units=("文",))
     assert fails == []
 
 
@@ -187,3 +189,10 @@ def test_bundle_escalation_list_records_and_file_attribution(tmp_path: Path) -> 
     issues = _balance_bundle_escalation(tmp_path, 1)
     assert issues and "ch1×1" in issues[0] and "ch2×1" in issues[0]
     assert "ch3" not in issues[0]
+
+
+def test_default_currency_unit_matches_generic_chinese_unit() -> None:
+    fails, warns = check_balance_value_drift("袋底剩十两，他收好。", 10)
+    assert fails == [] and warns == []
+    fails2, _ = check_balance_value_drift("袋底剩七银，他收好。", 50)
+    assert fails2  # generic default parses configured-like unit too

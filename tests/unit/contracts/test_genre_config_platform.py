@@ -34,7 +34,7 @@ def _base() -> dict[str, object]:
 
 def test_primary_platform_in_genre_keys() -> None:
     assert "primary_platform" in GENRE_KEYS
-    assert len(GENRE_KEYS) == 12  # spec #73: +market_params
+    assert len(GENRE_KEYS) == 13  # spec #73: +market_params；06 号票: +domain_lexicon
 
 
 def test_optional_key_absent_still_valid() -> None:

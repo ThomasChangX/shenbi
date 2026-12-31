@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import re
 
 from shenbi.gates.g4.quote_verbatim import (
@@ -153,13 +155,27 @@ def check_post_wordcount_precision(content: str, actual_chars: int) -> list[str]
 # 位置排除（quote_verbatim meta_regions 区间法）；场景跨度与匹配共用 raw 坐标系。
 # 不得以 strip_narrative_body 为输入面——其尾部 strip_scene_markers 会剥掉
 # <!--SCENE--> 标记，first_scene_span 恒走无标记退化、FAIL 臂回退全章首现。）
-_BALANCE_RE = re.compile(
-    r"(一共|还剩|只剩|剩下|剩|袋底|余额)[^。]{0,6}?([零一二两三四五六七八九十百千\d]+)文(半?)"
-)  # audit-T10 C1：零入类（一百零三文→3 事故）；I1：半捕获（二十二文半=22.5）
-_LEDGER_VALUE_RE = re.compile(r"余[额]?\s*[零一二两三四五六七八九十百千\d]+\s*文")
+def _balance_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
+    from shenbi.text.voice_lexicon import currency_unit_pattern
+
+    return re.compile(
+        r"(一共|还剩|只剩|剩下|剩|袋底|余额)[^。]{0,6}?([零一二两三四五六七八九十百千\d]+)"
+        + currency_unit_pattern(units)
+        + r"(半?)"
+    )  # audit-T10 C1：零入类（一百零三文→3 事故）；I1：半捕获（二十二文半=22.5）
 
 
-def parse_ledger_current_value(ledger_text: str) -> int | None:
+def _ledger_value_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
+    from shenbi.text.voice_lexicon import currency_unit_pattern
+
+    return re.compile(
+        r"余[额]?\s*[零一二两三四五六七八九十百千\d]+\s*" + currency_unit_pattern(units)
+    )
+
+
+def parse_ledger_current_value(
+    ledger_text: str, currency_units: Sequence[str] | None = None
+) -> int | None:
     """Last matching value row of truth/particle_ledger.md (Chinese-digit).
 
     Real form (r5-C1 replay): ``| 第 36 章 | 余额一百零三文 | 未动 | …`` —
@@ -170,7 +186,7 @@ def parse_ledger_current_value(ledger_text: str) -> int | None:
     from shenbi.gates.g4.cross_chapter import cn_amount
 
     value: int | None = None
-    for m in _LEDGER_VALUE_RE.finditer(ledger_text):
+    for m in _ledger_value_re(currency_units).finditer(ledger_text):
         raw = m.group(0).replace("余额", "").replace("余", "").strip()
         try:
             amount = cn_amount(raw)
@@ -181,10 +197,15 @@ def parse_ledger_current_value(ledger_text: str) -> int | None:
     return value
 
 
-_SPEND_LINE_RE = re.compile(r"支出[|｜]([^|｜\s]+)文")
+def _spend_line_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
+    from shenbi.text.voice_lexicon import currency_unit_pattern
+
+    return re.compile(
+        r"支出[|｜]\s*([零一二两三四五六七八九十百千\d]+)\s*" + currency_unit_pattern(units)
+    )
 
 
-def parse_spend_events(memo_text: str) -> list[int]:
+def parse_spend_events(memo_text: str, currency_units: Sequence[str] | None = None) -> list[int]:
     """Spend amounts from plan ``- 事件: 支出|N文|…`` segments (spec #83 T6).
 
     Line-anchored AND mid-line scans (ch4 compound ``收入|…｜支出|六文|…``);
@@ -193,7 +214,7 @@ def parse_spend_events(memo_text: str) -> list[int]:
     from shenbi.gates.g4.cross_chapter import cn_amount
 
     out: list[int] = []
-    for m in _SPEND_LINE_RE.finditer(memo_text):
+    for m in _spend_line_re(currency_units).finditer(memo_text):
         raw = m.group(1)
         if raw in ("无", "零", "0"):
             continue
@@ -246,7 +267,12 @@ def _cn_amount_loose(raw: str) -> float | None:
     return float(val) + half
 
 
-_SENTENCE_VALUES_RE = re.compile(r"([零一二两三四五六七八九十百千\d]+)文(半?)")
+def _sentence_values_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
+    from shenbi.text.voice_lexicon import currency_unit_pattern
+
+    return re.compile(
+        r"([零一二两三四五六七八九十百千\d]+)" + currency_unit_pattern(units) + r"(半?)"
+    )
 
 
 def _paragraph_at(content: str, pos: int) -> str:
@@ -262,7 +288,9 @@ def _paragraph_at(content: str, pos: int) -> str:
     return content[start:] if end == -1 else content[start:end]
 
 
-def _derived_from_sentence_items(sentence: str, hit_value: float) -> bool:
+def _derived_from_sentence_items(
+    sentence: str, hit_value: float, currency_units: Sequence[str] | None = None
+) -> bool:
     """audit-T10 I1: hit derivable from other N文 values in its own sentence.
 
     Price-total sentences (盐十四文，对联纸四文，一共十八文 / 年货十八文+馍四文半
@@ -271,7 +299,7 @@ def _derived_from_sentence_items(sentence: str, hit_value: float) -> bool:
     (WARN face keeps it). L-C: pure arithmetic, decidable.
     """
     others: list[float] = []
-    for m in _SENTENCE_VALUES_RE.finditer(sentence):
+    for m in _sentence_values_re(currency_units).finditer(sentence):
         val = _cn_amount_loose(m.group(1) + (m.group(2) or ""))
         if val is not None and val != hit_value:
             others.append(val)
@@ -285,7 +313,11 @@ def _derived_from_sentence_items(sentence: str, hit_value: float) -> bool:
 
 
 def check_balance_value_drift(
-    content: str, ledger_value: int | None, *, spend_events: list[int] | None = None
+    content: str,
+    ledger_value: int | None,
+    *,
+    spend_events: list[int] | None = None,
+    currency_units: Sequence[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Balance anchor (spec #83 T6): FAIL arm = first-scene first occurrence
     != ledger (ch26 opening-spoiler pathology); WARN arm = every other hit
@@ -301,7 +333,7 @@ def check_balance_value_drift(
     meta_spans: list[tuple[int, int]] = [(rs, re_) for _r, rs, re_ in meta_regions(content)]
     scene = first_scene_span(content)
     hits: list[tuple[int, float]] = []  # (char_start, value)
-    for m in _BALANCE_RE.finditer(content):
+    for m in _balance_re(currency_units).finditer(content):
         if any(ms <= m.start() < me for ms, me in meta_spans):
             continue  # POST/PRE self-restatements never enter (M9)
         amount = _cn_amount_loose(m.group(2) + (m.group(3) or ""))
@@ -314,7 +346,9 @@ def check_balance_value_drift(
     warns: list[str] = []
     first_start, first_value = hits[0]
     in_first_scene = scene is None or (scene[0] <= first_start < scene[1])
-    _derived = _derived_from_sentence_items(_paragraph_at(content, first_start), float(first_value))
+    _derived = _derived_from_sentence_items(
+        _paragraph_at(content, first_start), float(first_value), currency_units
+    )
     if in_first_scene and first_value != ledger_value and not _derived:
         fails.append(
             f"cd.balance_value_drift:章首首现余额 {first_value:g} ≠ ledger 现值 {ledger_value}"

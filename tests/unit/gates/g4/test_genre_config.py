@@ -174,6 +174,7 @@ def test_keyset_authority_is_ownership() -> None:
         "chapter_word",
         "primary_platform",  # spec #72: optional platform key
         "market_params",  # spec #73: optional market-parameter block
+        "domain_lexicon",  # 06: optional domain lexicon block
     }
 
 

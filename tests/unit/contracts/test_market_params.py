@@ -20,9 +20,9 @@ _FULL = {
 }
 
 
-def test_genre_keys_twelve() -> None:
+def test_genre_keys_thirteen() -> None:
     assert "market_params" in GENRE_KEYS
-    assert len(GENRE_KEYS) == 12
+    assert len(GENRE_KEYS) == 13
 
 
 def test_absent_block_passes() -> None:

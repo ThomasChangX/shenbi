@@ -105,7 +105,7 @@ def test_absent_prev_type_skips(tmp_path: Path) -> None:
 
 
 def test_ending_diversity_warn_ledger_form(tmp_path: Path) -> None:
-    """账目形态 first: 末段 ≥2 数字串的数钱收尾连续 3 章 → WARN (checks, not must_fix)."""
+    """数字收束 first: 末段 ≥2 数字串的数钱收尾连续 3 章 → WARN (checks, not must_fix)."""
     ledger_ch = "# 第38章\n<!--SCENE-->\n他把账翻开。工钱 87 文，还剩 103 文。他把两笔都记下。\n"
     (tmp_path / "plans").mkdir()
     (tmp_path / "chapters").mkdir()
@@ -156,12 +156,12 @@ def test_ending_archetype_ignores_meta_tail() -> None:
 
 
 def test_ending_archetype_ledger_prose_survives_meta_tail() -> None:
-    """Discriminating pair: 账目形态 must fire on PROSE ledger digits even when
+    """Discriminating pair: 数字收束 must fire on PROSE ledger digits even when
     a META block follows, and must not fire on prose digits + META-only digits.
     """
     from shenbi.gates.g4.chapter_drafting import ending_archetype_of
 
     ledger = "他把账翻开。工钱 87 文，还剩 103 文。他把两笔都记下。\n"
     meta_tail = "<!--META-BEGIN-->\n- [ ] 正文字数: 3625 字，场景 2 个\n<!--META-END-->\n"
-    assert ending_archetype_of(ledger + meta_tail) == "账目形态"  # prose digits fire
+    assert ending_archetype_of(ledger + meta_tail) == "数字收束"  # prose digits fire
     assert ending_archetype_of("他望着河面出神，很久没说话。\n" + meta_tail) is None

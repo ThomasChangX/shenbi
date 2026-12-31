@@ -60,7 +60,7 @@ def test_wound5_card_gender_org_fixture() -> None:
 
 
 def test_card_attributes_parsed() -> None:
-    cards = load_card_attributes(FIX / "characters" / "major")
+    cards = load_card_attributes(FIX / "characters" / "major", FIX)
     # keyed by the card's name: frontmatter (the prose name), not the stem
     assert "小满" in cards
     assert cards["小满"]["性别代词"] == "他"

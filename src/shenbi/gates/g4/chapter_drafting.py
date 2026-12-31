@@ -3,6 +3,7 @@
 from __future__ import annotations
 from shenbi.truth_format import find_hook_ids  # spec #85 T5
 from shenbi.status import GateStatus
+from collections.abc import Mapping, Sequence
 from typing import Any
 import math
 import re
@@ -11,11 +12,11 @@ from pathlib import Path
 
 from shenbi.pipeline.truth_index import read_character_card
 from shenbi.text.voice_lexicon import (
-    ACCOUNTING_VERBS,
     DEFAULT_VOICE_DENSITY_MIN,
     DEFAULT_VOICE_PRESENCE_MIN,
     catchphrases_from_card,
     distinct_voice_signals,
+    load_domain_lexicon,
 )
 
 from shenbi.gates.shared import (
@@ -260,8 +261,17 @@ def parse_counter_declarations(memo_text: str) -> list[tuple[str, int, int]]:
     return out
 
 
+#: 中性默认空表：题材计数锚词由 genre-config domain_lexicon.counter_anchors 注入。
+_ANCHORED_COUNTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+
+
 def check_counter_reconciliation(
-    text: str, memo_text: str, counters: dict[str, dict[str, int]], *, fp: str = ""
+    text: str,
+    memo_text: str,
+    counters: dict[str, dict[str, int]],
+    *,
+    fp: str = "",
+    counter_anchors: Sequence[Any] | None = None,
 ) -> list[str]:
     """F17/#83 T9 — counter reconciliation: N+M parsing + three FAIL arms.
 
@@ -284,10 +294,22 @@ def check_counter_reconciliation(
         # 两 (colloquial 2) is outside cn_amount's vocabulary — normalize
         return cn_amount("二" + raw[1:] if raw.startswith("两") else raw)
 
-    # 锚词注册（audit 轮 5 I4 定稿：函数内 dict 扩族面；M1 未映射计数器跳 prose 面）
-    _ANCHORED_COUNTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-        "鉴录名数": (("名字",), ("《鉴录》", "鉴录")),
-    }
+    # 锚词注册来自 genre-config domain_lexicon.counter_anchors（中性默认空表；
+    # 未映射计数器跳 prose 面）
+    _anchored_counters: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = dict(
+        _ANCHORED_COUNTERS
+    )
+    for _rule in counter_anchors or ():
+        if isinstance(_rule, Mapping):
+            _name = str(_rule.get("counter", "")).strip()
+            _family = tuple(str(w) for w in (_rule.get("family") or ()))
+            _anchors = tuple(str(w) for w in (_rule.get("anchors") or ()))
+        else:
+            _name = str(getattr(_rule, "counter", "")).strip()
+            _family = tuple(str(w) for w in (getattr(_rule, "family", ()) or ()))
+            _anchors = tuple(str(w) for w in (getattr(_rule, "anchors", ()) or ()))
+        if _name:
+            _anchored_counters[_name] = (_family, _anchors)
     issues: list[str] = []
     decls: dict[str, list[tuple[int, int]]] = {}
     for name, base, delta in parse_counter_declarations(memo_text):
@@ -312,7 +334,7 @@ def check_counter_reconciliation(
                     f" ≠ facts 现值 {facts_val}（check 时点）——计数链断裂"
                     "（修复者: planning+settling 对齐）"
                 )
-        anchored = _ANCHORED_COUNTERS.get(name)
+        anchored = _anchored_counters.get(name)
         if not anchored:
             continue  # no word family mapped — prose faces skip (M1)
         family, anchors = anchored
@@ -537,17 +559,33 @@ def _load_protagonist_names(project_dir: str) -> list[str]:
     return names
 
 
-def ending_archetype_of(text: str) -> str | None:
+def ending_archetype_of(text: str, ending_archetypes: Sequence[Any] | None = None) -> str | None:
     """Closing-archetype classifier (spec #82 T4, shared by the rotation
     sentinel and the audit-context ending-history producer).
 
     The closing window is prose-based: callers feed raw chapter files whose
     tails are META POST self-check blocks (digit-heavy word-count lines) —
-    classifying the raw tail called every real chapter 账目形态 (PR #263).
+    classifying the raw tail called every real chapter 数字收束 (PR #263).
+    Configured ``domain_lexicon.ending_archetypes`` rules are prepended and
+    checked before the genre-neutral built-ins.
     """
     tail = strip_narrative_body(text)[-220:]
+    for _rule in ending_archetypes or ():
+        if isinstance(_rule, Mapping):
+            _name = str(_rule.get("name", "")).strip()
+            _pattern = str(_rule.get("pattern", ""))
+        else:
+            _name = str(getattr(_rule, "name", "")).strip()
+            _pattern = str(getattr(_rule, "pattern", ""))
+        if not _name or not _pattern:
+            continue
+        try:
+            if re.search(_pattern, tail):
+                return _name
+        except re.error:
+            continue
     if len(re.findall(r"\d+", tail)) >= 2:
-        return "账目形态"
+        return "数字收束"
     if re.search(r"呢？\s*$", tail, re.M):
         return "呢？自嘲"
     if re.search(r"他在心里.{0,12}一遍", tail):
@@ -587,7 +625,7 @@ def _spec82_hook_rotation(
     seed's 「轮换使用，连续两章不得同型」 (outline-example.md:1178), previously
     unenforced. Absent labels (pre-v4 chapters) skip; no history skips.
     Ending diversity (WARN): closing-archetype pattern firing three chapters
-    in a row — 账目形态 first (>=2 digit runs in the closing window).
+    in a row — 数字收束 first (>=2 digit runs in the closing window).
     """
     from shenbi.gates.g4.chapter_planning import declared_history
 
@@ -595,6 +633,8 @@ def _spec82_hook_rotation(
     if n is None or not project_dir:
         return
     hist = declared_history(project_dir)
+    _lexicon = load_domain_lexicon(project_dir)
+    _ending_rules = _lexicon.ending_archetypes
 
     cur: str | None = None
     if memo_text is not None:
@@ -611,9 +651,11 @@ def _spec82_hook_rotation(
     for k in (n - 2, n - 1):
         chp = Path(project_dir) / "chapters" / f"chapter-{k}.md"
         archetypes.append(
-            ending_archetype_of(chp.read_text(encoding="utf-8")) if chp.is_file() else None
+            ending_archetype_of(chp.read_text(encoding="utf-8"), _ending_rules)
+            if chp.is_file()
+            else None
         )
-    cur_arch = ending_archetype_of(content)
+    cur_arch = ending_archetype_of(content, _ending_rules)
     archetypes.append(cur_arch)
     if cur_arch is not None and archetypes[0] == cur_arch and archetypes[1] == cur_arch:
         c.append(
@@ -621,7 +663,7 @@ def _spec82_hook_rotation(
                 "id": "G4.cd.ending_diversity",
                 "file": pf_name,
                 "s": GateStatus.WARN,
-                "r": f"连续 3 章「{cur_arch}」同型收尾（收尾多样性哨兵——账目形态第一原型；修复者: drafting）",
+                "r": f"连续 3 章「{cur_arch}」同型收尾（收尾多样性哨兵——数字收束第一原型；修复者: drafting）",
             }
         )
 
@@ -872,10 +914,15 @@ def _check_counters(ctx: CheckContext, c: list[dict[str, Any]], mf: list[str]) -
                 )
             # spec #83 T9: id-first 发射（r5.3 铁律——path-first 形态使
             # check_id() 提取失效、shadow 静默失灵）
+            _lexicon = load_domain_lexicon(ctx.project_dir or ctx.project_root)
             mf.extend(
                 f"G4.{issue}"
                 for issue in check_counter_reconciliation(
-                    ctx.content, ctx.memo_text or "", ctx.counters_facts, fp=ctx.fp
+                    ctx.content,
+                    ctx.memo_text or "",
+                    ctx.counters_facts,
+                    fp=ctx.fp,
+                    counter_anchors=_lexicon.counter_anchors,
                 )
             )
 
@@ -909,10 +956,12 @@ def _check_balance_drift(ctx: CheckContext, c: list[dict[str, Any]], mf: list[st
             parse_spend_events,
         )
 
+        _lexicon_bal = load_domain_lexicon(ctx.project_dir or ctx.project_root)
         _bal_fails, _bal_warns = check_balance_value_drift(
             ctx.content,
-            parse_ledger_current_value(_ledger_text),
-            spend_events=parse_spend_events(ctx.memo_text or ""),
+            parse_ledger_current_value(_ledger_text, _lexicon_bal.currency_units),
+            spend_events=parse_spend_events(ctx.memo_text or "", _lexicon_bal.currency_units),
+            currency_units=_lexicon_bal.currency_units,
         )
         for _bf in _bal_fails:
             _bf_id, _bf_detail = _bf.split(":", 1)
@@ -1497,21 +1546,24 @@ def _check_payoff_density(ctx: CheckContext, c: list[dict[str, Any]], mf: list[s
     if _proj78 is None:
         return
     # payoff 密度窗：window 内 v3 memo 无轴登记 payoff = WARN
-    _pdw = (
-        (read_genre_config(str(ctx.project_dir)) or {})
-        .get("market_params", {})
-        .get("payoff_density", {})
-    )
+    from shenbi.gates.g4.chapter_planning import build_payoff_axis_re
+
+    _cfg78 = read_genre_config(str(ctx.project_dir)) or {}
+    _pdw = _cfg78.get("market_params", {}).get("payoff_density", {})
     _win = int(_pdw.get("window", 3)) if _pdw else 3
+    _axes78 = (_cfg78.get("pacing") or {}).get("payoff_axes")
+    _axis_re78 = build_payoff_axis_re(_axes78)
     _has_axis = False
     if ctx.chapter_no is not None:
         for _k in range(max(1, ctx.chapter_no - _win + 1), ctx.chapter_no + 1):
             _mk = _proj78 / "plans" / f"chapter-{_k}-plan.md"
-            if _mk.is_file() and re.search(
-                r"\*\*payoff 拍\*\*[：:].*轴[（(]?(债|名声|名字数|进度)",
-                _mk.read_text(encoding="utf-8"),
-            ):
-                _has_axis = True
+            if not _mk.is_file():
+                continue
+            for _line in _mk.read_text(encoding="utf-8").splitlines():
+                if "payoff 拍" in _line and _axis_re78.search(_line):
+                    _has_axis = True
+                    break
+            if _has_axis:
                 break
     if not _has_axis:
         c.append(
@@ -1542,7 +1594,8 @@ def _check_voice_density(ctx: CheckContext, c: list[dict[str, Any]], mf: list[st
         # catchphrases instead of raising.
         _card = read_character_card(_card_root, _pcard)
         _cps = catchphrases_from_card(_card.text) if _card is not None else []
-    _signals = distinct_voice_signals(_body, _cps)
+    _lexicon = load_domain_lexicon(ctx.project_dir or ctx.project_root)
+    _signals = distinct_voice_signals(_body, _cps, _lexicon.voice_verbs)
     _vdm = (
         (read_genre_config(ctx.project_dir or str(ctx.pf.parent)) or {})
         .get("market_params", {})
@@ -1576,10 +1629,15 @@ def _check_voice_density(ctx: CheckContext, c: list[dict[str, Any]], mf: list[st
             if _miss
             else "卡口癖已全在场——补其余信号；可计分："
         )
+        _verbs_hint = (
+            f"声口动词任一（如『{'』『'.join(_lexicon.voice_verbs[:3])}』）"
+            if _lexicon.voice_verbs
+            else "声口动词（可在 genre-config domain_lexicon.voice_verbs 配置）"
+        )
         mf.append(
             f"G4.cd.voice_density:{ctx.fp}:{_signals}<{_presence_min} "
             f"(v2 章——声口信号完全缺席；{_cp_part}"
-            f"账房动词任一（如『{'』『'.join(ACCOUNTING_VERBS[:3])}』）"
+            f"{_verbs_hint}"
             f"或自嘲反问收尾（『…吧？』『…呢？』句式）；修复者: drafting)"
         )
         return

@@ -14,34 +14,43 @@ from pathlib import Path
 
 from shenbi.cli_utils import echo
 from shenbi.safe_write import safe_write
+from shenbi.text.voice_lexicon import load_domain_lexicon
 
 
 def seed_name_registry(project_dir: Path) -> Path:
-    """Seed the volume-level name_registry initial value from characters/.
+    """Seed the volume-level name_registry initial value from project data.
 
-    Registers the invariant name rows (登记名 + pronoun whitelist + 禁用名).
-    The 登记名 prefers an explicit ``登记名:`` field on the protagonist card
-    (the #74 项 4 layout); the bootstrap value holds until that lands. An
-    existing registry is never overwritten — rolling updates belong to
-    state-settling.
+    Rows come from the protagonist card (explicit ``登记名:`` field and a
+    ``代词白名单:``/``代词:`` field, else 性别 男/女 → 他/她) and
+    ``genre-config.json -> domain_lexicon.reserved_names`` (禁用名). With
+    neither available the table is written header-only (no hardcoded novel
+    vocabulary). An existing registry is never overwritten — rolling updates
+    belong to state-settling.
     """
-    registered = "临"  # bootstrap (#74 项 4 lands the card field)
+    rows: list[tuple[str, str, str]] = []
     proto = project_dir / "characters" / "protagonist.md"
     if proto.is_file():
-        m = re.search(
-            r"^\s*登记名[：:]\s*(\S{1,4})", proto.read_text(encoding="utf-8"), re.MULTILINE
-        )
+        text = proto.read_text(encoding="utf-8")
+        m = re.search(r"^\s*登记名[：:]\s*(\S{1,4})", text, re.MULTILINE)
         if m:
-            registered = m.group(1)
+            rows.append(("登记名", m.group(1), "全卷一致（#74 项 4）"))
+        pm = re.search(r"^\s*(?:代词白名单|代词)[：:]\s*(\S+)", text, re.MULTILINE)
+        if pm:
+            rows.append(("代词白名单", pm.group(1), "叙述代词"))
+        else:
+            gm = re.search(r"^\s*性别[：:]\s*(男|女)", text, re.MULTILINE)
+            if gm:
+                rows.append(("代词白名单", "他" if gm.group(1) == "男" else "她", "叙述代词"))
+    for name in load_domain_lexicon(project_dir).reserved_names:
+        if name:
+            rows.append(("禁用名", name, "domain_lexicon.reserved_names"))
     lines = [
         "# 主角称谓字典（name_registry）",
         "",
         "| 类别 | 名 | 备注 |",
         "|---|---|---|",
-        f"| 登记名 | {registered} | 全卷一致（#74 项 4） |",
-        "| 代词白名单 | 他 | 叙述代词 |",
-        "| 禁用名 | 灯 | 保留给末世女主（#74 项 3 化名纪律） |",
     ]
+    lines.extend(f"| {cat} | {name} | {note} |" for cat, name, note in rows)
     target = project_dir / "truth" / "name_registry.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():

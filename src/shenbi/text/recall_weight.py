@@ -21,7 +21,9 @@ from shenbi.gates.shared import strip_narrative_body
 from shenbi.pipeline.truth_index import is_character_card, read_character_card
 from shenbi.text.cjk import find_quote_spans
 
-_DEATH_PATTERNS = re.compile(r"(萤死|而死|战死|病故|身死|殁)")
+_DEATH_PATTERNS = re.compile(
+    r"(死在|死于|遇害|身亡|身故|阵亡|陨落|离世|毙命|而死|战死|病故|身死|殁)"
+)
 _DEATH_STATE = re.compile(
     r"已故|已消散|deceased|\bdead\b|已死|身亡|身故|战死|病故|身死|殁", re.IGNORECASE
 )

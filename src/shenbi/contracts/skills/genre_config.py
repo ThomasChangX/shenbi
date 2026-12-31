@@ -8,6 +8,7 @@ Chinese keys are rejected (extra="forbid") so drift fails loud.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from typing import get_args
@@ -22,7 +23,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # spec #72: primary_platform is optional too — legacy/pre-#72 configs and
 # historical fixtures carry no platform declaration; consumers fall back.
 _OPTIONAL_TOP_KEYS = frozenset(
-    {"trope_inventory", "chapter_word", "primary_platform", "market_params"}
+    {
+        "trope_inventory",
+        "chapter_word",
+        "primary_platform",
+        "market_params",
+        "domain_lexicon",
+    }
 )
 _REQUIRED_TOP_KEYS = tuple(sorted(k for k in GENRE_KEYS if k not in _OPTIONAL_TOP_KEYS))
 
@@ -42,6 +49,72 @@ class FatigueWordsConfig(BaseModel):
     replacements: dict[str, list[str]] = Field(default_factory=dict)
 
 
+class CounterAnchorRule(BaseModel):
+    """Per-counter prose-anchor rule (domain_lexicon.counter_anchors entry).
+
+    ``family`` names the prose count-word family (e.g. 名字) and ``anchors``
+    the same-sentence anchor words (e.g. 鉴录) for one counter name.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    counter: str
+    family: list[str] = Field(default_factory=list)
+    anchors: list[str] = Field(default_factory=list)
+
+
+class EndingArchetypeRule(BaseModel):
+    """Custom closing-archetype rule (domain_lexicon.ending_archetypes entry)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    pattern: str
+
+    @field_validator("pattern")
+    @classmethod
+    def _pattern_compiles(cls, v: str) -> str:
+        if not v:
+            raise ValueError("ending_archetypes[].pattern must be non-empty")
+        try:
+            re.compile(v)
+        except re.error as exc:
+            raise ValueError(f"ending_archetypes[].pattern is not a valid regex: {exc}") from exc
+        return v
+
+
+class DomainLexiconConfig(BaseModel):
+    """Optional genre-neutral ``domain_lexicon`` block (snake_case, extra=forbid).
+
+    Carries genre-specific vocabulary formerly hardcoded in framework code.
+    Every field defaults to an empty collection (neutral default).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    voice_verbs: list[str] = Field(default_factory=list)
+    simile_domains: dict[str, list[str]] = Field(default_factory=dict)
+    opening_verb_families: dict[str, list[str]] = Field(default_factory=dict)
+    monotonous_opener_families: list[str] = Field(default_factory=list)
+    counter_anchors: list[CounterAnchorRule] = Field(default_factory=list)
+    ending_archetypes: list[EndingArchetypeRule] = Field(default_factory=list)
+    currency_units: list[str] = Field(default_factory=list)
+    drift_system_terms: list[str] = Field(default_factory=list)
+    drift_pattern_fingerprints: list[str] = Field(default_factory=list)
+    reserved_names: list[str] = Field(default_factory=list)
+    known_orgs: list[str] = Field(default_factory=list)
+
+    @field_validator("voice_verbs")
+    @classmethod
+    def _voice_verbs_min_length(cls, v: list[str]) -> list[str]:
+        for verb in v:
+            if len(verb) < 2:
+                raise ValueError(
+                    f"domain_lexicon.voice_verbs entries must be at least 2 chars, got {verb!r}"
+                )
+        return v
+
+
 class GenreConfig(BaseModel):
     """Validated genre-config.json structure (canonical snake_case, extra=forbid).
 
@@ -54,7 +127,7 @@ class GenreConfig(BaseModel):
     6. audit_dimensions count must be 5-10
     7. Every disabled audit_dimension must have a custom_rules reason
     8. approval.decision is required (no approval = invalid config)
-    9. Top-level keyset = 8 required keys + optional trope_inventory/chapter_word/primary_platform (spec #72)/market_params (spec #73)
+    9. Top-level keyset = 8 required keys + optional trope_inventory/chapter_word/primary_platform (spec #72)/market_params (spec #73)/domain_lexicon
     """
 
     model_config = {"extra": "forbid"}
@@ -64,6 +137,7 @@ class GenreConfig(BaseModel):
     chapter_types: dict[str, Any] = Field(default_factory=dict)
     chapter_word: dict[str, Any] | None = None
     custom_rules: list[dict[str, Any]] = Field(default_factory=list)
+    domain_lexicon: DomainLexiconConfig = Field(default_factory=DomainLexiconConfig)
     fatigue_words: FatigueWordsConfig = Field(default_factory=FatigueWordsConfig)
     pacing: dict[str, Any] = Field(default_factory=dict)
     trope_inventory: dict[str, Any] | None = None
@@ -208,7 +282,7 @@ class GenreConfig(BaseModel):
         for key in data:
             if key not in GENRE_KEYS:
                 raise ValueError(
-                    f"unknown top-level key '{key}' (allowed: 8 required + optional trope_inventory/chapter_word/primary_platform/market_params)"
+                    f"unknown top-level key '{key}' (allowed: 8 required + optional trope_inventory/chapter_word/primary_platform/market_params/domain_lexicon)"
                 )
         missing = [k for k in _REQUIRED_TOP_KEYS if k not in data]
         if missing:

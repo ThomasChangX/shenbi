@@ -19,7 +19,7 @@ def test_intervention_triggers_on_degraded_text():
     the absolute ESCALATE severity tier.
     """
     normal = "林风站在山顶，望着远方。" * 20
-    degraded = "冷在场于第七层深度。冷值7.3，在场度0.89。" * 20
+    degraded = "参数确认：格式串校验，槽位7.3，阈值0.89。" * 20
 
     baseline = compute_linguistic_metrics(normal)
     current = compute_linguistic_metrics(degraded)
@@ -78,7 +78,7 @@ def test_stm_110_escalate_raises_through_check(tmp_path):
     for ch in (1, 2, 3):
         shutil.copy(src / f"chapter-{ch}.md", chapters / f"chapter-{ch}.md")
     (chapters / "chapter-4.md").write_text(
-        "冷在场于第七层深度。冷值7.3，在场度0.89。系统阈值参数格式串。" * 30,
+        "参数确认：格式串校验，槽位7.3，阈值0.89。帧序列。" * 30,
         encoding="utf-8",
     )
     style = tmp_path / "style"

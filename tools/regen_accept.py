@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -327,16 +328,16 @@ _MIN_TOKEN_LEN = 3
 
 
 def voice_token_buckets(
-    cards: list[_Card], protagonist: str | None = None
+    cards: list[_Card],
+    protagonist: str | None = None,
+    voice_verbs: Iterable[str] = (),
 ) -> dict[str, tuple[str, ...]]:
     """Spec #83 T7: per-card voice-token buckets (声口 token 族).
 
     Card catchphrases for every card; the protagonist card additionally
-    carries the accounting-verb family and the self-mock closing marker
-    (#76 lexicon classes — spoken-line attribution only, argmax unchanged).
+    carries the configured voice-verb family (domain_lexicon.voice_verbs —
+    spoken-line attribution only, argmax unchanged).
     """
-    from shenbi.text.voice_lexicon import ACCOUNTING_VERBS  # noqa: PLC0415
-
     buckets: dict[str, tuple[str, ...]] = {}
     for card in cards:
         # 声口 token 族＝catchphrase 切段（≥2 字段——全句精确匹配漏标点变体：
@@ -346,7 +347,7 @@ def voice_token_buckets(
         # ≥_MIN_TOKEN_LEN（3）字最小长：2 字泛用词（拿着/走吧/三尺类）不具判别力
         toks = [seg for m in card.markers for seg in seg_re.split(m) if len(seg) >= _MIN_TOKEN_LEN]
         if protagonist and card.name == protagonist:
-            toks.extend(ACCOUNTING_VERBS)
+            toks.extend(voice_verbs)
             # 自嘲句尾（吧？/呢？）不入归属桶——命中一切反问句（audit 实测噪声主源
             # 之二；该类属密度计数面 distinct_voice_signals，非归属面）
         seen: dict[str, None] = {}
@@ -430,7 +431,9 @@ def check_blind_recognition(project_dir: Path, through: int) -> Verdict:
         _prot_card = read_character_card(project_dir, _prot_path)
         if _prot_card is not None:
             protagonist = _card_name(_prot_card.text, _prot_card.name)
-    buckets = voice_token_buckets(cards, protagonist)
+    from shenbi.text.voice_lexicon import load_domain_lexicon  # noqa: PLC0415
+
+    buckets = voice_token_buckets(cards, protagonist, load_domain_lexicon(project_dir).voice_verbs)
     correct: dict[str, int] = defaultdict(int)
     total: dict[str, int] = defaultdict(int)
     for n in range(1, through + 1):

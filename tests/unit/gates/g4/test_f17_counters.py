@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from shenbi.contracts.skills.genre_config import CounterAnchorRule
 from shenbi.gates.g4.chapter_drafting import (
     check_counter_reconciliation,
     parse_counter_declarations,
 )
+
+_ANCHORS = [CounterAnchorRule(counter="鉴录名数", family=["名字"], anchors=["《鉴录》", "鉴录"])]
 
 FIXTURE = Path("tests/fixtures/invariant-mutants/ch09-counter-dup.md")
 GREEN = Path("tests/fixtures/invariant-mutants/ch20-fixed-green.md")
@@ -44,7 +47,7 @@ def test_wound_ordinal_vs_memo_declared_fails():
     text = "他把《鉴录》摊开，添了第三个名字——赵三。"
     memo = "- 计数: 鉴录名数 3+1"
     counters = {"鉴录名数": {"value": 3}}
-    issues = check_counter_reconciliation(text, memo, counters)
+    issues = check_counter_reconciliation(text, memo, counters, counter_anchors=_ANCHORS)
     assert any("cd.counter.prose_mismatch" in i and "序数" in i for i in issues)
 
 
@@ -53,7 +56,7 @@ def test_green_fixed_ch9_passes():
     text = "那罕把《鉴录》摊在膝盖上。第一页三个名字，写得规矩。\n\n他添了第四个名字——赵三。"
     memo = "- 计数: 鉴录名数 3+1"
     counters = {"鉴录名数": {"value": 3}}
-    issues = check_counter_reconciliation(text, memo, counters)
+    issues = check_counter_reconciliation(text, memo, counters, counter_anchors=_ANCHORS)
     assert issues == []
 
 
@@ -66,7 +69,7 @@ def test_wound_prose_total_face_fails_alone():
     text = "《鉴录》第一页两个名字，墨迹未干。"
     memo = "- 计数: 鉴录名数 3+1"
     counters = {"鉴录名数": {"value": 3}}
-    issues = check_counter_reconciliation(text, memo, counters)
+    issues = check_counter_reconciliation(text, memo, counters, counter_anchors=_ANCHORS)
     assert any("prose_mismatch" in i and "总数" in i for i in issues)
     assert all("base_mismatch" not in i for i in issues)  # 面③静默=面④独立红
 

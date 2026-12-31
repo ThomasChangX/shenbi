@@ -9,11 +9,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from shenbi.contracts.skills.genre_config import CounterAnchorRule
 from shenbi.gates.g4.chapter_drafting import (
     check_counter_reconciliation,
     parse_counter_declarations,
 )
 from shenbi.gates.g4.shadow import GATE_TO_SHADOW_KEY
+
+_ANCHORS = [CounterAnchorRule(counter="鉴录名数", family=["名字"], anchors=["《鉴录》", "鉴录"])]
 
 FIX = Path(__file__).resolve().parents[3] / "fixtures" / "spec83"
 
@@ -66,13 +69,21 @@ def test_prose_anchor_same_sentence_ch30() -> None:
     # :176 一个名字（修辞）排除；:186 POST 行剥 META 排除——双误红全消
     ch30 = (FIX / "chapters" / "chapter-30.md").read_text(encoding="utf-8")
     issues = check_counter_reconciliation(
-        ch30, "- 计数: 鉴录名数 4+0\n", {"鉴录名数": {"value": 4}}, fp="x"
+        ch30,
+        "- 计数: 鉴录名数 4+0\n",
+        {"鉴录名数": {"value": 4}},
+        fp="x",
+        counter_anchors=_ANCHORS,
     )
     assert not any("prose_mismatch" in i for i in issues)
     # 负控制：锚词同句异值红（四个→五个不在允许集）
     fake = "《鉴录》上五个名字排开。\n"
     issues_red = check_counter_reconciliation(
-        fake, "- 计数: 鉴录名数 4+0\n", {"鉴录名数": {"value": 4}}, fp="x"
+        fake,
+        "- 计数: 鉴录名数 4+0\n",
+        {"鉴录名数": {"value": 4}},
+        fp="x",
+        counter_anchors=_ANCHORS,
     )
     assert any("prose_mismatch" in i for i in issues_red)
 
@@ -80,7 +91,11 @@ def test_prose_anchor_same_sentence_ch30() -> None:
 def test_ordinal_face_kept() -> None:
     # characterization：F17 序数判定保留（final 5 == 序数 5）
     issues = check_counter_reconciliation(
-        "第五个名字", "- 计数: 鉴录名数 4+1\n", {"鉴录名数": {"value": 4}}, fp="x"
+        "第五个名字",
+        "- 计数: 鉴录名数 4+1\n",
+        {"鉴录名数": {"value": 4}},
+        fp="x",
+        counter_anchors=_ANCHORS,
     )
     assert issues == []
 

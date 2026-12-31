@@ -18,7 +18,12 @@ CH20_WOUND = (
 
 def _issues(ch_cur: str, ch_prev: str | None):
     prev = FIX / "chapters" / ch_prev if ch_prev else None
-    return check_cross_chapter(FIX / "chapters" / ch_cur, prev, None, CrossChapterContext())
+    return check_cross_chapter(
+        FIX / "chapters" / ch_cur,
+        prev,
+        None,
+        CrossChapterContext(project_dir=FIX, registry_dir=FIX / "truth"),
+    )
 
 
 def test_pov_break_carries_machine_id():

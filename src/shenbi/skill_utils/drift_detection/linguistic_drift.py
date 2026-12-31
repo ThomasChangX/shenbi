@@ -31,37 +31,30 @@ _DEVIATION_DRIFT_THRESHOLD: Final[float] = 5.0
 
 @dataclass
 class DriftConfig:
-    """Bootstrap drift vocabulary.
+    """Genre-neutral drift vocabulary defaults + project override.
 
-    Spec #32 F644 adjudication: the ``genre-config.json -> drift_detection``
-    key has NO writer anywhere in the framework or skills, so reading it
-    carried zero information. The reader (``load_drift_config``) was removed;
-    the bootstrap vocabulary below is the single deterministic source until a
-    writer is added (explicitly out of scope for spec #32 — that would be a
-    feature, not a fix). Absolute severity thresholds live in
-    ``shenbi.config.thresholds`` (single source).
+    Spec #32 F644 adjudication removed the old unwritable ``drift_detection``
+    key; 06 号票 establishes the write-side anchor in the genre-config SKILL
+    (``domain_lexicon.drift_system_terms`` / ``drift_pattern_fingerprints``).
+    The neutral defaults below exclude single-novel terms (系统/历法/在场于/
+    冷在场/冷值/在场度/冷知道) and start with empty pattern fingerprints.
+    Absolute severity thresholds live in ``shenbi.config.thresholds`` (single
+    source).
     """
 
     system_terms: list[str] = field(
         default_factory=lambda: [
-            # Bootstrap vocabulary (single source after the F644 reader removal).
+            # Genre-neutral parametric-language defaults.
             "参数",
-            "系统",
             "格式串",
-            "历法",
             "槽位",
             "帧序列",
             "阈值",
-            "在场于",
             "Phase",
             "MH-",
-            "冷在场",
-            "冷值",
-            "在场度",
-            "冷知道",
         ]
     )
-    pattern_fingerprints: list[str] = field(default_factory=lambda: ["冷在", "冷知道"])
+    pattern_fingerprints: list[str] = field(default_factory=list)
 
 
 _BOOTSTRAP_DRIFT_CONFIG: Final[DriftConfig] = DriftConfig()
@@ -107,6 +100,43 @@ def _short_chain_chars(text: str) -> int:
     return total
 
 
+def _project_drift_config(project_dir: Path | str | None) -> DriftConfig:
+    """Drift vocabulary for *project_dir*: config keys override neutral defaults.
+
+    ``genre-config.json -> domain_lexicon`` fields are read when present
+    (an explicit list, including an empty one, wins); absent keys keep the
+    neutral defaults.
+    """
+    if not project_dir:
+        return _BOOTSTRAP_DRIFT_CONFIG
+    gc = Path(project_dir) / "genre-config.json"
+    if not gc.is_file():
+        return _BOOTSTRAP_DRIFT_CONFIG
+    import json
+
+    try:
+        data = json.loads(gc.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _BOOTSTRAP_DRIFT_CONFIG
+    block = data.get("domain_lexicon") if isinstance(data, dict) else None
+    if not isinstance(block, dict):
+        return _BOOTSTRAP_DRIFT_CONFIG
+    from shenbi.text.voice_lexicon import load_domain_lexicon
+
+    lex = load_domain_lexicon(project_dir)
+    system_terms = (
+        list(lex.drift_system_terms)
+        if "drift_system_terms" in block
+        else list(_BOOTSTRAP_DRIFT_CONFIG.system_terms)
+    )
+    pattern_fingerprints = (
+        list(lex.drift_pattern_fingerprints)
+        if "drift_pattern_fingerprints" in block
+        else list(_BOOTSTRAP_DRIFT_CONFIG.pattern_fingerprints)
+    )
+    return DriftConfig(system_terms=system_terms, pattern_fingerprints=pattern_fingerprints)
+
+
 def compute_linguistic_metrics(
     text: str, project_dir: Path | str | None = None
 ) -> dict[str, float]:
@@ -114,12 +144,11 @@ def compute_linguistic_metrics(
 
     Args:
         text: The chapter prose to analyze.
-        project_dir: Kept for call-site compatibility only. The
-            ``genre-config.json -> drift_detection`` reader was removed (spec
-            #32 F644: zero writers → zero information); the bootstrap
-            DriftConfig vocabulary is always used.
+        project_dir: When given, ``genre-config.json -> domain_lexicon``
+            ``drift_system_terms`` / ``drift_pattern_fingerprints`` override
+            the neutral default vocabulary.
     """
-    cfg = _BOOTSTRAP_DRIFT_CONFIG
+    cfg = _project_drift_config(project_dir)
     # F634: META blocks are bookkeeping, not prose — strip before any metric.
     text = META_BLOCK_RE.sub("", text)
     text_len = max(len(text), 1)
