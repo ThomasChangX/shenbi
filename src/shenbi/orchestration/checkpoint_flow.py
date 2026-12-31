@@ -804,11 +804,28 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
             if state.phase == PipelinePhase.CHAPTER_LOOP
             else None
         )
+        failed_skills = list(exc.context.get("failed_skills") or [])
+        if not failed_skills and esc_chapter is not None:
+            # Fallback for a RetryExhaustedError raised without the skill in
+            # hand: the audit whose durable budget overflowed is the one that
+            # spent more than the ceiling for this chapter.
+            from shenbi.pipeline.chapter_loop import CHAPTER_STEPS
+
+            audit_skills = {s.skill for s in CHAPTER_STEPS if s.is_audit}
+            prefix = f"ch{esc_chapter}-"
+            failed_skills = sorted(
+                key[len(prefix) :]
+                for key, consumed in state.chapter_loop.retry_budget_consumed.items()
+                if key.startswith(prefix)
+                and key[len(prefix) :] in audit_skills
+                and consumed > state.config.max_audit_retries
+            )
         set_checkpoint(
             state,
             CheckpointType.ESCALATION,
             chapter=esc_chapter,
             context=f"Retry budget exhausted: {exc}",
+            failed_skills=failed_skills,
         )
     except DriftEscalationError as exc:
         # R4 (F620): ESCALATE must persist as a resumable ESCALATION checkpoint
@@ -1699,6 +1716,30 @@ def review_checkpoint(
                         feedback_key,
                         (accumulate_retry_feedback(state, feedback_key, [feedback], enrich=False)),
                     )
+                elif cp.failed_skills:
+                    from shenbi.pipeline.chapter_loop import (
+                        _mark_g4_redispatch,  # pyright: ignore[reportPrivateUsage]
+                        accumulate_retry_feedback,
+                    )
+                    from shenbi.pipeline.state import retry_key
+
+                    # An audit-wave escalation knows which audits failed; the
+                    # cursor still points at the wave's first step, so routing
+                    # by step_index would hand the feedback to the wrong skill
+                    # (and a later dispatch of the failed audit would run
+                    # blind). Write it to every failed audit's own key. A
+                    # reject is a redo: the audit is redispatched with that
+                    # feedback instead of being held out for the chapter.
+                    for failed_skill in cp.failed_skills:
+                        feedback_key = retry_key(cp.chapter, failed_skill)
+                        state.set_retry_feedback(
+                            feedback_key,
+                            accumulate_retry_feedback(
+                                state, feedback_key, [feedback], enrich=False
+                            ),
+                        )
+                        if decision == ReviewDecision.REJECT:
+                            _mark_g4_redispatch(state, cp.chapter, failed_skill, "owed")
                 else:
                     idx = state.chapter_loop.step_index
                     if 0 <= idx < len(CHAPTER_STEPS):
