@@ -172,6 +172,11 @@ def cn_amount(tok: str) -> int | None:
     return total + num if (total or num) else None
 
 
+def _fmt_amount(v: float) -> str:
+    """跳变报文数值：整值裸印（192），小数去尾零（0.85/-84.15）。"""
+    return f"{v:g}"
+
+
 # ---------- invariant 4/5: prop chain + card attributes ----------
 
 _PROP_DECL_RE = re.compile(r"^-\s*物象[：:]\s*(.+?)\s*\|\s*(.+?)\s*$", re.MULTILINE)
@@ -695,7 +700,7 @@ def check_cross_chapter(
     memo_text = memo_path.read_text(encoding="utf-8") if memo_path and memo_path.is_file() else ""
     whitelist, reserved = load_name_registry(ctx.registry_dir)
     whitelist = whitelist if ctx.registry_dir else ctx.name_whitelist
-    from shenbi.text.voice_lexicon import load_domain_lexicon, parse_currency_amount
+    from shenbi.text.voice_lexicon import currency_amount_canonical, load_domain_lexicon
 
     _currency_units = load_domain_lexicon(ctx.project_dir).currency_units
 
@@ -923,33 +928,42 @@ def check_cross_chapter(
     if prev_bal is None:
         prev_bal = _bal_re.search(prev_text)
     if cur_bal and prev_bal:
-        cur_amt = parse_currency_amount(cur_bal.group("amount"), _currency_units)
-        prev_amt = parse_currency_amount(prev_bal.group("amount"), _currency_units)
-        events = _evt_re.findall(memo_text)
-        delta = (cur_amt - prev_amt) if (cur_amt is not None and prev_amt is not None) else None
-        if delta is not None and abs(delta) >= 10:
-            if not events:
-                issues.append(
-                    (
-                        "balance_jump",
-                        f"余额跳变 {prev_amt}→{cur_amt}（Δ{delta}）无事件声明（修复者: settling）",
-                    )
-                )
-            else:
-                # 对账：声明事件净额须覆盖跳变（容差 max(10, 20%)——散文允许
-                # 未声明的小额流动）；方向相反或量级悬殊 = 假声明
-                net: float = 0.0
-                for kind, amt, _src in events:
-                    amt_val = parse_currency_amount(amt, _currency_units) or 0
-                    net += amt_val if kind == "收入" else -amt_val
-                if abs(delta - net) > max(10, abs(delta) * 0.2):
+        # 量纲统一（评审 I2）：复合金额合并值落在尾单位量纲（八角五分 → 85 分
+        # 标）而单单位保面值（九角 → 9 角标），两种标不能直接相减——十进制
+        # 层级（元/圆/块、角/毛、分、厘、毫）折算到元后比较，非十进制单位
+        # （文/两/灵石…）保面值并按单位标比较；标不同视为不可比（跳过）。
+        cur_canon = currency_amount_canonical(cur_bal.group("amount"), _currency_units)
+        prev_canon = currency_amount_canonical(prev_bal.group("amount"), _currency_units)
+        if cur_canon is not None and prev_canon is not None and cur_canon[0] == prev_canon[0]:
+            delta = cur_canon[1] - prev_canon[1]
+            if abs(delta) >= 10:
+                events = _evt_re.findall(memo_text)
+                if not events:
                     issues.append(
                         (
                             "balance_jump",
-                            f"余额跳变 {prev_amt}→{cur_amt}（Δ{delta}）与事件净额 {net} 对账不符"
-                            "（修复者: settling）",
+                            f"余额跳变 {_fmt_amount(prev_canon[1])}→{_fmt_amount(cur_canon[1])}"
+                            f"（Δ{_fmt_amount(delta)}）无事件声明（修复者: settling）",
                         )
                     )
+                else:
+                    # 对账：声明事件净额须覆盖跳变（容差 max(10, 20%)——散文允许
+                    # 未声明的小额流动）；方向相反或量级悬殊 = 假声明。事件逐条
+                    # 折算到同一标，标不同的（混合量纲）不计入净额。
+                    net: float = 0.0
+                    for kind, amt, _src in events:
+                        ev_canon = currency_amount_canonical(amt, _currency_units)
+                        if ev_canon is not None and ev_canon[0] == cur_canon[0]:
+                            net += ev_canon[1] if kind == "收入" else -ev_canon[1]
+                    if abs(delta - net) > max(10, abs(delta) * 0.2):
+                        issues.append(
+                            (
+                                "balance_jump",
+                                f"余额跳变 {_fmt_amount(prev_canon[1])}→{_fmt_amount(cur_canon[1])}"
+                                f"（Δ{_fmt_amount(delta)}）与事件净额 {_fmt_amount(net)} 对账不符"
+                                "（修复者: settling）",
+                            )
+                        )
     return issues
 
 

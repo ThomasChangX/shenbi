@@ -33,6 +33,7 @@ from shenbi.gates.g4.post_declarations import (
 from shenbi.pipeline.audit_context_cache import build_shared_audit_context
 from shenbi.pipeline.chapter_loop import DECLARED_WORDLISTS
 from shenbi.text.voice_lexicon import (
+    currency_amount_canonical,
     currency_unit_pattern,
     load_domain_lexicon,
     parse_currency_amount,
@@ -146,29 +147,136 @@ def test_default_currency_unit_rejects_homograph_time_and_fraction_readings() ->
     assert check_balance_value_drift("袋底还剩十分。", 10) == ([], [])
 
 
-def test_cross_chapter_compound_amounts_parsed_consistently(tmp_path: Path) -> None:
-    (tmp_path / "chapters").mkdir()
-    (tmp_path / "plans").mkdir()
+def test_liang_numeral_head_and_weight_unit_readings() -> None:
+    # 「两」作数词（=2）只出现在数词 token 首位（两百文/两千五百元/两角五分）；
+    # 跟在数位字之后的「两」必是货币/重量单位（三两/十两白银/二十三两银）——
+    # 同一笔金额不得因后接单位字不同读出两个值
+    assert parse_currency_amount("三两") == 3
+    assert parse_currency_amount("三两银") == 3
+    assert parse_currency_amount("三两银子") == 3
+    assert parse_currency_amount("十两白银") == 10
+    assert parse_currency_amount("八两碎银") == 8
+    assert parse_currency_amount("二十三两银") == 23
+    assert parse_currency_amount("一百两银") == 100
+    assert parse_currency_amount("两百文") == 200
+    assert parse_currency_amount("两千五百元") == 2500
+    assert parse_currency_amount("两角五分") == 25
+    # 链接位的「两」仍是合法数字（八块两毛/三角两分）
+    assert parse_currency_amount("八块两毛") == 82
+    # 数位字连写不再静默覆盖前一位（两三文读不出单值）
+    assert parse_currency_amount("两三文") is None
+
+
+def test_liang_balance_anchor_and_ledger_consistency() -> None:
+    # 正文侧与账本侧对同一笔「三两银子」读同一个值，余额锚门不再报假 FAIL
+    assert check_balance_value_drift("袋底还剩三两银子。", 3) == ([], [])
+    assert parse_spend_events("- 事件: 支出|三两银|买布") == [3]
+    assert parse_ledger_current_value("| 第 1 章 | 余额三两银 | 未动 |") == 3
+    assert parse_ledger_current_value("| 第 1 章 | 余额二十三两银 | 未动 |") == 23
+
+
+def test_configured_decimal_units_share_compound_chain() -> None:
+    # 配置了十进制单位（元/角/分）时与缺省路径共用同套降序复合链与合并计算；
+    # 非十进制专名（灵石）仍单单位精确匹配
+    cfg = ["元", "角", "分"]
+    assert parse_currency_amount("八角五分", cfg) == 85
+    assert parse_currency_amount("八角五分") == 85  # 配置路径与缺省路径同值
+    m = _balance_re(cfg).search("袋底还剩八角五分。")
+    assert m is not None and m.group("amount") == "八角五分"
+    assert parse_ledger_current_value("| 第 1 章 | 余额八角五分 | 未动 |", cfg) == 85
+    assert parse_spend_events("- 事件: 支出|八角五分|买丹", cfg) == [85]
+    assert check_balance_value_drift("袋底还剩八角五分。", 85, currency_units=cfg) == ([], [])
+    assert parse_currency_amount("一百灵石", ["灵石"]) == 100
+    assert parse_currency_amount("八角五分", ["灵石"]) is None
+
+
+def test_fen_homograph_guard_blocks_time_and_degree_reads() -> None:
+    # 「分」守卫收窄：N分+普通字与 N十分/百千万分 时间·程度同形词不再读成金额
+    for probe in (
+        "他挑了七分熟的牛排",
+        "九分满意",
+        "五分甜",
+        "三分天真",
+        "一分耕耘",
+        "八分醉",
+        "他心里有七分把握",
+        "还剩三十分",
+        "还剩二十分",
+        "还剩五十分",
+        "还剩两十分",
+        "百分之五十",
+        "万分之一",
+    ):
+        assert _sentence_values_re(None).search(probe) is None, probe
+    # 货币正例不受守卫影响（货币跟随字是前瞻，不入匹配串）
+    for probe, want in (
+        ("八角五分", "八角五分"),
+        ("八十五分", "八十五分"),
+        ("十分钱", "十分"),
+        ("袋底还剩十分。", "十分"),
+        ("三十分钱", "三十分"),
+    ):
+        m = _sentence_values_re(None).search(probe)
+        assert m is not None and m.group("amount") == want, probe
+    # 同形词不再对正确稿铸假 FAIL，也不再抑制 FAIL 臂
+    assert check_balance_value_drift("他心里还剩七分把握。", 100) == ([], [])
+    assert check_balance_value_drift("时间还剩三十分。", 100) == ([], [])
+    fails, _ = check_balance_value_drift("袋底还剩八元，十五元的单子，七分熟的牛排。", 30)
+    assert fails, "同形词不得抑制 FAIL 臂"
+
+
+def test_currency_amount_canonical_scale_unification() -> None:
+    # 量纲统一：十进制层级折算到元，非十进制单位保面值并携带单位标
+    canon = currency_amount_canonical("八角五分")
+    assert canon is not None and canon[0] == "元" and round(canon[1], 6) == 0.85
+    canon9 = currency_amount_canonical("九角")
+    assert canon9 is not None and canon9[0] == "元" and round(canon9[1], 6) == 0.9
+    canon85y = currency_amount_canonical("八十五元")
+    assert canon85y is not None and canon85y == ("元", 85.0)
+    canon85f = currency_amount_canonical("八十五分")
+    assert canon85f is not None and canon85f[0] == "元" and round(canon85f[1], 6) == 0.85
+    canon_li_hao = currency_amount_canonical("一厘五毫")
+    assert canon_li_hao is not None and round(canon_li_hao[1], 6) == 0.0015
+    # 非十进制单位保持面值
+    assert currency_amount_canonical("一百九十二文") == ("文", 192.0)
+    assert currency_amount_canonical("三两银") == ("两", 3.0)
+    assert currency_amount_canonical("一百灵石", ["灵石"]) == ("灵石", 100.0)
+    assert currency_amount_canonical("四文半") == ("文", 4.5)
+    # 混合量纲与不可解析输入返回 None
+    assert currency_amount_canonical("三两五钱") is None
+    assert currency_amount_canonical("三百") is None
+
+
+def _xc_issues(tmp_path: Path, prev_bal: str, cur_memo_lines: str) -> list[tuple[str, str]]:
+    (tmp_path / "chapters").mkdir(parents=True)
+    (tmp_path / "plans").mkdir(parents=True)
     (tmp_path / "chapters" / "chapter-1.md").write_text("他推门。腊月初一。", encoding="utf-8")
-    (tmp_path / "plans" / "chapter-1-plan.md").write_text("- 余额: 八角五分\n", encoding="utf-8")
+    (tmp_path / "plans" / "chapter-1-plan.md").write_text(
+        "- 余额: " + prev_bal + "\n", encoding="utf-8"
+    )
     (tmp_path / "chapters" / "chapter-2.md").write_text("他出门。腊月初二。", encoding="utf-8")
     memo = tmp_path / "plans" / "chapter-2-plan.md"
-    memo.write_text("- 余额: 九角\n", encoding="utf-8")
-    issues = check_cross_chapter(
-        tmp_path / "chapters" / "chapter-2.md",
-        tmp_path / "chapters" / "chapter-1.md",
-        memo,
-        CrossChapterContext(project_dir=tmp_path, registry_dir=tmp_path / "truth"),
+    memo.write_text(cur_memo_lines, encoding="utf-8")
+    return list(
+        check_cross_chapter(
+            tmp_path / "chapters" / "chapter-2.md",
+            tmp_path / "chapters" / "chapter-1.md",
+            memo,
+            CrossChapterContext(project_dir=tmp_path, registry_dir=tmp_path / "truth"),
+        )
     )
-    assert any(cid == "balance_jump" and "85→9" in det for cid, det in issues), issues
-    memo.write_text("- 余额: 九角\n- 事件: 支出|七角六分|买丹\n", encoding="utf-8")
-    issues2 = check_cross_chapter(
-        tmp_path / "chapters" / "chapter-2.md",
-        tmp_path / "chapters" / "chapter-1.md",
-        memo,
-        CrossChapterContext(project_dir=tmp_path, registry_dir=tmp_path / "truth"),
-    )
-    assert not any(cid == "balance_jump" for cid, _ in issues2), issues2
+
+
+def test_cross_chapter_compound_amounts_parsed_consistently(tmp_path: Path) -> None:
+    # 量纲统一到元后再比：八角五分(0.85 元) → 九角(0.9 元) 实差 +0.05 元——不报跳变
+    issues = _xc_issues(tmp_path, "八角五分", "- 余额: 九角\n")
+    assert not any(cid == "balance_jump" for cid, _ in issues), issues
+    # 反向：八十五元 → 八十五分 真差 -84.15 元——必报跳变
+    issues2 = _xc_issues(tmp_path / "b", "八十五元", "- 余额: 八十五分\n")
+    assert any(cid == "balance_jump" and "无事件声明" in det for cid, det in issues2), issues2
+    # 事件对账（元量纲）：八十五元 → 十五元 + 支出|七十元 净额对上——不报
+    issues3 = _xc_issues(tmp_path / "c", "八十五元", "- 余额: 十五元\n- 事件: 支出|七十元|买丹\n")
+    assert not any(cid == "balance_jump" for cid, _ in issues3), issues3
 
 
 def test_cross_chapter_reads_currency_units_from_project_config(tmp_path: Path) -> None:

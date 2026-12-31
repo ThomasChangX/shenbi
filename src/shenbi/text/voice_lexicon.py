@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -71,23 +72,46 @@ _CURRENCY_LEVEL_OF: dict[str, int] = {
     ch: level for level, chars in enumerate(_CURRENCY_LEVELS) for ch in chars
 }
 _CURRENCY_LEVEL_FACTOR = 10
-_CURRENCY_NUMERAL_CLASS = r"[零一二两三四五六七八九十百千\d]"
+
+#: 数位字类（不含「两」）。「两」作数词（=2）只出现在数词 token 首位
+#: （两文/两百文/两千五百元/两角五分）；跟在其它数位字之后的「两」必是
+#: 货币/重量单位（三两/十两白银/二十三两银）。
+_CURRENCY_DIGIT_CLASS = r"[零一二三四五六七八九十百千\d]"
+
+#: 数词 token 整形：首位可「两」，其余位置只宽数位字——「三两银」不再被
+#: 贪婪吞成数词 token「三两」（旧读 2，与「三两」的 3 同笔异值）。
+_CURRENCY_NUMERAL_RUN = rf"(?:两{_CURRENCY_DIGIT_CLASS}*|{_CURRENCY_DIGIT_CLASS}+)"
+
+#: 复合链连接位（单位字之后）的单个数字字：「两」合法——它必紧跟在单位字
+#: 之后、自成一个小 token 的首位（八块两毛/三角两分/两毛五分）。
+_CURRENCY_LINK_NUMERAL = r"[零一二两三四五六七八九十百千\d]"
+
 _CURRENCY_PREFIX = rf"(?:(?![{_NUMERAL_AND_HALF_CHARS}]){CJK_CHAR_CLASS}){{0,3}}"
 
-#: 歧义单位字（分/厘/毫）后面允许出现的字符：边界、标点、数字/量词、
-#: 货币相关字与常见虚词。据此排除「十分钟」「十分满意」「十分之一」
-#: 「一毫不差」这类同形常用词，而不靠枚举形容词词表。
+#: 歧义单位字（分/厘/毫）后面允许出现的字符：边界、标点（含备忘/账本表格
+#: 的竖线分隔）、数字/量词、货币相关字与常见虚词。据此排除「十分钟」
+#: 「十分满意」「十分之一」「一毫不差」这类同形常用词，而不靠枚举形容词词表。
 _CURRENCY_NEXT_OK = (
-    r"(?=$|[\s，。！？；：、,.!?;:）)\]】》」』”’—…·\-/]"
+    r"(?=$|[\s，。！？；：、,.!?;:）)\]】》」』”’—…·\-/|｜]"
     rf"|[{_NUMERAL_AND_HALF_CHARS}\d]"
     "|[文钱元两块角分厘毫毛圆吊贯币锭银铜金铢缗的里余多来左右])"
 )
 
-_DEFAULT_AMOUNT_TOKEN_RE = re.compile(
-    rf"({_CURRENCY_NUMERAL_CLASS}+)"
-    rf"(?:{_CURRENCY_PREFIX})?"
-    rf"([{re.escape(DEFAULT_CURRENCY_UNIT_CHARS)}])"
+#: 显式货币字跟随集：「N十分」「百千万分」唯一豁免出口（三十分钱/一百分银）。
+_CURRENCY_MONEY_FOLLOW = r"[文钱元两块角毛分厘毫圆吊贯币锭银铜金铢缗]"
+
+#: 「分」守卫：任何位置的「分」都须后接 _CURRENCY_NEXT_OK，并排除
+#: [二三四五六七八九两]十分 与 [百千万]分（三十分/二十分的时间读法、
+#: 百分之/万分之一的分数读法），除非后接显式货币字（三十分钱/一百分银）；
+#: 八十五分/十分钱/「袋底还剩十分。」保持可读（十前无数位字不命中排除）。
+_FEN_GUARD = (
+    r"(?:(?<![二三四五六七八九两]十)(?<![百千万])分"
+    + _CURRENCY_NEXT_OK
+    + r"|分(?="
+    + _CURRENCY_MONEY_FOLLOW
+    + r"))"
 )
+
 _CN_DIGIT_VALUES = {
     "一": 1,
     "二": 2,
@@ -102,14 +126,24 @@ _CN_DIGIT_VALUES = {
 }
 
 
+def _guarded_unit_fragment(unit: str) -> str:
+    """Per-unit fragment with the homograph guards applied to 分/厘/毫."""
+    if unit == "分":
+        return _FEN_GUARD
+    if unit == "厘":
+        return "厘" + _CURRENCY_NEXT_OK
+    if unit == "毫":
+        return "毫" + _CURRENCY_NEXT_OK
+    return re.escape(unit)
+
+
 def _default_unit_pattern() -> str:
     """Build the default unit-chain fragment (and its homograph guards)."""
     p = _CURRENCY_PREFIX
-    num = _CURRENCY_NUMERAL_CLASS
+    num = _CURRENCY_LINK_NUMERAL
     u0 = p + r"[元圆块]"
     u1 = p + r"[角毛]"
-    fen = r"(?:(?<![十百千万])分(?!钟|秒|之|比)|分" + _CURRENCY_NEXT_OK + r")"
-    u2 = p + fen
+    u2 = p + _FEN_GUARD
     u3 = p + r"厘" + _CURRENCY_NEXT_OK
     u4 = p + r"毫" + _CURRENCY_NEXT_OK
     others = p + r"[文钱两吊贯币锭银铜金铢缗]"
@@ -156,31 +190,104 @@ def load_domain_lexicon(project_dir: str | Path | None) -> DomainLexiconConfig:
 def currency_unit_pattern(units: Sequence[str] | None = None) -> str:
     """Regex fragment matching the configured currency units.
 
-    Configured units are escaped and matched longest-first. With no configured
-    units the neutral default matches a 1-4 character generic Chinese unit
-    whose final character is a common currency unit (文/钱/元/角/分/…), plus a
+    Units on the decimal ladder (:data:`_CURRENCY_LEVEL_OF` — 元/圆/块, 角/毛,
+    分, 厘, 毫) build the same descending compound chain as the neutral
+    default and share one merge computation in :func:`parse_currency_amount`
+    (八角五分 → 85 with units=["元","角","分"] and with none); proper-noun
+    units (灵石) stay exact single-unit matches. With no configured units the
+    neutral default matches a 1-4 character generic Chinese unit whose final
+    character is a common currency unit (文/钱/元/角/分/…), plus the
     descending decimal compound chain (e.g. 八角五分, 八块五毛). Ordinary
     counters such as 三样/五个/十二年 and measure words such as 斤/斗/石 never
     read as amounts, and a unit-less 「三百」 is not backtracked into a number.
-    Homograph guards keep 分钟/秒钟, fractions (十分之一/百分之), degree adverbs
-    (十分满意) and 毫/厘 idioms (一毫不差) from reading as currency; 「块」 is
-    both a colloquial currency unit and a measure word. Single-unit amounts
-    keep their numeric value; compound amounts are merged into the trailing
-    unit (10 分 = 1 角, 10 角 = 1 元/块, equal-level 毛 = 角).
+    Homograph guards keep 分钟/秒钟, fractions (十分之一/百分之), degree
+    adverbs (十分满意/七分熟) and the N十分 time family (三十分/二十分) from
+    reading as currency unless an explicit currency character follows
+    (十分钱/三十分钱); 毫/厘 idioms (一毫不差) are likewise excluded; 「块」 is
+    both a colloquial currency unit and a measure word. 「两」 reads as the
+    numeral 2 only at a numeral token's head (两百文/两千五百元/两角五分);
+    after another digit character it is a weight/currency unit (三两银/二十三两银).
+    Compound amounts merge into the trailing unit's scale (八角五分 → 85 in
+    分) while a standalone unit keeps its face value (九角 → 9 in 角) — these
+    are different scales, so cross-surface comparison must go through
+    :func:`currency_amount_canonical` to unify them.
     """
     cleaned = sorted({u for u in (units or ()) if u}, key=len, reverse=True)
-    if cleaned:
-        return "(?:" + "|".join(re.escape(u) for u in cleaned) + ")"
-    return _default_unit_pattern()
+    if not cleaned:
+        return _default_unit_pattern()
+    levels: dict[int, list[str]] = {}
+    others: list[str] = []
+    for u in cleaned:
+        level = _CURRENCY_LEVEL_OF.get(u)
+        if level is None:
+            others.append(u)
+        else:
+            levels.setdefault(level, []).append(u)
+    parts: list[str] = []
+    if levels:
+        ordered = sorted(levels)
+        for idx, start in enumerate(ordered):
+            chain = "(?:" + "|".join(_guarded_unit_fragment(u) for u in levels[start]) + ")"
+            for lower in ordered[idx + 1 :]:
+                chain += (
+                    rf"(?:{_CURRENCY_LINK_NUMERAL}"
+                    + "(?:"
+                    + "|".join(_guarded_unit_fragment(u) for u in levels[lower])
+                    + ")"
+                    + ")?"
+                )
+            parts.append(chain)
+    if others:
+        parts.append("(?:" + "|".join(re.escape(u) for u in others) + ")")
+    return "(?:" + "|".join(parts) + ")"
 
 
 def currency_amount_pattern(units: Sequence[str] | None = None) -> str:
-    """Regex fragment matching a full amount: numeral + unit chain + optional 半."""
-    return _CURRENCY_NUMERAL_CLASS + r"+" + currency_unit_pattern(units) + r"半?"
+    """Regex fragment matching a full amount: numeral run + unit chain + optional 半."""
+    return _CURRENCY_NUMERAL_RUN + currency_unit_pattern(units) + r"半?"
+
+
+@lru_cache(maxsize=64)
+def _amount_token_re(cleaned: tuple[str, ...]) -> re.Pattern[str]:
+    """Numeral-run + single-unit tokenizer shared by both unit paths.
+
+    The flat single-unit alternatives mirror the chain's homograph guards
+    (分/厘/毫 guarded) so a direct :func:`parse_currency_amount` call reads
+    the same token space its chain matcher matches. The filler prefix is
+    lazy: a unit character adjacent to the numeral is always taken as the
+    unit (八块两毛 → (八,块)(两,毛) = 82), never skipped as filler.
+    """
+    if cleaned:
+        unit_alt = "(?:" + "|".join(_guarded_unit_fragment(u) for u in cleaned) + ")"
+    else:
+        plain = "[元圆块角毛文钱两吊贯币锭银铜金铢缗]"
+        unit_alt = (
+            "(?:"
+            + _FEN_GUARD
+            + "|厘"
+            + _CURRENCY_NEXT_OK
+            + "|毫"
+            + _CURRENCY_NEXT_OK
+            + "|"
+            + plain
+            + ")"
+        )
+    prefix = _CURRENCY_PREFIX.replace("{0,3}", "{0,3}?")
+    return re.compile(rf"({_CURRENCY_NUMERAL_RUN})(?:{prefix})?({unit_alt})")
+
+
+def _split_amount_tokens(text: str, units: Sequence[str] | None) -> list[tuple[str, str]]:
+    """Split an amount into (numeral token, unit string) pairs."""
+    cleaned = tuple(sorted({u for u in (units or ()) if u}, key=len, reverse=True))
+    return _amount_token_re(cleaned).findall(text)
 
 
 def _parse_cn_number(tok: str) -> float | None:
-    """Parse a Chinese/Arabic numeral token (supports 零/两/十/百/千)."""
+    """Parse a Chinese/Arabic numeral token (supports 零/两/十/百/千).
+
+    「两」只作数词首位（两百/两千五百）；数位字连写（三五/三两）非法——
+    直接返回 ``None``，不静默覆盖前一位数字。
+    """
     tok = tok.strip()
     if not tok:
         return None
@@ -190,9 +297,11 @@ def _parse_cn_number(tok: str) -> float | None:
     num = 0
     for ch in tok:
         if ch in _CN_DIGIT_VALUES:
+            if num:
+                return None  # consecutive unit digits (三五/三两) never parse
             num = _CN_DIGIT_VALUES[ch]
         elif ch == "零":
-            continue
+            num = 0
         elif ch == "十":
             total += (num or 1) * 10
             num = 0
@@ -209,55 +318,101 @@ def _parse_cn_number(tok: str) -> float | None:
     return float(total + num)
 
 
+def _strip_trailing_half(raw: str) -> tuple[str, float] | None:
+    """Strip a trailing 半 (worth 0.5 in the trailing unit's scale)."""
+    text = raw.strip()
+    if text.endswith("半"):
+        text = text[:-1]
+        return text, 0.5
+    return (text, 0.0) if text else None
+
+
 def parse_currency_amount(raw: str, units: Sequence[str] | None = None) -> float | None:
     """Parse an amount matched by :func:`currency_amount_pattern`.
 
-    Configured units are stripped as a suffix. On the neutral default path the
-    token sequence is merged into its trailing unit using decimal level steps
-    (e.g. 八角五分 → 85, 八块五毛 → 85, 一厘五毫 → 15); a standalone unit keeps
-    its numeric value (一百零三角 → 103) and a trailing 半 adds 0.5. Returns
-    ``None`` for unparseable input.
+    Both unit paths (configured and neutral default) share one tokenizer and
+    one merge computation: the token sequence merges into its trailing unit
+    using decimal level steps (八角五分 → 85, 八块两毛 → 82, 一厘五毫 → 15); a
+    standalone unit keeps its numeric value (一百零三角 → 103) and a trailing
+    半 adds 0.5 in the trailing unit's scale. Returns ``None`` for
+    unparseable input. 「两」 reads as the numeral 2 only at a numeral
+    token's head (两百文 → 200); after another digit character it is a unit
+    (三两银/三两银子 → 3). The merged value sits in the trailing unit's scale
+    while a standalone value keeps its face — different scales, so
+    cross-surface comparison goes through :func:`currency_amount_canonical`.
     """
     if not raw:
         return None
-    text = raw.strip()
-    half = 0.0
-    if text.endswith("半"):
-        half = 0.5
-        text = text[:-1]
-    if not text:
+    stripped = _strip_trailing_half(raw)
+    if stripped is None:
         return None
-    cleaned = sorted({u for u in (units or ()) if u}, key=len, reverse=True)
-    if cleaned:
-        unit = next((u for u in cleaned if text.endswith(u)), None)
-        if unit is None:
-            return None
-        parsed_num = _parse_cn_number(text[: -len(unit)])
-        if parsed_num is None:
-            return None
-        result = parsed_num + half
-        return int(result) if result.is_integer() else result
-    tokens = _DEFAULT_AMOUNT_TOKEN_RE.findall(text)
+    text, half = stripped
+    tokens = _split_amount_tokens(text, units)
     if not tokens:
         return None
     value: float | None = None
     prev_level: int | None = None
-    for num_tok, unit_char in tokens:
+    for num_tok, unit in tokens:
         num = _parse_cn_number(num_tok)
         if num is None:
             return None
-        level = _CURRENCY_LEVEL_OF.get(unit_char)
+        level = _CURRENCY_LEVEL_OF.get(unit)
         if value is None:
             value = num
+        elif prev_level is None or level is None or level <= prev_level:
+            return None
         else:
-            if prev_level is None or level is None or level <= prev_level:
-                return None
             value = value * (_CURRENCY_LEVEL_FACTOR ** (level - prev_level)) + num
         prev_level = level
     if value is None:
         return None
     result = value + half
     return int(result) if result.is_integer() else result
+
+
+def currency_amount_canonical(
+    raw: str, units: Sequence[str] | None = None
+) -> tuple[str, float] | None:
+    """Scale-tagged amount for cross-surface comparison (量纲统一).
+
+    Decimal-ladder amounts (元/圆/块=1, 角/毛=0.1, 分=0.01, 厘=0.001,
+    毫=0.0001) return ``("元", value_in_yuan)`` — 八角五分 → ("元", 0.85)
+    while 九角 → ("元", 0.9), so a cross-chapter balance delta of +0.05 元
+    never reads as 85−9. A single non-decimal unit (文/两/灵石…) keeps its
+    face value tagged by that unit (一百九十二文 → ("文", 192.0)); mixed
+    scales (三两五钱), multi-token non-decimal chains and unparseable input
+    return ``None``.
+    """
+    if not raw:
+        return None
+    stripped = _strip_trailing_half(raw)
+    if stripped is None:
+        return None
+    text, half = stripped
+    tokens = _split_amount_tokens(text, units)
+    if not tokens:
+        return None
+    nums: list[float] = []
+    levels: list[int] = []
+    for num_tok, unit in tokens:
+        num = _parse_cn_number(num_tok)
+        if num is None:
+            return None
+        level = _CURRENCY_LEVEL_OF.get(unit)
+        if level is None:
+            # non-decimal unit: only a lone unit keeps a comparable face
+            # value; mixed scales and multi-token chains have no common scale
+            if len(tokens) > 1 or nums:
+                return None
+            return (unit, num + half)
+        nums.append(num)
+        levels.append(level)
+    total = sum(
+        num * (_CURRENCY_LEVEL_FACTOR**-level) for num, level in zip(nums, levels, strict=True)
+    )
+    if half:
+        total += half * (_CURRENCY_LEVEL_FACTOR ** -levels[-1])
+    return ("元", total)
 
 
 def catchphrases_from_card(card_text: str) -> list[str]:
