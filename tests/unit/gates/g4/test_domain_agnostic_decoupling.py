@@ -18,11 +18,13 @@ from shenbi.gates.g4.chapter_planning import (
 from shenbi.gates.g4.cross_chapter import (
     CrossChapterContext,
     _balance_decl_re,
+    _event_decl_re,
     check_cross_chapter,
     load_known_orgs,
     load_name_registry,
 )
 from shenbi.gates.g4.post_declarations import (
+    _balance_re,
     _sentence_values_re,
     check_balance_value_drift,
     parse_ledger_current_value,
@@ -57,8 +59,13 @@ def test_currency_unit_pattern_default_and_configured() -> None:
     # 默认匹配 1-4 字通用中文单位
     import re
 
-    assert re.search(r"^" + default + r"$", "灵石")
-    assert not re.search(r"^" + default + r"$", "灵石五六七八")
+    for unit in ("元", "文", "铜钱", "银元", "金币", "角", "分", "厘", "毫", "毛", "圆", "吊"):
+        assert re.search(r"^" + default + r"$", unit), unit
+    assert re.search(r"^" + default + r"$", "青铜方钱")
+    assert not re.search(r"^" + default + r"$", "青铜方钱五六七八")
+    # 量度词 斤/斗/石 不属缺省货币单位；题材专名（如灵石）走 currency_units 配置
+    for measure in ("斤", "斗", "石", "一石"):
+        assert not re.search(r"^" + default + r"$", measure), measure
 
 
 def test_post_declarations_accept_configured_currency_units() -> None:
@@ -66,7 +73,7 @@ def test_post_declarations_accept_configured_currency_units() -> None:
     assert parse_ledger_current_value(ledger, ["灵石"]) == 100
     assert parse_spend_events("- 事件: 支出|四十灵石|买丹\n", ["灵石"]) == [40]
     # 默认通用中文单位同样可解析（未配置时）
-    assert parse_spend_events("- 事件: 支出|四十灵石|买丹\n") == [40]
+    assert parse_spend_events("- 事件: 支出|四十元|买丹\n") == [40]
     fails, _ = check_balance_value_drift("袋底剩五十灵石。他收好。", 100, currency_units=["灵石"])
     assert fails
 
@@ -83,6 +90,25 @@ def test_default_currency_unit_rejects_non_unit_and_unitless_amounts() -> None:
     assert _balance_decl_re(None).search("- 余额: 三百") is None
     # 推导集只收带单位的取值
     assert _sentence_values_re(None).search("三步。十二年。五个人，三个箱子。") is None
+
+
+def test_default_currency_unit_covers_jiao_fen_and_excludes_measure_words() -> None:
+    # 角/分等通用货币单位在缺省路径上四项读取面都能命中
+    fails, _ = check_balance_value_drift("袋底还剩八角五分。", 103)
+    assert any("章首首现余额 8" in f for f in fails), fails
+    assert parse_ledger_current_value("| 第 1 章 | 余额一百零三角 | 未动 |") == 103
+    assert parse_spend_events("- 事件: 支出|三角|买丹") == [3]
+    assert _balance_decl_re(None).search("- 余额: 一百九十二角") is not None
+    assert _event_decl_re(None).search("- 事件: 支出|三角|买丹") is not None
+    # 斤/斗/石等量度词在缺省路径上不得读成金额
+    assert _sentence_values_re(None).search("买来一斗米") is None
+    assert _sentence_values_re(None).search("他扛起两百斤的麻袋") is None
+    assert _sentence_values_re(None).search("一石米") is None
+    assert _balance_re(None).search("还剩三石米") is None
+    assert parse_ledger_current_value("| 第 1 章 | 余额三百斤 | 未动 |") is None
+    assert parse_spend_events("- 事件: 支出|两斗|买米") == []
+    assert _balance_decl_re(None).search("- 余额: 一百九十二石") is None
+    assert _event_decl_re(None).search("- 事件: 支出|两斤|买米") is None
 
 
 def test_cross_chapter_reads_currency_units_from_project_config(tmp_path: Path) -> None:

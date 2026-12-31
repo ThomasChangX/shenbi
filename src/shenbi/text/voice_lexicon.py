@@ -50,7 +50,9 @@ SIMILE_DOMAINS: dict[str, tuple[str, ...]] = {}
 OPENING_VERB_FAMILIES: dict[str, tuple[str, ...]] = {}
 
 #: 缺省通用中文货币单位字（后缀字符集）——1 至 4 字单位须以其中之一收尾。
-DEFAULT_CURRENCY_UNIT_CHARS = "文钱元两块贯币锭银铜金铢缗石斗斤"
+#: 量度词（斤/斗/石）不列入，避免「一斗米」「两百斤」被读成金额；
+#: 角/分/厘/毫/毛/圆/吊等通用货币单位列入，题材专名走 currency_units 配置。
+DEFAULT_CURRENCY_UNIT_CHARS = "文钱元两块角分厘毫毛圆吊贯币锭银铜金铢缗"
 
 #: 数字与「半」不参与单位前缀（避免「三百」「三两」回溯误配成金额）。
 _NUMERAL_AND_HALF_CHARS = "零一二两三四五六七八九十百千万半"
@@ -93,9 +95,9 @@ def currency_unit_pattern(units: Sequence[str] | None = None) -> str:
 
     Configured units are escaped and matched longest-first. With no configured
     units the neutral default matches a 1-4 character generic Chinese unit
-    whose final character is a common currency unit (文/钱/元/两/…). Ordinary
-    counters such as 三样/五个/十二年 never read as amounts, and a unit-less
-    「三百」 is not backtracked into a number.
+    whose final character is a common currency unit (文/钱/元/角/分/…). Ordinary
+    counters such as 三样/五个/十二年 and measure words such as 斤/斗/石 never
+    read as amounts, and a unit-less 「三百」 is not backtracked into a number.
     """
     cleaned = sorted({u for u in (units or ()) if u}, key=len, reverse=True)
     if cleaned:
