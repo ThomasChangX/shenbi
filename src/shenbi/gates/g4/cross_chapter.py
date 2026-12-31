@@ -133,23 +133,21 @@ _CN_NUM_VALS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七
 
 
 def _event_decl_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
-    from shenbi.text.voice_lexicon import currency_unit_pattern
+    from shenbi.text.voice_lexicon import currency_amount_pattern
 
     return re.compile(
-        r"^-\s*事件[：:]\s*(收入|支出)\|\s*([一二三四五六七八九十百千\d]+)"
-        + currency_unit_pattern(units)
-        + r"\|\s*(.+?)\s*$",
+        r"^-\s*事件[：:]\s*(收入|支出)\|\s*(?P<amount>"
+        + currency_amount_pattern(units)
+        + r")\|\s*(.+?)\s*$",
         re.MULTILINE,
     )
 
 
 def _balance_decl_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
-    from shenbi.text.voice_lexicon import currency_unit_pattern
+    from shenbi.text.voice_lexicon import currency_amount_pattern
 
     return re.compile(
-        r"^-\s*余额[：:]\s*([一二三四五六七八九十百千\d]+)"
-        + currency_unit_pattern(units)
-        + r"\s*$",
+        r"^-\s*余额[：:]\s*(?P<amount>" + currency_amount_pattern(units) + r")\s*$",
         re.MULTILINE,
     )
 
@@ -697,7 +695,7 @@ def check_cross_chapter(
     memo_text = memo_path.read_text(encoding="utf-8") if memo_path and memo_path.is_file() else ""
     whitelist, reserved = load_name_registry(ctx.registry_dir)
     whitelist = whitelist if ctx.registry_dir else ctx.name_whitelist
-    from shenbi.text.voice_lexicon import load_domain_lexicon
+    from shenbi.text.voice_lexicon import load_domain_lexicon, parse_currency_amount
 
     _currency_units = load_domain_lexicon(ctx.project_dir).currency_units
 
@@ -925,8 +923,8 @@ def check_cross_chapter(
     if prev_bal is None:
         prev_bal = _bal_re.search(prev_text)
     if cur_bal and prev_bal:
-        cur_amt = cn_amount(cur_bal.group(1))
-        prev_amt = cn_amount(prev_bal.group(1))
+        cur_amt = parse_currency_amount(cur_bal.group("amount"), _currency_units)
+        prev_amt = parse_currency_amount(prev_bal.group("amount"), _currency_units)
         events = _evt_re.findall(memo_text)
         delta = (cur_amt - prev_amt) if (cur_amt is not None and prev_amt is not None) else None
         if delta is not None and abs(delta) >= 10:
@@ -940,10 +938,10 @@ def check_cross_chapter(
             else:
                 # 对账：声明事件净额须覆盖跳变（容差 max(10, 20%)——散文允许
                 # 未声明的小额流动）；方向相反或量级悬殊 = 假声明
-                net = sum(
-                    cn_amount(amt) or 0 if kind == "收入" else -(cn_amount(amt) or 0)
-                    for kind, amt, _src in events
-                )
+                net: float = 0.0
+                for kind, amt, _src in events:
+                    amt_val = parse_currency_amount(amt, _currency_units) or 0
+                    net += amt_val if kind == "收入" else -amt_val
                 if abs(delta - net) > max(10, abs(delta) * 0.2):
                     issues.append(
                         (

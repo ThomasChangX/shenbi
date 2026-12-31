@@ -156,21 +156,19 @@ def check_post_wordcount_precision(content: str, actual_chars: int) -> list[str]
 # 不得以 strip_narrative_body 为输入面——其尾部 strip_scene_markers 会剥掉
 # <!--SCENE--> 标记，first_scene_span 恒走无标记退化、FAIL 臂回退全章首现。）
 def _balance_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
-    from shenbi.text.voice_lexicon import currency_unit_pattern
+    from shenbi.text.voice_lexicon import currency_amount_pattern
 
     return re.compile(
-        r"(一共|还剩|只剩|剩下|剩|袋底|余额)[^。]{0,6}?([零一二两三四五六七八九十百千\d]+)"
-        + currency_unit_pattern(units)
-        + r"(半?)"
+        r"(?:一共|还剩|只剩|剩下|剩|袋底|余额)[^。]{0,6}?(?P<amount>"
+        + currency_amount_pattern(units)
+        + r")"
     )  # audit-T10 C1：零入类（一百零三文→3 事故）；I1：半捕获（二十二文半=22.5）
 
 
 def _ledger_value_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
-    from shenbi.text.voice_lexicon import currency_unit_pattern
+    from shenbi.text.voice_lexicon import currency_amount_pattern
 
-    return re.compile(
-        r"余[额]?\s*[零一二两三四五六七八九十百千\d]+\s*" + currency_unit_pattern(units)
-    )
+    return re.compile(r"余[额]?\s*(?P<amount>" + currency_amount_pattern(units) + r")")
 
 
 def parse_ledger_current_value(
@@ -183,26 +181,20 @@ def parse_ledger_current_value(
     hit wins (tail rows may be out of chronological order); 无/未动 rows
     with no value form never match.
     """
-    from shenbi.gates.g4.cross_chapter import cn_amount
+    from shenbi.text.voice_lexicon import parse_currency_amount
 
     value: int | None = None
     for m in _ledger_value_re(currency_units).finditer(ledger_text):
-        raw = m.group(0).replace("余额", "").replace("余", "").strip()
-        try:
-            amount = cn_amount(raw)
-        except (TypeError, ValueError):
-            continue
+        amount = parse_currency_amount(m.group("amount"), currency_units)
         if amount is not None:
-            value = amount
+            value = int(amount)
     return value
 
 
 def _spend_line_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
-    from shenbi.text.voice_lexicon import currency_unit_pattern
+    from shenbi.text.voice_lexicon import currency_amount_pattern
 
-    return re.compile(
-        r"支出[|｜]\s*([零一二两三四五六七八九十百千\d]+)\s*" + currency_unit_pattern(units)
-    )
+    return re.compile(r"支出[|｜]\s*(?P<amount>" + currency_amount_pattern(units) + r")")
 
 
 def parse_spend_events(memo_text: str, currency_units: Sequence[str] | None = None) -> list[int]:
@@ -211,19 +203,16 @@ def parse_spend_events(memo_text: str, currency_units: Sequence[str] | None = No
     Line-anchored AND mid-line scans (ch4 compound ``收入|…｜支出|六文|…``);
     无/零文 yield nothing (0 never exempts).
     """
-    from shenbi.gates.g4.cross_chapter import cn_amount
+    from shenbi.text.voice_lexicon import parse_currency_amount
 
     out: list[int] = []
     for m in _spend_line_re(currency_units).finditer(memo_text):
-        raw = m.group(1)
+        raw = m.group("amount")
         if raw in ("无", "零", "0"):
             continue
-        try:
-            amount = cn_amount(raw)
-        except (TypeError, ValueError):
-            continue
+        amount = parse_currency_amount(raw, currency_units)
         if amount:
-            out.append(amount)
+            out.append(int(amount))
     return out
 
 
@@ -249,30 +238,17 @@ def first_scene_span(content: str) -> tuple[int, int] | None:
     return start, end
 
 
-def _cn_amount_loose(raw: str) -> float | None:
-    """cn_amount with 两->二 normalization (I2) and 文半 trailing (22.5)."""
-    from shenbi.gates.g4.cross_chapter import cn_amount
+def _cn_amount_loose(raw: str, currency_units: Sequence[str] | None = None) -> float | None:
+    """Parse a matched amount (两/零 numerals, 半 trailing, compound units)."""
+    from shenbi.text.voice_lexicon import parse_currency_amount
 
-    half = 0.5 if raw.endswith("半") else 0.0
-    core = raw[:-1] if half else raw
-    if not core:
-        return None
-    core = "二" + core[1:] if core.startswith("两") else core
-    try:
-        val = cn_amount(core)
-    except (TypeError, ValueError):
-        return None
-    if val is None:
-        return None
-    return float(val) + half
+    return parse_currency_amount(raw, currency_units)
 
 
 def _sentence_values_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
-    from shenbi.text.voice_lexicon import currency_unit_pattern
+    from shenbi.text.voice_lexicon import currency_amount_pattern
 
-    return re.compile(
-        r"([零一二两三四五六七八九十百千\d]+)" + currency_unit_pattern(units) + r"(半?)"
-    )
+    return re.compile(r"(?P<amount>" + currency_amount_pattern(units) + r")")
 
 
 def _paragraph_at(content: str, pos: int) -> str:
@@ -300,7 +276,7 @@ def _derived_from_sentence_items(
     """
     others: list[float] = []
     for m in _sentence_values_re(currency_units).finditer(sentence):
-        val = _cn_amount_loose(m.group(1) + (m.group(2) or ""))
+        val = _cn_amount_loose(m.group("amount"), currency_units)
         if val is not None and val != hit_value:
             others.append(val)
     for i, x in enumerate(others):
@@ -336,7 +312,7 @@ def check_balance_value_drift(
     for m in _balance_re(currency_units).finditer(content):
         if any(ms <= m.start() < me for ms, me in meta_spans):
             continue  # POST/PRE self-restatements never enter (M9)
-        amount = _cn_amount_loose(m.group(2) + (m.group(3) or ""))
+        amount = _cn_amount_loose(m.group("amount"), currency_units)
         if amount is None:
             continue
         hits.append((m.start(), amount))

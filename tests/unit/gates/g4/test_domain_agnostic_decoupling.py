@@ -32,7 +32,11 @@ from shenbi.gates.g4.post_declarations import (
 )
 from shenbi.pipeline.audit_context_cache import build_shared_audit_context
 from shenbi.pipeline.chapter_loop import DECLARED_WORDLISTS
-from shenbi.text.voice_lexicon import currency_unit_pattern, load_domain_lexicon
+from shenbi.text.voice_lexicon import (
+    currency_unit_pattern,
+    load_domain_lexicon,
+    parse_currency_amount,
+)
 
 
 def _write_gc(project: Path, block: dict[str, object]) -> None:
@@ -94,10 +98,23 @@ def test_default_currency_unit_rejects_non_unit_and_unitless_amounts() -> None:
 
 def test_default_currency_unit_covers_jiao_fen_and_excludes_measure_words() -> None:
     # 角/分等通用货币单位在缺省路径上四项读取面都能命中
+    assert parse_currency_amount("八角五分") == 85
+    assert parse_currency_amount("一角五分") == 15
+    assert parse_currency_amount("八块五毛") == 85
+    assert parse_currency_amount("八十五分") == 85
+    assert parse_currency_amount("一百零三角") == 103
+    assert parse_currency_amount("四文半") == 4.5
+    assert parse_currency_amount("一百灵石", ["灵石"]) == 100
+    fails_ok, warns_ok = check_balance_value_drift("袋底还剩八角五分。", 85)
+    assert fails_ok == [] and warns_ok == []
     fails, _ = check_balance_value_drift("袋底还剩八角五分。", 103)
-    assert any("章首首现余额 8" in f for f in fails), fails
+    assert any("章首首现余额 85" in f for f in fails), fails
+    assert _balance_re(None).search("袋底还剩八角五分。") is not None
     assert parse_ledger_current_value("| 第 1 章 | 余额一百零三角 | 未动 |") == 103
+    assert parse_ledger_current_value("| 第 1 章 | 余额八十五分 | 未动 |") == 85
+    assert parse_ledger_current_value("| 第 1 章 | 余额八角五分 | 未动 |") == 85
     assert parse_spend_events("- 事件: 支出|三角|买丹") == [3]
+    assert parse_spend_events("- 事件: 支出|八角五分|买丹") == [85]
     assert _balance_decl_re(None).search("- 余额: 一百九十二角") is not None
     assert _event_decl_re(None).search("- 事件: 支出|三角|买丹") is not None
     # 斤/斗/石等量度词在缺省路径上不得读成金额
@@ -109,6 +126,49 @@ def test_default_currency_unit_covers_jiao_fen_and_excludes_measure_words() -> N
     assert parse_spend_events("- 事件: 支出|两斗|买米") == []
     assert _balance_decl_re(None).search("- 余额: 一百九十二石") is None
     assert _event_decl_re(None).search("- 事件: 支出|两斤|买米") is None
+
+
+def test_default_currency_unit_rejects_homograph_time_and_fraction_readings() -> None:
+    # 十 分/毫 等单字货币单位与同形常用词区分（十分钟/十分满意/十分之一/一毫不差）
+    assert _sentence_values_re(None).search("他等了十分钟才敢开口") is None
+    assert _sentence_values_re(None).search("十分满意") is None
+    assert _sentence_values_re(None).search("十分清楚") is None
+    assert _sentence_values_re(None).search("十分之一的股份") is None
+    assert _sentence_values_re(None).search("百分之五十") is None
+    assert _sentence_values_re(None).search("万分感谢") is None
+    assert _sentence_values_re(None).search("一毫不差") is None
+    assert _sentence_values_re(None).search("一厘不差") is None
+    assert _balance_re(None).search("一共十分钟的脚程") is None
+    assert check_balance_value_drift("一共十分钟的脚程，袋底还剩八文。", 8) == ([], [])
+    assert check_balance_value_drift("袋底还剩八文，一共十分钟的路。", 8) == ([], [])
+    # 货币语境下的十分/一毫仍可读
+    assert _sentence_values_re(None).search("他付了十分钱。") is not None
+    assert check_balance_value_drift("袋底还剩十分。", 10) == ([], [])
+
+
+def test_cross_chapter_compound_amounts_parsed_consistently(tmp_path: Path) -> None:
+    (tmp_path / "chapters").mkdir()
+    (tmp_path / "plans").mkdir()
+    (tmp_path / "chapters" / "chapter-1.md").write_text("他推门。腊月初一。", encoding="utf-8")
+    (tmp_path / "plans" / "chapter-1-plan.md").write_text("- 余额: 八角五分\n", encoding="utf-8")
+    (tmp_path / "chapters" / "chapter-2.md").write_text("他出门。腊月初二。", encoding="utf-8")
+    memo = tmp_path / "plans" / "chapter-2-plan.md"
+    memo.write_text("- 余额: 九角\n", encoding="utf-8")
+    issues = check_cross_chapter(
+        tmp_path / "chapters" / "chapter-2.md",
+        tmp_path / "chapters" / "chapter-1.md",
+        memo,
+        CrossChapterContext(project_dir=tmp_path, registry_dir=tmp_path / "truth"),
+    )
+    assert any(cid == "balance_jump" and "85→9" in det for cid, det in issues), issues
+    memo.write_text("- 余额: 九角\n- 事件: 支出|七角六分|买丹\n", encoding="utf-8")
+    issues2 = check_cross_chapter(
+        tmp_path / "chapters" / "chapter-2.md",
+        tmp_path / "chapters" / "chapter-1.md",
+        memo,
+        CrossChapterContext(project_dir=tmp_path, registry_dir=tmp_path / "truth"),
+    )
+    assert not any(cid == "balance_jump" for cid, _ in issues2), issues2
 
 
 def test_cross_chapter_reads_currency_units_from_project_config(tmp_path: Path) -> None:
