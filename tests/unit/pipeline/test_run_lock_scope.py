@@ -13,11 +13,18 @@ The tests pin the behaviours the ticket names:
   acquisition leaks no file descriptor;
 - an interruption holding ONLY the run lock still saves state through
   transact_state (the inner state WriteLock), while the read-holder skip and
-  the holder-tracking isolation (run lock never touches _HOLDER_MODE) hold.
+  the holder-tracking isolation (run lock never touches _HOLDER_MODE) hold;
+- a writer that hits the run-lock timeout answers with the same structured
+  BLOCKED envelope as the other long-write entries (backfill-context via its
+  CLI surface, review r-20270102-04 I1), and the busy answer names the
+  lockfile that actually timed out instead of blaming the run lock blindly
+  (review r-20270102-04 M1).
 """
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import sys
 import threading
@@ -27,8 +34,9 @@ from pathlib import Path
 import pytest
 
 from shenbi.orchestration import checkpoint_flow
-from shenbi.orchestration.checkpoint_flow import list_chapters, read_status
+from shenbi.orchestration.checkpoint_flow import list_chapters, read_status, run_to_checkpoint
 from shenbi.pipeline import crash_recovery, filelock_utils, machine
+from shenbi.pipeline.cli import main as pipeline_main
 from shenbi.pipeline.filelock_utils import (
     LOCKFILE_NAME,
     RUN_LOCKFILE_NAME,
@@ -40,6 +48,7 @@ from shenbi.pipeline.filelock_utils import (
 )
 from shenbi.pipeline.machine import load_state, save_state
 from shenbi.pipeline.state import PipelineState
+from shenbi.status import CommandStatus
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="flock POSIX-only")
 
@@ -236,3 +245,101 @@ class TestEmergencyCleanupUnderRunLock:
         assert transact_calls == []
         disk = load_state(tmp_project)
         assert disk.chapter_loop.current_step == ""  # disk untouched
+
+
+class TestRunLockBusyContract:
+    """A timed-out run-lock acquisition answers the BLOCKED envelope (ticket
+    criterion 1), and the busy answer names the lockfile that timed out.
+
+    Review r-20270102-04: I1 (backfill-context leaked a bare TimeoutError
+    through the generator instead of the structured BLOCKED answer the other
+    four long-write entries give) and M1 (the blanket ``except TimeoutError``
+    handlers also cover the short inner state-lock critical sections, so the
+    busy message must surface which lockfile actually timed out — and
+    ``init_project`` must not swallow a state-lock timeout as "unreadable").
+    """
+
+    @staticmethod
+    def _hold_lock_in_thread(lock: RunLock | WriteLock) -> tuple[threading.Thread, threading.Event]:
+        """Hold the given lock object in a daemon thread until released."""
+        acquired = threading.Event()
+        release = threading.Event()
+
+        def holder() -> None:
+            with lock:
+                acquired.set()
+                release.wait(timeout=30)
+
+        t = threading.Thread(target=holder, daemon=True)
+        t.start()
+        assert acquired.wait(timeout=10), "holder thread never acquired the lock"
+        return t, release
+
+    def test_backfill_cli_answers_blocked_while_run_lock_is_held(
+        self, tmp_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A busy backfill-context run emits the BLOCKED JSON and exits 1 —
+        no uncaught traceback (review I1's falsifier: structured stdout,
+        non-empty, exit code 1).
+        """
+        real_run_lock = filelock_utils.RunLock
+        monkeypatch.setattr(checkpoint_flow, "RunLock", lambda d: real_run_lock(d, timeout=0.3))
+        t, release = self._hold_lock_in_thread(real_run_lock(tmp_project))
+        out = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", out)
+        try:
+            rc = pipeline_main(
+                ["backfill-context", "--chapters", "1-2", "--project-dir", str(tmp_project)]
+            )
+        finally:
+            release.set()
+            t.join(timeout=10)
+        assert rc == 1
+        payload = json.loads(out.getvalue())
+        assert payload["status"] == CommandStatus.BLOCKED.value
+        assert "run lock" in payload["message"]
+        assert "pipeline-run.lockfile" in payload["message"]
+
+    def test_run_to_checkpoint_busy_names_the_run_lock(
+        self, tmp_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The long-write BLOCKED answer surfaces the timed-out lockfile, so an
+        inner state-lock timeout is distinguishable from a run-lock one (M1).
+        """
+        real_run_lock = filelock_utils.RunLock
+        monkeypatch.setattr(checkpoint_flow, "RunLock", lambda d: real_run_lock(d, timeout=0.3))
+        t, release = self._hold_lock_in_thread(real_run_lock(tmp_project))
+        try:
+            result = run_to_checkpoint(tmp_project)
+        finally:
+            release.set()
+            t.join(timeout=10)
+        assert result.exit_code == 1
+        assert result.payload["status"] == CommandStatus.BLOCKED.value
+        assert "pipeline-run.lockfile" in result.payload["message"]
+
+    def test_init_state_lock_timeout_is_busy_not_unreadable(
+        self,
+        tmp_project: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        sample_seed_content: str,
+    ) -> None:
+        """A state-file lock timeout under the run lock must not be mislabeled
+        "unreadable" (M1): it answers BLOCKED naming the state lockfile.
+        """
+        save_state(tmp_project, PipelineState.default(str(tmp_project)))
+        real_read_lock = filelock_utils.ReadLock
+        real_write_lock = filelock_utils.WriteLock
+        monkeypatch.setattr(filelock_utils, "ReadLock", lambda d: real_read_lock(d, timeout=0.3))
+        t, release = self._hold_lock_in_thread(real_write_lock(tmp_project))
+        seed_file = tmp_project / "seed.md"
+        seed_file.write_text(sample_seed_content, encoding="utf-8")
+        try:
+            result = checkpoint_flow.init_project(str(seed_file), str(tmp_project))
+        finally:
+            release.set()
+            t.join(timeout=10)
+        assert result.exit_code == 1
+        assert result.payload["status"] == CommandStatus.BLOCKED.value
+        assert "pipeline-state.json.lockfile" in result.payload["message"]
+        assert "unreadable" not in result.payload["message"]

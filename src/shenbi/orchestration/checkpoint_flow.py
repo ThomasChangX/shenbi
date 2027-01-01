@@ -1094,6 +1094,11 @@ def init_project(
             if state_file.exists():
                 try:
                     existing = _load_state_locked(project_dir)
+                except TimeoutError:
+                    # Busy, not corruption: a state-lock timeout under the run
+                    # lock must reach the outer handler (which surfaces the
+                    # lockfile that timed out), not the "unreadable" answer.
+                    raise
                 except Exception:
                     return CommandResult(
                         {
@@ -1200,8 +1205,8 @@ def init_project(
                 },
                 0,
             )
-    except TimeoutError:
-        return _run_lock_busy()
+    except TimeoutError as exc:
+        return run_lock_busy(exc)
 
 
 _READ_LOCK_TIMEOUT_MESSAGE = (
@@ -1212,10 +1217,20 @@ _READ_LOCK_TIMEOUT_MESSAGE = (
 _RUN_LOCK_BUSY_MESSAGE = "pipeline is busy — another process holds the run lock, retry shortly"
 
 
-def _run_lock_busy() -> CommandResult:
-    """The long-write commands' answer when the run lock stays taken past its timeout."""
+def run_lock_busy(exc: TimeoutError) -> CommandResult:
+    """The long-write commands' answer when the run lock stays taken past its timeout.
+
+    The ``except TimeoutError`` handlers cover the whole ``with RunLock(...)``
+    block, so they also catch the SHORT inner state-lock critical sections
+    (the machine wrappers). Append the raised detail — it names the lockfile
+    that actually timed out — so a state-lock timeout is not reported as a
+    run-lock one (review r-20270102-04 M1). ``pipeline.cli`` reuses this for
+    backfill-context, whose generator surfaces the timeout as an exception
+    rather than a CommandResult (review r-20270102-04 I1).
+    """
+    detail = str(exc) or "run lock acquisition timed out"
     return CommandResult(
-        {"status": CommandStatus.BLOCKED, "message": _RUN_LOCK_BUSY_MESSAGE},
+        {"status": CommandStatus.BLOCKED, "message": f"{_RUN_LOCK_BUSY_MESSAGE} ({detail})"},
         1,
     )
 
@@ -1865,8 +1880,8 @@ def review_checkpoint(
             _save_state_locked(project_dir, state)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
-    except TimeoutError:
-        return _run_lock_busy()
+    except TimeoutError as exc:
+        return run_lock_busy(exc)
 
     log.info(
         "checkpoint_reviewed",
@@ -1910,8 +1925,8 @@ def run_to_checkpoint(project_dir: Path) -> CommandResult:
             _save_state_locked(project_dir, state)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
-    except TimeoutError:
-        return _run_lock_busy()
+    except TimeoutError as exc:
+        return run_lock_busy(exc)
 
     return CommandResult(orchestration_result_payload(state))
 
@@ -2104,8 +2119,8 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
             _save_state_locked(project_dir, state)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
-    except TimeoutError:
-        return _run_lock_busy()
+    except TimeoutError as exc:
+        return run_lock_busy(exc)
 
     return CommandResult(orchestration_result_payload(state))
 
