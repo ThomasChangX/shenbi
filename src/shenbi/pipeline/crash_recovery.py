@@ -166,10 +166,13 @@ def _emergency_cleanup(
             # Best-effort annotation only; must not abort the cleanup sequence.
             pass
 
-    # 2. Save pipeline state — under L1 unless this thread already holds it
-    # (flock conflicts across fds even in-process; a blind WriteLock here
-    # self-blocks to the 300s timeout when cleanup runs inside a locked
-    # critical section, e.g. via check_emergency_flag under cmd_next).
+    # 2. Save pipeline state — under the state-file lock unless this thread
+    # already holds it (flock conflicts across fds even in-process; a blind
+    # WriteLock here self-blocks to the 300s timeout when cleanup runs inside
+    # a locked critical section). Two-layer lock order (ticket
+    # shenbi/shenbi-core-optimization/11): a run interrupted between state
+    # writes holds only the outer RunLock, so holder_mode() is None and the
+    # transact_state branch takes the inner state WriteLock to save safely.
     try:
         from shenbi.pipeline.filelock_utils import holder_mode
         from shenbi.pipeline.machine import save_state

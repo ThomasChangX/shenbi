@@ -54,11 +54,50 @@ def transact_state(
 
 
 def save_state(project_dir: Path | str, state: PipelineState) -> None:
-    """Atomically save pipeline state to project_dir/pipeline-state.json."""
+    """Atomically save pipeline state to project_dir/pipeline-state.json.
+
+    Deliberately lock-free (ticket shenbi/shenbi-core-optimization/11): the
+    critical sections live at the wrappers below and at ``transact_state`` /
+    the reader commands, so an in-process nested caller (emergency cleanup)
+    never self-blocks on the same flock.
+    """
     project_dir = Path(project_dir)
     state_file = project_dir / STATE_FILENAME
     safe_write(state_file, state.to_json())
     log.debug("state_saved", project_dir=str(project_dir), phase=state.phase.value)
+
+
+def _load_state_locked(  # pyright: ignore[reportUnusedFunction] -- state-lock wrapper consumed from checkpoint_flow/chapter_loop
+    project_dir: Path | str,
+) -> PipelineState:
+    """Load pipeline state inside a state-file ReadLock critical section.
+
+    Inner-layer wrapper for the long-write entry points that hold only the
+    RunLock: the shared lock lets concurrent status/chapters readers through
+    and keeps the load off the state write window. Lock order is RunLock
+    outer, state lock inner — never the reverse.
+    """
+    from shenbi.pipeline.filelock_utils import ReadLock
+
+    with ReadLock(project_dir):
+        return load_state(project_dir)
+
+
+def _save_state_locked(  # pyright: ignore[reportUnusedFunction] -- state-lock wrapper consumed from checkpoint_flow/chapter_loop
+    project_dir: Path | str,
+    state: PipelineState,
+) -> None:
+    """Save pipeline state inside a state-file WriteLock critical section.
+
+    Inner-layer wrapper for the long-write entry points that hold only the
+    RunLock: the exclusive lock makes the state write window the only place a
+    writer excludes readers. Lock order is RunLock outer, state lock inner —
+    never the reverse.
+    """
+    from shenbi.pipeline.filelock_utils import WriteLock
+
+    with WriteLock(project_dir):
+        save_state(project_dir, state)
 
 
 def set_checkpoint(

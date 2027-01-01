@@ -18,12 +18,13 @@ from shenbi.contracts.enums import RedispatchDeferredReason
 from shenbi.logging import get_logger
 from shenbi.pipeline.chapter_loop import ChapterStep, chapter_sort_key
 from shenbi.pipeline.dispatch_helper import run_gate_g4
-from shenbi.pipeline.filelock_utils import ReadLock, WriteLock
+from shenbi.pipeline.filelock_utils import ReadLock, RunLock
 from shenbi.pipeline.machine import (
+    _load_state_locked,  # pyright: ignore[reportPrivateUsage]
+    _save_state_locked,  # pyright: ignore[reportPrivateUsage]
     clear_checkpoint,
     is_at_checkpoint,
     load_state,
-    save_state,
     set_checkpoint,
 )
 from shenbi.pipeline.seed_parser import parse_seed
@@ -673,11 +674,11 @@ def _run_closed_bundle_triggers(state: PipelineState, project_dir: Path, total: 
                     chapter=prev_ch,
                     context=f"Triggered skill failed for chapter {prev_ch}{suffix}",
                 )
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
                 return True
             if is_at_checkpoint(state):
                 state.chapter_loop.step_index = 1  # C1: prevent re-fire
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
                 return True
             if not closing:
                 state.trigger_steps_done.append(fanout_done_key(prev_ch))
@@ -690,9 +691,11 @@ def _run_closed_bundle_triggers(state: PipelineState, project_dir: Path, total: 
 def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
     """Run pipeline steps until a checkpoint is reached or the pipeline completes.
 
-    Assumes the caller already holds the WriteLock and will persist *state*.
-    Dispatches to genesis / chapter-loop / closure step runners, and handles
-    trigger execution + closure transition at the start of each new chapter.
+    Assumes the caller already holds the RunLock (single-writer mutual
+    exclusion for the whole run) and will persist *state* through the
+    state-lock wrappers. Dispatches to genesis / chapter-loop / closure step
+    runners, and handles trigger execution + closure transition at the start
+    of each new chapter.
     """
     # F304 (spec #6): RetryExhaustedError converts to an ESCALATION checkpoint
     # instead of escaping — the caller's save_state then persists the budget
@@ -719,7 +722,7 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
             # A pending checkpoint holds the queue (spec #125 rule 4 slot
             # guard): True → save → the is_at_checkpoint return below.
             if execute_pending_re_dispatches(state, project_dir):
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
                 if is_at_checkpoint(state):
                     return  # settle re-raise or #46 queue-drain escalation
 
@@ -733,7 +736,7 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
                     return
                 # Save state after each genesis step so progress survives
                 # process interruption (timeout, crash, etc.).
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
 
             elif phase == PipelinePhase.CHAPTER_LOOP:
                 cl = state.chapter_loop
@@ -755,7 +758,7 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
                     return
                 # Save state after each chapter step so progress survives
                 # process interruption (timeout, crash, etc.).
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
 
             elif phase == PipelinePhase.CLOSURE:
                 # Closure runner returns True on any successful step (not just
@@ -769,7 +772,7 @@ def orchestrate_to_checkpoint(state: PipelineState, project_dir: Path) -> None:
                         transition_closure_to_completed(state)
                         return  # step 10 done, pipeline complete
                     # Step advanced without checkpoint: save state and continue.
-                    save_state(project_dir, state)
+                    _save_state_locked(project_dir, state)
                 else:
                     # Closure step failed. The closure runner has no internal
                     # retry logic, so raise an escalation checkpoint for human
@@ -1080,14 +1083,17 @@ def init_project(
     )
     state_file = project_dir / "pipeline-state.json"
 
-    # spec #37 F327/T606: check + seed writes + save inside ONE WriteLock
+    # spec #37 F327/T606: check + seed writes + save inside ONE RunLock
     # critical section — the old check(ReadLock)->write(unlocked)->save(WL)
-    # split let two concurrent inits both pass the existence check.
+    # split let two concurrent inits both pass the existence check. Since the
+    # hold-scope narrowing (ticket shenbi/shenbi-core-optimization/11) the
+    # single-writer mutual exclusion is the RunLock; the state reads/writes
+    # take the short state-file locks via the machine wrappers.
     try:
-        with WriteLock(project_dir):
+        with RunLock(project_dir):
             if state_file.exists():
                 try:
-                    existing = load_state(project_dir)
+                    existing = _load_state_locked(project_dir)
                 except Exception:
                     return CommandResult(
                         {
@@ -1182,7 +1188,7 @@ def init_project(
                 state.chapter_loop.per_chapter_review_enabled = False
                 log.info("auto_mode_enabled", project_dir=str(project_dir))
 
-            save_state(project_dir, state)  # caller holds WriteLock
+            _save_state_locked(project_dir, state)  # inner state WriteLock under the RunLock
 
             log.info("project_initialized", project_dir=str(project_dir))
             return CommandResult(
@@ -1195,19 +1201,23 @@ def init_project(
                 0,
             )
     except TimeoutError:
-        return CommandResult(
-            {
-                "status": CommandStatus.BLOCKED,
-                "message": "pipeline is busy — another process holds the write lock, retry shortly",
-            },
-            1,
-        )
+        return _run_lock_busy()
 
 
 _READ_LOCK_TIMEOUT_MESSAGE = (
     "pipeline is busy — another process holds the pipeline-state lock, "
     "so the read timed out; retry shortly"
 )
+
+_RUN_LOCK_BUSY_MESSAGE = "pipeline is busy — another process holds the run lock, retry shortly"
+
+
+def _run_lock_busy() -> CommandResult:
+    """The long-write commands' answer when the run lock stays taken past its timeout."""
+    return CommandResult(
+        {"status": CommandStatus.BLOCKED, "message": _RUN_LOCK_BUSY_MESSAGE},
+        1,
+    )
 
 
 def _read_lock_timeout() -> CommandResult:
@@ -1542,8 +1552,8 @@ def review_checkpoint(
     the checkpoint pending (``volume_boundary_redo_refusal``).
     """
     try:
-        with WriteLock(project_dir):
-            state = load_state(project_dir)
+        with RunLock(project_dir):
+            state = _load_state_locked(project_dir)
 
             if not is_at_checkpoint(state):
                 return CommandResult(
@@ -1852,9 +1862,11 @@ def review_checkpoint(
             if feedback:
                 state.checkpoint_history[-1]["feedback"] = feedback
 
-            save_state(project_dir, state)
+            _save_state_locked(project_dir, state)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
+    except TimeoutError:
+        return _run_lock_busy()
 
     log.info(
         "checkpoint_reviewed",
@@ -1874,14 +1886,16 @@ def review_checkpoint(
 def run_to_checkpoint(project_dir: Path) -> CommandResult:
     """Execute toward the next checkpoint (loop-until-checkpoint).
 
-    Loads state under an exclusive WriteLock, runs the orchestration loop
-    (genesis / chapter-loop / closure) until a checkpoint is reached or the
-    pipeline completes, then persists state and returns the result payload.
-    When a checkpoint is already pending, returns ``blocked`` without running.
+    Holds the RunLock (single-writer mutual exclusion for the whole run) while
+    loading state through the state-lock wrapper and running the orchestration
+    loop (genesis / chapter-loop / closure) until a checkpoint is reached or
+    the pipeline completes, then persists state and returns the result
+    payload. When a checkpoint is already pending, returns ``blocked`` without
+    running.
     """
     try:
-        with WriteLock(project_dir):
-            state = load_state(project_dir)
+        with RunLock(project_dir):
+            state = _load_state_locked(project_dir)
             if is_at_checkpoint(state):
                 return CommandResult(
                     {
@@ -1893,9 +1907,11 @@ def run_to_checkpoint(project_dir: Path) -> CommandResult:
                 )
 
             orchestrate_to_checkpoint(state, project_dir)
-            save_state(project_dir, state)
+            _save_state_locked(project_dir, state)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
+    except TimeoutError:
+        return _run_lock_busy()
 
     return CommandResult(orchestration_result_payload(state))
 
@@ -1908,8 +1924,8 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
     completes the pipeline. Then delegates to the orchestration loop.
     """
     try:
-        with WriteLock(project_dir):
-            state = load_state(project_dir)
+        with RunLock(project_dir):
+            state = _load_state_locked(project_dir)
 
             # Self-heal orphaned counters from disk (spec §3.4):
             # retry_budget_consumed, revision_count.
@@ -1918,7 +1934,7 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
             heal_state_counters(state, project_dir)
 
             # Persist healed values immediately so crash-resume sees them.
-            save_state(project_dir, state)
+            _save_state_locked(project_dir, state)
 
             # Heal emergency shutdown state (spec §3.4): if the pipeline was
             # interrupted by a crash/SIGTERM, the current_step will be marked
@@ -1937,7 +1953,7 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
                     cl.current_step = CHAPTER_STEPS[cl.step_index].skill
                 else:
                     cl.current_step = ""
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
 
             # Truth-integrity check (spec §3.4): verify truth files exist
             # before resuming, so missing files surface immediately rather than
@@ -2072,7 +2088,7 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
             # Persist clamp/migration/consumption BEFORE the BLOCKED early
             # return, or every resume re-replays them (audit-T2 I3).
             if state_dirty:
-                save_state(project_dir, state)
+                _save_state_locked(project_dir, state)
 
             if is_at_checkpoint(state):
                 return CommandResult(
@@ -2085,9 +2101,11 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
                 )
 
             orchestrate_to_checkpoint(state, project_dir)
-            save_state(project_dir, state)
+            _save_state_locked(project_dir, state)
     except FileNotFoundError:
         return CommandResult({"status": CommandStatus.ERROR, "message": "project not found"}, 1)
+    except TimeoutError:
+        return _run_lock_busy()
 
     return CommandResult(orchestration_result_payload(state))
 
@@ -2146,11 +2164,12 @@ def backfill_context(project_path: Path, chapter_range: range) -> Iterator[tuple
     """
     from shenbi.pipeline.context_assemble import assemble_context, write_context_file
 
-    from shenbi.pipeline.filelock_utils import WriteLock
-
     # spec #37 T605: backfill previously ran entirely outside L1 — concurrent
     # pipeline commands could interleave with per-file context rewrites.
-    with WriteLock(project_path):
+    # Since the hold-scope narrowing (ticket shenbi/shenbi-core-optimization/11)
+    # the mutual exclusion is the RunLock; backfill touches no pipeline-state
+    # writes, so no state-file lock is taken at all.
+    with RunLock(project_path):
         for ch in chapter_range:
             try:
                 plan_path = f"plans/chapter-{ch}-plan.md"

@@ -87,7 +87,7 @@ def test_escalation_converted_to_checkpoint(monkeypatch, tmp_path):
 
     monkeypatch.setattr(checkpoint_flow, "set_checkpoint", fake_set_checkpoint)
     monkeypatch.setattr("shenbi.pipeline.genesis.run_genesis_step", raising_genesis)
-    monkeypatch.setattr(checkpoint_flow, "save_state", lambda *a, **k: None)
+    monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda *a, **k: None)
 
     st = _State()
     checkpoint_flow.orchestrate_to_checkpoint(st, tmp_path)  # pyright: ignore[reportArgumentType]

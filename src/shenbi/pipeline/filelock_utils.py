@@ -2,11 +2,21 @@
 
 Spec: docs/superpowers/specs/archive/2026-07-01-novel-pipeline-design.md Section 2.4.
 
-- WriteLock: exclusive (fcntl LOCK_EX), used by next/review/resume/init
-- ReadLock: shared (fcntl LOCK_SH), used by status/chapters
+Two layers (ticket shenbi/shenbi-core-optimization/11):
 
-Both operate on the SAME lockfile (pipeline-state.json.lockfile) so that
-LOCK_EX and LOCK_SH provide correct reader-writer mutual exclusion on POSIX.
+- RunLock: exclusive (fcntl LOCK_EX) on ``pipeline-run.lockfile``. Held by the
+  long-write entry points (next/resume/review/init/backfill-context) across a
+  whole run so concurrent writers cannot double-dispatch LLM work or race on
+  staging/chapters. It never touches the state lockfile, so readers are not
+  excluded during generation.
+- WriteLock: exclusive (fcntl LOCK_EX) on ``pipeline-state.json.lockfile``,
+  narrowed to the short state-file write critical sections.
+- ReadLock: shared (fcntl LOCK_SH) on the same state lockfile, narrowed to the
+  short state-file read critical sections (status/chapters).
+
+Lock order is RunLock outermost, then WriteLock/ReadLock; the reverse order is
+forbidden. Both state locks operate on the SAME lockfile so that LOCK_EX and
+LOCK_SH provide correct reader-writer mutual exclusion on POSIX.
 """
 
 from __future__ import annotations
@@ -23,6 +33,7 @@ from shenbi.logging import get_logger
 log = get_logger(__name__)
 
 LOCKFILE_NAME = "pipeline-state.json.lockfile"
+RUN_LOCKFILE_NAME = "pipeline-run.lockfile"
 
 # In-process holder self-check (spec #37): flock conflicts across fds even
 # within one process, so a second WriteLock acquisition by the same process
@@ -31,13 +42,26 @@ LOCKFILE_NAME = "pipeline-state.json.lockfile"
 _HOLDER_LOCK = threading.Lock()
 _HOLDER_MODE: dict[int, str] = {}  # thread id -> "read" | "write"
 
+# RunLock holder self-check (ticket shenbi/shenbi-core-optimization/11): the
+# run lock is tracked SEPARATELY — _RUN_HOLDERS must never be written by the
+# state locks and _HOLDER_MODE must never be written by RunLock, because
+# holder_mode() means "holds the state-file lock" for the emergency paths.
+_RUN_HOLDERS: dict[int, str] = {}  # thread id -> "run"
+
 
 def holder_mode() -> str | None:
-    """Return the L1 lock mode held by the *current thread*, or None."""
+    """Return the state-lock mode held by the *current thread*, or None."""
     with _HOLDER_LOCK:
         return _HOLDER_MODE.get(threading.get_ident())
 
 
+def run_holder_mode() -> str | None:
+    """Return the run-lock marker held by the *current thread*, or None."""
+    with _HOLDER_LOCK:
+        return _RUN_HOLDERS.get(threading.get_ident())
+
+
+DEFAULT_RUN_TIMEOUT = 30.0
 DEFAULT_WRITE_TIMEOUT = 300.0
 DEFAULT_READ_TIMEOUT = 30.0
 _POLL_INTERVAL = 0.05  # seconds between non-blocking flock retries
@@ -182,3 +206,58 @@ class ReadLock:
         with _HOLDER_LOCK:
             _HOLDER_MODE.pop(threading.get_ident(), None)
         log.debug("read_lock_released", lockfile=str(self._lockfile))
+
+
+class RunLock:
+    """Exclusive run lock (fcntl LOCK_EX) on its own lockfile.
+
+    Single-writer mutual exclusion for the whole-run entry points
+    (next/resume/review/init/backfill-context): a second concurrent writer
+    fails to this lock instead of double-dispatching LLM work or racing on
+    staging/chapters. Because the lockfile differs from the state lockfile,
+    readers (status/chapters) acquire their shared state lock immediately
+    while a run is in progress.
+
+    Default 30s timeout: a doomed second writer fails fast to BLOCKED instead
+    of queueing behind a run that can hold this lock for minutes.
+    """
+
+    def __init__(self, project_dir: Path | str, timeout: float = DEFAULT_RUN_TIMEOUT) -> None:
+        """Store lockfile path, timeout, and initial fd/fallback state."""
+        self._lockfile = Path(project_dir) / RUN_LOCKFILE_NAME
+        self._lockfile.parent.mkdir(parents=True, exist_ok=True)
+        self._timeout = timeout
+        self._fd: int | None = None
+        self._release_fn: Callable[[], None] | None = None
+
+    def __enter__(self) -> RunLock:
+        """Acquire the exclusive run lock (blocks competing writers only)."""
+        if sys.platform != "win32":
+            self._fd = os.open(str(self._lockfile), os.O_CREAT | os.O_RDONLY)
+            try:
+                _flock_acquire(
+                    self._fd, shared=False, timeout=self._timeout, lockfile=self._lockfile
+                )
+            except BaseException:
+                os.close(self._fd)
+                self._fd = None
+                raise
+        else:  # pragma: no cover
+            _, self._release_fn = _windows_acquire(self._lockfile, self._timeout)
+        with _HOLDER_LOCK:
+            _RUN_HOLDERS[threading.get_ident()] = "run"
+        log.debug("run_lock_acquired", lockfile=str(self._lockfile))
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        """Release the run lock and close the underlying file descriptor."""
+        if self._fd is not None:
+            _flock_release(self._fd)
+            os.close(self._fd)
+            self._fd = None
+        if self._release_fn is not None:  # pragma: no cover
+            self._release_fn()
+            self._release_fn = None
+        with _HOLDER_LOCK:
+            _RUN_HOLDERS.pop(threading.get_ident(), None)
+        log.debug("run_lock_released", lockfile=str(self._lockfile))

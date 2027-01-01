@@ -201,8 +201,9 @@ def mark_staging_checkpointed(project_dir: Path | str, targets: list[str]) -> No
     the emergency cleanup predicate must not rely on in-process memory.
 
     Concurrency: load-modify-write of the meta is NOT locked here; callers
-    (pipeline run loop, cmd_review) run under the project WriteLock, which
-    is a precondition — any future unlocked writer risks a lost mark.
+    (pipeline run loop, cmd_review) hold the RunLock — the single-writer
+    mutual exclusion for the whole run — which is a precondition; any future
+    unlocked writer risks a lost mark.
     """
     project_dir = Path(project_dir)
     meta = _load_staging_meta(project_dir)
