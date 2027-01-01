@@ -156,8 +156,8 @@ def test_cmd_review_reject_wired(tmp_path, monkeypatch):
     state.genesis.current_step = 17
     set_checkpoint(state, CheckpointType.GENESIS_COMPLETE)
 
-    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
-    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "_load_state_locked", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
     args = argparse.Namespace(decision="reject", feedback=None, project_dir=str(proj))
 
@@ -253,8 +253,8 @@ def test_cmd_review_chapter_escalation_reject_feedback_is_wired(tmp_path, monkey
     state.chapter_loop.step_index = 8  # spec #72: CHAPTER_STEPS[8] = state-settling
     set_checkpoint(state, CheckpointType.ESCALATION, chapter=3)
 
-    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
-    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "_load_state_locked", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
 
     fb = tmp_path / "fb.md"
@@ -355,8 +355,8 @@ def test_cmd_review_triggered_escalation_feedback_routes_to_failing_skill(tmp_pa
         "timestamp": "2026-10-08T00:00:00Z",
     }
 
-    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
-    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "_load_state_locked", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
 
     fb = tmp_path / "fb.md"
@@ -407,8 +407,8 @@ def test_review_feedback_for_a_failed_distill_mode_reaches_only_that_mode(tmp_pa
         "timestamp": "2026-10-08T00:00:00Z",
     }
 
-    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
-    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "_load_state_locked", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
 
     feedback = "重跑说明：L4 第四层补上中期弧线的收束"

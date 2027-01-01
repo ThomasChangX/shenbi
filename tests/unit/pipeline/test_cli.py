@@ -1158,8 +1158,8 @@ class TestResumeFailFastOnMissingTruth:
         from shenbi.pipeline.state import PipelinePhase, PipelineState
 
         state = PipelineState(phase=PipelinePhase.GENESIS)
-        monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
-        monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, s: None)
+        monkeypatch.setattr(checkpoint_flow, "_load_state_locked", lambda pd: state)
+        monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda pd, s: None)
         monkeypatch.setattr("shenbi.pipeline.state_heal.heal_state_counters", lambda s, pd: None)
         monkeypatch.setattr(checkpoint_flow, "verify_truth_integrity", lambda s, pd: ["truth"])
         called = {"later": False}

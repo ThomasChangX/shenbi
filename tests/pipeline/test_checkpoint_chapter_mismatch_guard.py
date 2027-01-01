@@ -98,8 +98,8 @@ def test_mismatch_modify_freezes_cursor_and_queues_redo(tmp_path, monkeypatch):
     state.chapter_loop.step_index = 9
     set_checkpoint(state, CheckpointType.STATE_SETTLE, chapter=1)
 
-    monkeypatch.setattr(checkpoint_flow, "load_state", lambda pd: state)
-    monkeypatch.setattr(checkpoint_flow, "save_state", lambda pd, st: None)
+    monkeypatch.setattr(checkpoint_flow, "_load_state_locked", lambda pd: state)
+    monkeypatch.setattr(checkpoint_flow, "_save_state_locked", lambda pd, st: None)
     monkeypatch.setattr(cli_mod, "emit_json", lambda payload: None)
     fb = tmp_path / "fb.md"
     fb.write_text("塌缩须修复", encoding="utf-8")

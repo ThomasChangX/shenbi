@@ -99,9 +99,9 @@ def _run2(args: argparse.Namespace) -> int:
     checkpoint_flow.run_gate_g4 = lambda *a, **k: {"status": "PASS", "must_fix": []}  # type: ignore[assignment]
     captured: list[PipelineState] = []
     if args.unsaved == "unsaved:on":
-        # checkpoint_flow calls save_state through its module global: replacing it keeps cmd_next from
-        # persisting, so the hook below sees the executor's result and nothing else.
-        checkpoint_flow.save_state = lambda project_dir, state: captured.append(state)  # type: ignore[assignment]
+        # checkpoint_flow calls _save_state_locked through its module global: replacing it keeps
+        # cmd_next from persisting, so the hook below sees the executor's result and nothing else.
+        checkpoint_flow._save_state_locked = lambda project_dir, state: captured.append(state)  # type: ignore[assignment]
     rc = cli.cmd_next(argparse.Namespace(project_dir=str(project)))
     if args.hook == "hook:on":
         crash_recovery.register_emergency_handlers(

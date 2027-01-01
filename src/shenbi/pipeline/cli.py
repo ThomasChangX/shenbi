@@ -34,6 +34,7 @@ from shenbi.orchestration.checkpoint_flow import (
     read_status,
     resume_pipeline,
     review_checkpoint,
+    run_lock_busy,
     run_to_checkpoint,
 )
 
@@ -116,8 +117,17 @@ def cmd_backfill_context(args: argparse.Namespace) -> int:
         ch = int(chapters)
         chapter_range = range(ch, ch + 1)
 
-    for message, is_error in backfill_context(project_path, chapter_range):
-        echo(message, err=is_error)
+    # Ticket 11 / review I1: the run lock is taken lazily on the first pull,
+    # so a busy pipeline surfaces here as TimeoutError instead of a
+    # CommandResult. Answer with the same BLOCKED envelope as the other four
+    # long-write entries rather than an uncaught traceback.
+    try:
+        for message, is_error in backfill_context(project_path, chapter_range):
+            echo(message, err=is_error)
+    except TimeoutError as exc:
+        result = run_lock_busy(exc)
+        emit_json(result.payload)
+        return result.exit_code
     return 0
 
 

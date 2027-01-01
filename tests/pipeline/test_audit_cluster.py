@@ -63,9 +63,9 @@ def test_cluster_savepoint_records_both_chapters(tmp_path: Path) -> None:
             output_paths=audit_report_paths(1, "shenbi-review-group-factual"),
         )
     ]
-    save_state = lambda *a, **kw: None  # noqa: E731
+    noop_save = lambda *a, **kw: None  # noqa: E731
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(cl, "save_state", save_state)
+        mp.setattr(cl, "_save_state_locked", noop_save)
         on_complete = cl._wave_savepoint(state, tmp_path, 1, [1, 2])(tasks)
         on_complete(0, DispatchResult(True, 0, "{}", ""))
     for n in (1, 2):

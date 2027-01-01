@@ -75,7 +75,11 @@ from shenbi.pipeline.crash_recovery import (
     is_shutdown_requested,
     register_emergency_handlers,
 )
-from shenbi.pipeline.machine import is_at_checkpoint, save_state, set_checkpoint
+from shenbi.pipeline.machine import (
+    _save_state_locked,  # pyright: ignore[reportPrivateUsage]
+    is_at_checkpoint,
+    set_checkpoint,
+)
 from shenbi.contracts.severity import NEGATION_PAYLOAD_TAIL
 from shenbi.pipeline.revision_router import (
     RevisionRoute,
@@ -692,7 +696,7 @@ def _wave_savepoint(
                     # List form (not joined string): crash forensics read exact
                     # membership without substring-collision ambiguity.
                     state.add_audit_result(n, "wave_completed", done)
-            save_state(project_dir, state)
+            _save_state_locked(project_dir, state)
             log.info(
                 "parallel_wave_savepoint", chapter=chapter, chapters=wave_chapters, skill=skill
             )
