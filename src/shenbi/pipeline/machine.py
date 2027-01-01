@@ -19,6 +19,18 @@ from shenbi.safe_write import now_iso, safe_write
 
 log = get_logger(__name__)
 
+__all__ = [
+    "STATE_FILENAME",
+    "_load_state_locked",
+    "_save_state_locked",
+    "clear_checkpoint",
+    "is_at_checkpoint",
+    "load_state",
+    "save_state",
+    "set_checkpoint",
+    "transact_state",
+]
+
 STATE_FILENAME = "pipeline-state.json"
 
 
@@ -67,7 +79,7 @@ def save_state(project_dir: Path | str, state: PipelineState) -> None:
     log.debug("state_saved", project_dir=str(project_dir), phase=state.phase.value)
 
 
-def _load_state_locked(  # pyright: ignore[reportUnusedFunction] -- state-lock wrapper consumed from checkpoint_flow/chapter_loop
+def _load_state_locked(
     project_dir: Path | str,
 ) -> PipelineState:
     """Load pipeline state inside a state-file ReadLock critical section.
@@ -83,7 +95,7 @@ def _load_state_locked(  # pyright: ignore[reportUnusedFunction] -- state-lock w
         return load_state(project_dir)
 
 
-def _save_state_locked(  # pyright: ignore[reportUnusedFunction] -- state-lock wrapper consumed from checkpoint_flow/chapter_loop
+def _save_state_locked(
     project_dir: Path | str,
     state: PipelineState,
 ) -> None:
