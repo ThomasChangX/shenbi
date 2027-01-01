@@ -3263,8 +3263,8 @@ def _collect_declared_truth_fields() -> dict[str, list[str]]:
             # read_fields is keyed by the contract path, e.g. "truth/current_state.md".
             rel = read_path.removeprefix("truth/")
             if rel in declared:
-                for field in fields:
-                    declared[rel][field] = None  # de-dupe, preserve first-seen order
+                for field_name in fields:
+                    declared[rel][field_name] = None  # de-dupe, preserve first-seen order
     return {name: list(fields) for name, fields in declared.items()}
 
 

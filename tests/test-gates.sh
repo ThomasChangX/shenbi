@@ -263,7 +263,7 @@ echo "--- Test 6: validate-gate.py CLI ---"
 
 # 6a: No args should print usage and exit 1
 USAGE_OUTPUT=$($VALIDATE_GATE 2>&1) || USAGE_EXIT=$?
-if [ "${USAGE_EXIT:-0}" -eq 1 ] && echo "$USAGE_OUTPUT" | grep -q "Usage:"; then
+if [ "${USAGE_EXIT:-0}" -eq 1 ] && grep -q "Usage:" <<< "$USAGE_OUTPUT"; then
     test_pass "CLI no-args prints Usage and exits 1"
 else
     test_fail "CLI no-args" "expected usage message with exit 1, got exit=${USAGE_EXIT:-0}"

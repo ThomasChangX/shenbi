@@ -10,10 +10,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      # For bot-pr-ci.yml, called on the PR just created: it dispatches the CI
-      # workflows and reports their outcome as commit statuses.
-      actions: write
-      statuses: write
+    outputs:
+      pull-request-number: ${{ steps.create-pr.outputs.pull-request-number }}
+      pull-request-head-sha: ${{ steps.create-pr.outputs.pull-request-head-sha }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -83,12 +82,16 @@ jobs:
           branch: pre-commit-autoupdate
           delete-branch: true
           labels: dependencies, pre-commit
-      - name: Run CI on the pull request
-        # The pull_request runs this PR triggers sit in action_required: a PR
-        # opened with GITHUB_TOKEN needs an approval nobody is notified about,
-        # and #385 sat untouched for a day with no check reported.
-        if: steps.create-pr.outputs.pull-request-number != ''
-        uses: ./.github/workflows/bot-pr-ci.yml
-        with:
-          branch: pre-commit-autoupdate
-          head_sha: ${{ steps.create-pr.outputs.pull-request-head-sha }}
+
+  run-ci:
+    # Reusable workflow must be called at job level (calling it as a step
+    # failed with "Can't find action.yml", leaving #433 with 0 CI checks).
+    needs: autoupdate
+    if: needs.autoupdate.outputs.pull-request-number != ''
+    permissions:
+      actions: write
+      statuses: write
+    uses: ./.github/workflows/bot-pr-ci.yml
+    with:
+      branch: pre-commit-autoupdate
+      head_sha: ${{ needs.autoupdate.outputs.pull-request-head-sha }}

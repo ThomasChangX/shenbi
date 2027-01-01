@@ -38,7 +38,7 @@ elif changed="$(git diff --name-only main...HEAD)" && grep -qE '^(docs/|mkdocs\.
   # 单次 build 捕获输出与 exit code
   if ! out="$(uv run mkdocs build --strict 2>&1)"; then
     # (a) 死链 → 必失败
-    if echo "$out" | grep -q 'contains a link'; then
+    if grep -q 'contains a link' <<< "$out"; then
       echo "$out" | grep 'contains a link'; exit 1
     fi
     # 判 libcairo-only：剥离 libcairo 归因行后若仍有 WARNING/ERROR 则真失败
