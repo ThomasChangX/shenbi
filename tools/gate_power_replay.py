@@ -32,6 +32,7 @@ from shenbi.gates.shared import (
     strip_scene_markers,
 )
 from shenbi.text.cjk import CJK_EXT_CHAR_RE
+from shenbi.text.voice_lexicon import load_domain_lexicon
 
 # 附录 A 口径列（spec r2）＋ M3 对齐（hook_type_rotation 读 plans 历史 → truth 依赖）。
 # I1 口径双形统一（spec #116 Task 4 审查移交）：canonical id 统一取 check 行发射形
@@ -329,8 +330,9 @@ def render_report(
     ]
     lines += _protagonist_report_lines(project_dir, contents)
     if contents:
+        _ending_rules = load_domain_lexicon(project_dir).ending_archetypes
         trans = [count_transition_words(strip_narrative_body(c)) for c in contents]
-        ending_none = sum(1 for c in contents if ending_archetype_of(c) is None)
+        ending_none = sum(1 for c in contents if ending_archetype_of(c, _ending_rules) is None)
         sim_raw = [count_similes(c)["per_1000"] for c in contents]
         sim_narr = [count_similes(strip_narrative_body(c))["per_1000"] for c in contents]
         lines += [

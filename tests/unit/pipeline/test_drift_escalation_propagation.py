@@ -20,7 +20,7 @@ def _make_project(tmp_path: Path, ch4_text: str) -> Path:
     return tmp_path
 
 
-DEGRADED = "冷在场于第七层深度。冷值7.3，在场度0.89。系统阈值参数格式串。" * 30
+DEGRADED = "参数确认：格式串校验，槽位7.3，阈值0.89。帧序列。" * 30
 
 
 def test_escalation_propagates_out_of_check(tmp_path):

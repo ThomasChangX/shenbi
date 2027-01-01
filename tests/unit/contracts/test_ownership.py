@@ -7,7 +7,7 @@ from shenbi.contracts.ownership import (
 )
 
 
-def test_genre_config_has_twelve_write_keys() -> None:
+def test_genre_config_has_thirteen_write_keys() -> None:
     own = get_ownership("shenbi-genre-config", "genre-config.json")
     assert own is not None
     assert own.level == "field"
@@ -17,6 +17,7 @@ def test_genre_config_has_twelve_write_keys() -> None:
         "chapter_types",
         "chapter_word",
         "custom_rules",
+        "domain_lexicon",  # 06: optional domain lexicon block
         "fatigue_words",
         "pacing",
         "primary_platform",  # spec #72: optional platform key

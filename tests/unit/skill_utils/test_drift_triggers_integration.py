@@ -335,7 +335,7 @@ def test_linguistic_drift_e2e_escalate_pauses_pipeline(tmp_path) -> None:
 
     project = _write_clean_project(tmp_path, [1, 2, 3])
     # ~4 system-term hits per 11 chars → ~360‰ > escalate threshold (100‰)
-    polluted = "参数系统在场度冷知道。" * 40
+    polluted = "参数格式串槽位帧序列阈值PhaseMH-。" * 40
     (project / "chapters" / "chapter-4.md").write_text(polluted, encoding="utf-8")
 
     with pytest.raises(DriftEscalationError, match="system term density"):

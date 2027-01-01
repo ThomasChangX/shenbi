@@ -165,7 +165,7 @@ def test_simile_flooded_warns_pileup_side() -> None:
 
 
 def test_ending_repeated_helper_three_ledger_closers() -> None:
-    """Helper 级：三真实章尾窗各追记账目收束句 → ending_archetype_of 三连「账目形态」."""
+    """Helper 级：三真实章尾窗各追记账目收束句 → ending_archetype_of 三连「数字收束」."""
     from shenbi.gates.g4.chapter_drafting import ending_archetype_of
 
     names = (
@@ -174,7 +174,7 @@ def test_ending_repeated_helper_three_ledger_closers() -> None:
         "chapter-3-ending-ledgered.md",
     )
     arch = [ending_archetype_of((FIX_DIR / n).read_text(encoding="utf-8")) for n in names]
-    assert arch == ["账目形态"] * 3, arch
+    assert arch == ["数字收束"] * 3, arch
 
 
 # ── helper 级红测（truth/历史上下文；构造性输入 inline，G0.9 允许面）──
@@ -191,11 +191,20 @@ def test_prop_handoff_helper_flags_undeclared_handoff() -> None:
 
 def test_counter_reconciliation_helper_flags_plan_prose_conflict() -> None:
     """N+M 声明基值≠facts 现值＋正文总数/序数 ∉ 允许集 → counter 三臂 issue."""
+    from shenbi.contracts.skills.genre_config import CounterAnchorRule
     from shenbi.gates.g4.chapter_drafting import check_counter_reconciliation
 
     memo = "- 计数: 鉴录名数 5+1"
     prose = "《鉴录》上如今共六个名字。鉴录里第七个名字空着。"
-    issues = check_counter_reconciliation(prose, memo, {"鉴录名数": {"value": 4}}, fp="x.md")
+    issues = check_counter_reconciliation(
+        prose,
+        memo,
+        {"鉴录名数": {"value": 4}},
+        fp="x.md",
+        counter_anchors=[
+            CounterAnchorRule(counter="鉴录名数", family=["名字"], anchors=["《鉴录》", "鉴录"])
+        ],
+    )
     assert any(i.startswith("cd.counter.base_mismatch") for i in issues), issues
     assert any(i.startswith("cd.counter.prose_mismatch") for i in issues), issues
 
@@ -301,6 +310,9 @@ def test_voice_density_two_level_three_states(tmp_path: Path) -> None:
         d.mkdir()
         for sub in ("characters", "plans"):
             shutil.copytree(FIX_DIR / sub, d / sub, dirs_exist_ok=True)
+        (d / "genre-config.json").write_text(
+            json.dumps({"domain_lexicon": {"voice_verbs": ["入账"]}}), encoding="utf-8"
+        )
         base = (FIX_DIR / "chapter-1-voice-stripped.md").read_text(encoding="utf-8")
         (d / "chapter-1.md").write_text(base.rstrip("\n") + f"\n\n{inject}\n", encoding="utf-8")
         res = json.loads(

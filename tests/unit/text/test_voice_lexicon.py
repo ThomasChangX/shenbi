@@ -75,8 +75,10 @@ def test_catchphrases_value_containing_fence(card: str, expected: list[str]) -> 
 
 def test_distinct_signals_counting() -> None:
     body = "他心里想：这笔我先记下。利息又涨了。这买卖不亏吧？\n他又数了一遍。"
-    # catchphrase 命中(1) + 动词族命中(1, 利息) + 自嘲反问(1) = 3；重复 catchphrase 去重
-    assert distinct_voice_signals(body, ["这笔我先记下"]) == 3
+    # catchphrase 命中(1) + 配置动词族命中(1, 利息) + 自嘲反问(1) = 3
+    assert distinct_voice_signals(body, ["这笔我先记下"], voice_verbs=("利息",)) == 3
+    # 中性默认空词表：动词族不计 → 2
+    assert distinct_voice_signals(body, ["这笔我先记下"]) == 2
 
 
 def test_distinct_signals_empty_body() -> None:

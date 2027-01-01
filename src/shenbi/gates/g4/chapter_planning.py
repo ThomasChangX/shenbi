@@ -1,6 +1,7 @@
 """G4 checker for shenbi-chapter-planning."""
 
 from __future__ import annotations
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from shenbi.status import GateStatus
 from typing import Any
@@ -29,6 +30,7 @@ from shenbi.gates.shared import (
     pack_scenes,
     parse_scene_declarations,
     passed,
+    read_genre_config,
     resolve_input_path,
     split_scenes,
 )
@@ -95,6 +97,43 @@ def declared_history(project_dir: str | None) -> dict[int, dict[str, Any]]:
             except (TypeError, ValueError):
                 continue
     return out
+
+
+#: Default v4 hook-type wordlist — single source mirrored by
+#: ``shenbi.pipeline.chapter_loop.DECLARED_WORDLISTS["章尾钩型"]`` and the
+#: chapter-planning SKILL; overridable via optional ``pacing.hook_types``.
+DEFAULT_HOOK_TYPES: tuple[str, ...] = (
+    "悬念钩",
+    "危机钩",
+    "情感钩",
+    "反转钩",
+    "账目钩",
+    "信物钩",
+    "对位钩",
+)
+
+
+def build_payoff_axis_re(payoff_axes: Sequence[str] | None = None) -> re.Pattern[str]:
+    """Regex for the payoff-axis declaration (shared by planning + drafting).
+
+    With configured ``pacing.payoff_axes`` the axis name must be one of them;
+    with an empty/absent list any non-empty parenthesised ``轴（...）`` is
+    accepted (genre-neutral default).
+    """
+    cleaned = [str(a).strip() for a in (payoff_axes or ()) if str(a).strip()]
+    if cleaned:
+        alt = "|".join(re.escape(a) for a in sorted(set(cleaned), key=len, reverse=True))
+        return re.compile(rf"轴[（(]?(?:{alt})")
+    return re.compile(r"轴[（(][^）)\n]+[）)]")
+
+
+def _pacing_hook_types(pacing_cfg: Mapping[str, Any]) -> tuple[str, ...]:
+    raw = pacing_cfg.get("hook_types")
+    if isinstance(raw, list):
+        cleaned = tuple(str(v).strip() for v in raw if str(v).strip())
+        if cleaned:
+            return cleaned
+    return DEFAULT_HOOK_TYPES
 
 
 def _spec82_sequence_gates(
@@ -526,15 +565,14 @@ def _spec82_hook_age(
 def _spec82_core_motif_touch(
     n: int, project_dir: str | None, mf: list[str], c: list[dict[str, Any]]
 ) -> None:
-    """Spec #82 T6: core-motif supply floor (轮回触点◆ single chain).
+    """Spec #82 T6: core-motif supply floor (config-declared marker chain).
 
     Data base: the T0 snapshot's 节点标记集 (volume_map-derived, not a memo
-    duty). The gate filters 轮回触点◆ out of every chapter's marker set
-    BEFORE computing the gap — a union of all ◆ markers would let 萤回触◆
-    mask a broken 轮回 chain (vol-1's 16-chapter drought passed with union
-    gaps ≤7; plan R2/I1). Dual-path fixer: planning (touchpoint beat for a
-    ◆-marked node) / volume-outlining (rearrange ◆, ungenerated chapters
-    only). First marker before the current volume start is not counted.
+    duty). The marker name comes from ``pacing.core_motif_touch.marker`` —
+    no hardcoded genre marker: an unconfigured marker degrades to WARN and
+    skips the gap check. Only the configured marker counts as a touchpoint
+    (other markers never mask a broken chain). First marker before the
+    current volume start is not counted.
     """
     if not project_dir or n <= 3:
         return
@@ -547,10 +585,21 @@ def _spec82_core_motif_touch(
             {
                 "id": "G4.cp.core_motif_touch",
                 "s": GateStatus.WARN,
-                "r": "pacing.core_motif_touch 缺席——退 WARN（spec #82 T6）",
+                "r": "pacing.core_motif_touch.marker 未配置——退 WARN 并跳过（spec #82 T6）",
             }
         )
         return
+    marker = cmt.get("marker")
+    if not isinstance(marker, str) or not marker.strip():
+        c.append(
+            {
+                "id": "G4.cp.core_motif_touch",
+                "s": GateStatus.WARN,
+                "r": "pacing.core_motif_touch.marker 未配置——退 WARN 并跳过（spec #82 T6）",
+            }
+        )
+        return
+    marker = marker.strip()
     max_gap = int(cmt.get("max_gap", 6))
     hist = declared_history(project_dir)
     # spec r6/N2 (audit-T9/I2): same-volume scope as T1 — the back-walk stops
@@ -568,14 +617,14 @@ def _spec82_core_motif_touch(
                 break
     last = None
     for k in range(n - 1, max(0, vol_start - 1), -1):
-        if "轮回触点◆" in ((hist.get(k) or {}).get("节点标记集") or []):
+        if marker in ((hist.get(k) or {}).get("节点标记集") or []):
             last = k
             break
     gap = (n - last) if last is not None else None
     if gap is not None and gap > max_gap:
         mf.append(
-            f"G4.cp.core_motif_touch:ch{n}:距上次轮回触点◆ {gap}>{max_gap} 章"
-            f"（金手指/母题供给下限——单一标记链，萤回触◆ 不抵轮回；修复者: planning 本章为◆节点补触点拍 / volume-outlining 重排◆（仅未生成章））"
+            f"G4.cp.core_motif_touch:ch{n}:距上次配置标记「{marker}」{gap}>{max_gap} 章"
+            f"（金手指/母题供给下限——单一标记链，其它标记不抵；修复者: planning 本章为标记节点补触点拍 / volume-outlining 重排标记（仅未生成章））"
         )
 
 
@@ -624,6 +673,11 @@ def g4_chapter_planning(
             log.warning("cp_scene_budget_fanqie_band_fallback", band=_fanqie_band)
     _mn_cfg, _mx_cfg = chapter_word_min_max(project_dir)
     chapter_band = (_mn_cfg or 2800, _mx_cfg or 4000)
+    _pacing_cfg: dict[str, Any] = (
+        (read_genre_config(project_dir) or {}).get("pacing") or {} if project_dir else {}
+    )
+    _payoff_axes = _pacing_cfg.get("payoff_axes")
+    _allowed_hook_types = _pacing_hook_types(_pacing_cfg)
 
     def _memo_decl_sizes(plan_path: Path) -> list[int]:
         """Sibling memo's declared sizes (packing-window input)."""
@@ -785,13 +839,16 @@ def g4_chapter_planning(
                         f"G4.cp.tension_tier:{fp}:v3_requires_张力拍分级行 "
                         "（[微|章|大]+形态——分级声明制）"
                     )
-                _payoff_m = re.search(r"\*\*payoff 拍\*\*[：:]\s*(.+)", content)
-                if _payoff_m and not re.search(
-                    r"轴[（(]?(债|名声|名字数|进度)", _payoff_m.group(1)
-                ):
+                _payoff_m = re.search(r"\*\*payoff 拍\*\*[：:][ \t]*(.+)", content)
+                if _payoff_m and not build_payoff_axis_re(_payoff_axes).search(_payoff_m.group(1)):
+                    _axes_desc = (
+                        "/".join(str(a) for a in _payoff_axes)
+                        if isinstance(_payoff_axes, list) and _payoff_axes
+                        else "任意非空轴名"
+                    )
                     mf.append(
                         f"G4.cp.payoff_axis:{fp}:v3_requires_轴量声明 "
-                        "（类型｜轴(债/名声/名字数/进度)｜量——四轴登记为兑现唯一口径）"
+                        f"（类型｜轴({_axes_desc})｜量——轴登记为兑现唯一口径；轴表由 pacing.payoff_axes 配置）"
                     )
 
         # ── spec #75 G4.cp.declarations — 三声明行（时间锚/余额/POV）──
@@ -936,18 +993,11 @@ def g4_chapter_planning(
             _hook_type_m = re.search(r"^章尾钩型[：:]\s*(\S+)", content, re.M)
             if not _hook_type_m:
                 mf.append(f"G4.cp.missing_hook_type:{fp}")
-            elif _hook_type_m.group(1).strip() not in (
-                "悬念钩",
-                "危机钩",
-                "情感钩",
-                "反转钩",
-                "账目钩",
-                "信物钩",
-                "对位钩",
-            ):
+            elif _hook_type_m.group(1).strip() not in _allowed_hook_types:
                 mf.append(
                     f"G4.cp.hook_type_wordlist:{fp}:{_hook_type_m.group(1)}"
-                    f"（七型词表外自造型——悬念/危机/情感/反转/账目/信物/对位）"
+                    f"（词表外自造型——{'/'.join(_allowed_hook_types)}；"
+                    "默认七型与 chapter_loop v4 集合一致，可由 pacing.hook_types 覆写）"
                 )
 
         if re.search(r"\*{0,2}payoff\s*拍\*{0,2}\s*[:：]\s*\S", content):

@@ -16,7 +16,7 @@ GENRE = {
     "custom_rules": [],
     "fatigue_words": {"forbidden": []},
     "updated": "",
-    "pacing": {"core_motif_touch": {"max_gap": 6, "shadow": False}},
+    "pacing": {"core_motif_touch": {"marker": "轮回触点◆", "max_gap": 6, "shadow": False}},
     "market_params": {
         "payoff_density": {"window": 3, "min": 1},
         "hook_grading": {"max_consecutive_micro": 2},
@@ -132,3 +132,25 @@ def test_config_absent_warn_row(tmp_path: Path) -> None:
     )
     res = _json.loads(out)
     assert any("core_motif_touch" in str(c.get("id", "")) for c in res.get("checks", []))
+
+
+def test_marker_missing_warns_and_skips(tmp_path: Path) -> None:
+    """No hardcoded marker: missing marker → WARN skip (no FAIL even on a gap)."""
+    import json as _json
+
+    genre = json.loads(json.dumps(GENRE))
+    genre["pacing"]["core_motif_touch"] = {"max_gap": 6, "shadow": False}
+    _mk(tmp_path, ch=45, markers={38: ["轮回触点◆"]}, genre=genre)
+    out = g4_chapter_planning(
+        [str(tmp_path / "plans" / "chapter-45-plan.md")], rd=None, project_dir=str(tmp_path)
+    )
+    res = _json.loads(out)
+    assert not any("core_motif_touch" in m for m in res["must_fix"])
+    rows = [c for c in res.get("checks", []) if c.get("id") == "G4.cp.core_motif_touch"]
+    assert rows and rows[0]["s"] == "WARN" and "marker" in rows[0]["r"]
+
+
+def test_fail_message_has_no_single_novel_other_marker(tmp_path: Path) -> None:
+    _mk(tmp_path, ch=45, markers={38: ["轮回触点◆"], 40: ["萤回触◆"]})
+    msgs = [m for m in _mf(tmp_path, 45) if "core_motif_touch" in m]
+    assert msgs and all("萤回触◆" not in m for m in msgs), msgs

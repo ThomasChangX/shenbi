@@ -169,5 +169,18 @@
     "reviewer": "pipeline-autonomous",
     "decision": "approved",
     "date": "2026-07-16"
+  },
+  "domain_lexicon": {
+    "voice_verbs": [],
+    "simile_domains": {},
+    "opening_verb_families": {},
+    "monotonous_opener_families": [],
+    "counter_anchors": [],
+    "ending_archetypes": [],
+    "currency_units": [],
+    "drift_system_terms": [],
+    "drift_pattern_fingerprints": [],
+    "reserved_names": [],
+    "known_orgs": []
   }
 }

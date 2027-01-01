@@ -125,14 +125,16 @@ def build_bundle_audit_context(project_dir: Path, chapters: list[int]) -> Shared
     # consumed by dispatch_helper's list-injection branch (checkpoint 10).
     try:
         from shenbi.gates.g4.chapter_drafting import ending_archetype_of
+        from shenbi.text.voice_lexicon import load_domain_lexicon
 
+        _ending_rules = load_domain_lexicon(project_dir).ending_archetypes
         for k in range(max(1, min(chapters) - 9), max(chapters) + 1):
             if k == chapters[0]:
                 text = ctx.chapter_text
             else:
                 cf = project_dir / "chapters" / f"chapter-{k}.md"
                 text = cf.read_text(encoding="utf-8") if cf.is_file() else ""
-            arch = ending_archetype_of(text) if text else None
+            arch = ending_archetype_of(text, _ending_rules) if text else None
             if arch:
                 ctx.ending_history.append(f"第{k}章: {arch}")
     except Exception:  # noqa: BLE001 -- observability only, never block audits

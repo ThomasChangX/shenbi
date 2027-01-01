@@ -13,10 +13,11 @@ NORMAL_PROSE = """
 """
 
 DEGRADED_PROSE = """
-冷在场于第七层深度。系统参数确认：冷值 7.3，在场度 0.89。
-冷知道深度在第八层。参数更新：冷值 8.1，在场度 0.92。
-冷在场于第九层深度。系统确认：冷值 9.0，在场度 0.95。
-静在场。光冷。隙在场。
+参数确认：格式串校准，槽位 7.3，阈值 0.89。
+帧序列更新：槽位 8.1，阈值 0.92。Phase 确认。
+参数写入：格式串 9.0，槽位 0.95，阈值 0.97。
+参数 格式串 槽位 帧序列 阈值 参数 格式串 槽位 帧序列 阈值。
+格式串。槽位。帧序列。
 """
 
 
@@ -39,6 +40,32 @@ def test_detect_drift_triggers_on_large_deviation():
     result = detect_drift(current, baseline)
     assert result.is_drift
     assert result.severity in ("WARN", "HARD", "ESCALATE")
+
+
+def test_default_terms_exclude_single_novel_system_words():
+    """系统/历法/在场度 etc. are not default system terms."""
+    metrics = compute_linguistic_metrics("系统提示：历法校准，冷在场于在场度。")
+    assert metrics["system_term_density"] == 0.0
+
+
+def test_project_dir_domain_lexicon_overrides_drift_vocab(tmp_path):
+    import json
+
+    (tmp_path / "genre-config.json").write_text(
+        json.dumps(
+            {
+                "domain_lexicon": {
+                    "drift_system_terms": ["系统"],
+                    "drift_pattern_fingerprints": ["冷在"],
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    metrics = compute_linguistic_metrics("系统提示：冷在。", tmp_path)
+    assert metrics["system_term_density"] > 0.0
+    assert metrics["pattern_density"] > 0.0
 
 
 def test_detect_drift_no_false_positive():

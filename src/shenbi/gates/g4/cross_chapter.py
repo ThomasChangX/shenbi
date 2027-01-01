@@ -14,7 +14,7 @@ carries one novel's proper nouns as its only source.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import re
 from dataclasses import dataclass
@@ -30,11 +30,12 @@ log = get_logger(__name__)
 
 # ---------- context / bootstrap vocabulary ----------
 
-#: #74 项 4 落地前的 bootstrap：registry 在场时由 load_name_registry 接管。
-_BOOTSTRAP_WHITELIST: tuple[str, ...] = ("临", "他")
-_BOOTSTRAP_RESERVED: tuple[str, ...] = ("灯",)
-#: 机构扫描种子（#74 项 2 修卡后由卡字段接管；prose 侧词表 = 种子 ∪ 卡机构字段）。
-_BOOTSTRAP_ORGS: tuple[str, ...] = ("星象局", "历法房")
+#: 06 号票：单一小说词表已清空——中性默认空集，数据改由 name_registry /
+#: 角色卡 / genre-config domain_lexicon 提供（registry 或卡/配置在场即生效）。
+_BOOTSTRAP_WHITELIST: tuple[str, ...] = ()
+_BOOTSTRAP_RESERVED: tuple[str, ...] = ()
+#: 机构扫描种子（中性默认空集；prose 侧词表 = 卡机构字段 ∪ domain_lexicon.known_orgs）。
+_BOOTSTRAP_ORGS: tuple[str, ...] = ()
 
 
 @dataclass
@@ -58,8 +59,8 @@ def load_name_registry(registry_dir: Path | None) -> tuple[tuple[str, ...], tupl
 
     Rows follow the seeded layout ``| 类别 | 名 | 备注 |``; 登记名/代词白名单
     rows feed the whitelist, 禁用名 rows feed the reserved-name scan. Absent
-    or unparseable registry → bootstrap pair (caller-visible WARN covers the
-    degradation).
+    or unparseable registry → neutral empty pair (caller-visible WARN covers
+    the degradation).
     """
     whitelist = list(_BOOTSTRAP_WHITELIST)
     reserved = list(_BOOTSTRAP_RESERVED)
@@ -129,13 +130,30 @@ def prev_chapter_path(chapter_path: Path) -> Path | None:
 # ---------- invariant 6: asset continuity (memo balance declaration line) ----------
 
 _CN_NUM_VALS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
-_EVENT_DECL_RE = re.compile(
-    r"^-\s*事件[：:]\s*(收入|支出)\|\s*([一二三四五六七八九十百千\d]+)文\|\s*(.+?)\s*$",
-    re.MULTILINE,
-)
-_BALANCE_DECL_RE = re.compile(
-    r"^-\s*余额[：:]\s*([一二三四五六七八九十百千\d]+)文\s*$", re.MULTILINE
-)
+
+
+def _event_decl_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
+    from shenbi.text.voice_lexicon import currency_amount_pattern
+
+    # 结构化声明走 loose 分守卫（评审 F3）——「支出|十五分|买盐」等分位
+    # 金额可读；散文同形词拦截只在 strict_prose=True 的散文扫描档生效。
+    return re.compile(
+        r"^-\s*事件[：:]\s*(收入|支出)\|\s*(?P<amount>"
+        + currency_amount_pattern(units, strict_prose=False)
+        + r")\|\s*(.+?)\s*$",
+        re.MULTILINE,
+    )
+
+
+def _balance_decl_re(units: Sequence[str] | None = None) -> re.Pattern[str]:
+    from shenbi.text.voice_lexicon import currency_amount_pattern
+
+    return re.compile(
+        r"^-\s*余额[：:]\s*(?P<amount>"
+        + currency_amount_pattern(units, strict_prose=False)
+        + r")\s*$",
+        re.MULTILINE,
+    )
 
 
 def cn_amount(tok: str) -> int | None:
@@ -156,6 +174,11 @@ def cn_amount(tok: str) -> int | None:
             total += (num or 1) * 1000
             num = 0
     return total + num if (total or num) else None
+
+
+def _fmt_amount(v: float) -> str:
+    """跳变报文数值：整值裸印（192），小数去尾零（0.85/-84.15）。"""
+    return f"{v:g}"
 
 
 # ---------- invariant 4/5: prop chain + card attributes ----------
@@ -181,15 +204,12 @@ def load_known_props(registry_path: Path | None) -> dict[str, str]:
 
 
 def load_known_orgs(card_dir: Path | None, project_dir: Path | None = None) -> set[str]:
-    """Prose-side org scan vocabulary: bootstrap seeds ∪ card 机构 fields.
+    """Prose-side org scan vocabulary: card 机构 fields ∪ domain_lexicon.known_orgs.
 
-    #74 项 2 修卡后 real data flows in via the cards; the bootstrap pair is
-    the documented fallback for the old corpus (and the fixture regression
-    set), not a second source of truth.
-
-    Cards are read through ``truth_index.read_character_card``: a card that
-    cannot be read is skipped with a warning that names it relative to
-    *project_dir*, or to *card_dir* when no project directory is given.
+    No hardcoded org vocabulary remains (empty neutral default). Cards are
+    read through ``truth_index.read_character_card``: a card that cannot be
+    read is skipped with a warning that names it relative to *project_dir*,
+    or to *card_dir* when no project directory is given.
     """
     orgs = set(_BOOTSTRAP_ORGS)
     if card_dir and card_dir.is_dir():
@@ -202,6 +222,10 @@ def load_known_orgs(card_dir: Path | None, project_dir: Path | None = None) -> s
             m = re.search(r"^\s*机构[：:]\s*(\S+)", character.text, re.MULTILINE)
             if m:
                 orgs.add(m.group(1))
+    if project_dir is not None:
+        from shenbi.text.voice_lexicon import load_domain_lexicon
+
+        orgs.update(o for o in load_domain_lexicon(project_dir).known_orgs if o)
     return orgs
 
 
@@ -680,6 +704,13 @@ def check_cross_chapter(
     memo_text = memo_path.read_text(encoding="utf-8") if memo_path and memo_path.is_file() else ""
     whitelist, reserved = load_name_registry(ctx.registry_dir)
     whitelist = whitelist if ctx.registry_dir else ctx.name_whitelist
+    from shenbi.text.voice_lexicon import (
+        currency_amount_canonical,
+        currency_amount_canonical_with_level,
+        load_domain_lexicon,
+    )
+
+    _currency_units = load_domain_lexicon(ctx.project_dir).currency_units
 
     # ── 不变量 5: 卡属性一致（卡 vs 正文——不依赖前章，首章亦跑）──
     # 派生数据面：卡 name: frontmatter = 正文用名（无硬编码人名字典）；
@@ -890,8 +921,10 @@ def check_cross_chapter(
                 )
             )
 
-    # ── 不变量 6: 资产连续性（memo 余额声明行主源；≥10 文跳变须事件对账）──
-    cur_bal = _BALANCE_DECL_RE.search(memo_text)
+    # ── 不变量 6: 资产连续性（memo 余额声明行主源；≥10 单位跳变须事件对账）──
+    _bal_re = _balance_decl_re(_currency_units)
+    _evt_re = _event_decl_re(_currency_units)
+    cur_bal = _bal_re.search(memo_text)
     # prev 余额双源：prev memo（plans/ 下）优先，正文余额行回退
     prev_bal = None
     if ctx.project_dir:
@@ -899,37 +932,54 @@ def check_cross_chapter(
         if _pn_n is not None:
             _pm = ctx.project_dir / "plans" / f"chapter-{_pn_n}-plan.md"
             if _pm.is_file():
-                prev_bal = _BALANCE_DECL_RE.search(_pm.read_text(encoding="utf-8"))
+                prev_bal = _bal_re.search(_pm.read_text(encoding="utf-8"))
     if prev_bal is None:
-        prev_bal = _BALANCE_DECL_RE.search(prev_text)
+        prev_bal = _bal_re.search(prev_text)
     if cur_bal and prev_bal:
-        cur_amt = cn_amount(cur_bal.group(1))
-        prev_amt = cn_amount(prev_bal.group(1))
-        events = _EVENT_DECL_RE.findall(memo_text)
-        delta = (cur_amt - prev_amt) if (cur_amt is not None and prev_amt is not None) else None
-        if delta is not None and abs(delta) >= 10:
-            if not events:
-                issues.append(
-                    (
-                        "balance_jump",
-                        f"余额跳变 {prev_amt}文→{cur_amt}文（Δ{delta}）无事件声明（修复者: settling）",
-                    )
-                )
+        # 量纲统一（评审 I2/F1）：复合金额合并值落在尾单位量纲（八角五分 →
+        # 85 分标）而单单位保面值（九角 → 9 角标），两种标不能直接相减——
+        # 十进制层级（元/圆/块、角/毛、分、厘、毫）折算到元后比较，非十进制
+        # 单位（文/两/灵石…）保面值并按单位标比较；标不同视为不可比（跳过）。
+        # 跳变阈值随参与比较的最粗量纲折算（评审 F2）：取两侧最粗十进制单位
+        # 层级的较小者，阈值=该量纲 10 个面值单位折算到元（元标 10 元、角标
+        # 1 元、分标 0.1 元…）；非十进制保持 10 个面值单位。
+        cur_canon = currency_amount_canonical_with_level(cur_bal.group("amount"), _currency_units)
+        prev_canon = currency_amount_canonical_with_level(prev_bal.group("amount"), _currency_units)
+        if cur_canon is not None and prev_canon is not None and cur_canon[0] == prev_canon[0]:
+            if cur_canon[2] is not None and prev_canon[2] is not None:
+                base_level = min(cur_canon[2], prev_canon[2])
+                jump_threshold = round(10.0 * (10**-base_level), 6)
             else:
-                # 对账：声明事件净额须覆盖跳变（容差 max(10, 20%)——散文允许
-                # 未声明的小额流动）；方向相反或量级悬殊 = 假声明
-                net = sum(
-                    cn_amount(amt) or 0 if kind == "收入" else -(cn_amount(amt) or 0)
-                    for kind, amt, _src in events
-                )
-                if abs(delta - net) > max(10, abs(delta) * 0.2):
+                jump_threshold = 10
+            delta = cur_canon[1] - prev_canon[1]
+            if abs(delta) >= jump_threshold:
+                events = _evt_re.findall(memo_text)
+                if not events:
                     issues.append(
                         (
                             "balance_jump",
-                            f"余额跳变 {prev_amt}文→{cur_amt}文（Δ{delta}）与事件净额 {net}文 对账不符"
-                            "（修复者: settling）",
+                            f"余额跳变 {_fmt_amount(prev_canon[1])}→{_fmt_amount(cur_canon[1])}"
+                            f"（Δ{_fmt_amount(delta)}）无事件声明（修复者: settling）",
                         )
                     )
+                else:
+                    # 对账：声明事件净额须覆盖跳变（容差 max(跳变阈值, 20%)——
+                    # 散文允许未声明的小额流动）；方向相反或量级悬殊 = 假声明。
+                    # 事件逐条折算到同一标，标不同的（混合量纲）不计入净额。
+                    net: float = 0.0
+                    for kind, amt, _src in events:
+                        ev_canon = currency_amount_canonical(amt, _currency_units)
+                        if ev_canon is not None and ev_canon[0] == cur_canon[0]:
+                            net += ev_canon[1] if kind == "收入" else -ev_canon[1]
+                    if abs(delta - net) > max(jump_threshold, abs(delta) * 0.2):
+                        issues.append(
+                            (
+                                "balance_jump",
+                                f"余额跳变 {_fmt_amount(prev_canon[1])}→{_fmt_amount(cur_canon[1])}"
+                                f"（Δ{_fmt_amount(delta)}）与事件净额 {_fmt_amount(net)} 对账不符"
+                                "（修复者: settling）",
+                            )
+                        )
     return issues
 
 

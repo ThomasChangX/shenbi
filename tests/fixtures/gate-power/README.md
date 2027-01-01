@@ -72,7 +72,7 @@ uv run python tools/gen_gate_power_fixtures.py novel-xinghuo-vol1/chapters/chapt
 | `chapter-1-post-wordcount-lied.md` | `post_wordcount_lied` | 全章 | POST 总计 3625→1812 | `cd.post_wordcount_precision` WARN |
 | `chapter-1-surge-killed.md` | `surge_killed` | 裁片 | 尾窗 ≥35 字句内 ，→。（surge 计数面） | `G4.cd.surge` WARN |
 | `chapter-1-simile-flooded.md` | `simile_flooded` | 裁片 | 尾窗追加 6 喻体句（SIMILE_MARKERS「像」面） | `G4.cd.simile_band` WARN（>4 堆叠侧） |
-| `chapter-{1,2,3}-ending-ledgered.md` | `ending_ledgered` | 裁片×3 | 末段追记账目收束句（外欠 30 文/剩 17 文） | `ending_archetype_of` 三连「账目形态」（helper 级） |
+| `chapter-{1,2,3}-ending-ledgered.md` | `ending_ledgered` | 裁片×3 | 末段追记数字收尾句（外欠 30 文/剩 17 文） | `ending_archetype_of` 三连「数字收束」（helper 级） |
 | `chapters/chapter-3.md` | `verbatim_copy` | 全章 | 无变异整本拷贝（比对章前置物；G0.9 real-output copy）——spec #118 T7 自 project-output/ 重摆 | —（I3 基数门槛分母） |
 | `chapters/chapter-1-duplicated.md` | `content_duplicated` | 全章＋复制段 | 从 chapter-3 复制段（raw 指纹成员段）append 章尾——spec #118 T7 重摆重生成 | `G4.cd.content_overlap:42%` |
 | `plans/chapter-9-plan.md` | `payoff_axis_stripped` | 全本（plan 源） | **payoff 拍** 行剥轴登记段（轴(进度)→无轴） | `G4.cd.payoff_density` WARN |
