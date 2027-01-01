@@ -104,6 +104,11 @@ _MODEL_LOCK = threading.Lock()
 # "neg_until": time.monotonic() retry-suppression deadline}
 _model_state: dict[str, Any] = {"model": None, "neg_until": 0.0}
 _NEG_CACHE_TTL_S = 600.0
+# Single source of truth for the model repo id: every construction call and
+# the hub probe use it, so the probe always asks about exactly the repo the
+# constructor fetches (review r-20270102-01 I1 — the probe previously
+# duplicated the literal). followups/17 turns this into a config-driven name.
+_MODEL_REPO_ID = "bge-large-zh"
 # Offline-first construction (followups/14): the default reads the local HF
 # cache only, so an unreachable / packet-dropping huggingface.co degrades
 # into the negative cache in seconds instead of stalling on hub retries past
@@ -117,31 +122,57 @@ def _download_allowed() -> bool:
     return os.environ.get(_ALLOW_DOWNLOAD_ENV, "").strip().lower() in {"1", "true", "yes"}
 
 
-def _probe_hf_hub(repo_id: str) -> bool:
-    """Probe HF Hub reachability with the short ``_PROBE_TIMEOUT_S`` timeout.
+def _probe_hf_hub(repo_id: str) -> str | None:
+    """Probe HF Hub availability of ``repo_id`` with a short timeout.
 
-    Returns True only when the hub answers within the probe timeout; every
+    Returns None only when the hub answers within ``_PROBE_TIMEOUT_S``; every
     failure (offline env, DNS failure, blackhole, slow hub, hub not
-    installed) returns False so the caller degrades fast instead of hanging
-    in download retries. This is the upper bound for the opt-in download
-    path; the construction itself then runs against an answering hub and
-    stays within the hub library's own per-request timeouts.
+    installed) returns a short reason string so the caller degrades fast
+    instead of hanging in download retries and the operator can tell which
+    door failed (review r-20270102-01 M2). The probe is the only bounded step
+    of the opt-in download path: the online construction that follows it is
+    limited by the hub library's per-request timeouts and has no total
+    download budget (review r-20270102-01 M1), which is why downloading
+    stays opt-in.
     """
     try:
         hf = importlib.import_module("huggingface_hub")
-    except Exception:
-        return False
+    except Exception as e:
+        return f"import huggingface_hub failed: {type(e).__name__}: {e}"
     try:
         hf.HfApi().model_info(repo_id, timeout=_PROBE_TIMEOUT_S)
-    except Exception:
-        return False
-    return True
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    return None
 
 
-def _cache_construction_failure(error: Exception) -> None:
-    """Latch the negative cache for ``_NEG_CACHE_TTL_S`` and log once."""
+def _cache_construction_failure(
+    error: Exception, *, stage: str, probe_reason: str | None = None
+) -> None:
+    """Latch the negative cache for ``_NEG_CACHE_TTL_S`` and log once.
+
+    The warning names the failing stage, the probe's failure reason (when the
+    opt-in download path got that far) and a remedy (review r-20270102-01
+    M2): an operator should be able to tell "offline by policy, local cache
+    empty" from "hub unreachable" without reading the source.
+    """
     _model_state["neg_until"] = time.monotonic() + _NEG_CACHE_TTL_S
-    log.warning("embed_model_unavailable_cached", error=str(error), ttl_s=_NEG_CACHE_TTL_S)
+    if stage == "online_construct":
+        hint = "hub answered but the online construction failed; pre-seed the local HF cache or retry later"
+    elif _download_allowed():
+        hint = "hub probe did not answer; pre-seed the local HF cache or check hub reachability"
+    else:
+        hint = (
+            f"pre-seed the local HF cache, or export {_ALLOW_DOWNLOAD_ENV}=1 to allow hub downloads"
+        )
+    log.warning(
+        "embed_model_unavailable_cached",
+        error=str(error),
+        stage=stage,
+        probe_reason=probe_reason,
+        ttl_s=_NEG_CACHE_TTL_S,
+        hint=hint,
+    )
 
 
 def get_shared_model() -> Any | None:
@@ -160,9 +191,15 @@ def get_shared_model() -> Any | None:
     touched, so a blackholed huggingface.co degrades into the negative cache
     in seconds instead of stalling past the pytest-timeout / chapter-loop
     budgets. Set ``SHENBI_EMBED_ALLOW_DOWNLOAD=1`` to allow downloading on a
-    local-cache miss; that path is gated by a short hub probe
-    (``_PROBE_TIMEOUT_S``) and shares the same ``_NEG_CACHE_TTL_S``
-    suppression.
+    local-cache miss: the hub is then probed about exactly ``_MODEL_REPO_ID``
+    — the same id the constructor fetches, so the branch can never download a
+    different repo than it builds (review r-20270102-01 I1) — with the short
+    ``_PROBE_TIMEOUT_S`` timeout, and a probe failure lands in the same
+    ``_NEG_CACHE_TTL_S`` suppression. The probe is the only bounded step of
+    that opt-in path: the online construction afterwards is limited by the
+    hub library's per-request timeouts and has no total download budget
+    (review r-20270102-01 M1), so the opt-in is for environments that accept
+    a cold download's cost.
     """
     model = _model_state["model"]
     if model is not None:
@@ -178,18 +215,22 @@ def get_shared_model() -> Any | None:
         try:
             st = importlib.import_module("sentence_transformers")
         except Exception as e:
-            _cache_construction_failure(e)
+            _cache_construction_failure(e, stage="import")
             return None
         try:
-            model = st.SentenceTransformer("bge-large-zh", local_files_only=True)
+            model = st.SentenceTransformer(_MODEL_REPO_ID, local_files_only=True)
         except Exception as e:
-            if not _download_allowed() or not _probe_hf_hub("bge-large-zh"):
-                _cache_construction_failure(e)
+            if not _download_allowed():
+                _cache_construction_failure(e, stage="local_construct")
+                return None
+            probe_reason = _probe_hf_hub(_MODEL_REPO_ID)
+            if probe_reason is not None:
+                _cache_construction_failure(e, stage="probe", probe_reason=probe_reason)
                 return None
             try:
-                model = st.SentenceTransformer("bge-large-zh", local_files_only=False)
+                model = st.SentenceTransformer(_MODEL_REPO_ID, local_files_only=False)
             except Exception as online_error:
-                _cache_construction_failure(online_error)
+                _cache_construction_failure(online_error, stage="online_construct")
                 return None
         _model_state["model"] = model
     return model
