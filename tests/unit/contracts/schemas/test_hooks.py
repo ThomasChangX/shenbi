@@ -2,7 +2,10 @@
 """Tests for the HookState lifecycle enum + parser (fix D22).
 
 Canaries:
-- 6 canonical values present (PLANTED/RELEVANT/TRIGGERED/RESOLVED/ARCHIVED/EXPIRED).
+- 7 canonical values present
+  (PLANTED/RELEVANT/TRIGGERED/RESOLVED/PARTIAL/ARCHIVED/EXPIRED; PARTIAL is
+  the production partial-payoff state seen in chapter-118 truth for CP-005
+  and CP-007, ticket shenbi-core-optimization/13).
 - parse_hook_state is case-insensitive (lowercase ``triggered`` recognized).
 - non-canonical ``TRIGGER`` folds to ``TRIGGERED``.
 - ``state: EXPIRED`` loads and is NOT counted as TRIGGERED.
@@ -15,12 +18,13 @@ from shenbi.contracts.schemas.hooks import HookState, parse_hook_state
 
 
 class TestHookStateEnum:
-    def test_six_canonical_values(self):
+    def test_seven_canonical_values(self):
         assert {s.value for s in HookState} == {
             "PLANTED",
             "RELEVANT",
             "TRIGGERED",
             "RESOLVED",
+            "PARTIAL",
             "ARCHIVED",
             "EXPIRED",
         }
@@ -55,12 +59,13 @@ class TestParseHookState:
     def test_expired_lowercase(self):
         assert parse_hook_state("expired") is HookState.EXPIRED
 
-    def test_all_six_round_trip(self):
+    def test_all_seven_round_trip(self):
         for raw, expected in [
             ("PLANTED", HookState.PLANTED),
             ("RELEVANT", HookState.RELEVANT),
             ("TRIGGERED", HookState.TRIGGERED),
             ("RESOLVED", HookState.RESOLVED),
+            ("PARTIAL", HookState.PARTIAL),
             ("ARCHIVED", HookState.ARCHIVED),
             ("EXPIRED", HookState.EXPIRED),
         ]:

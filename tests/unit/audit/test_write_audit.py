@@ -120,3 +120,76 @@ def test_declared_patterns_derive_failure_warns(monkeypatch, tmp_path: Path) -> 
         for e in logs
         if e.get("log_level") == "warning"
     )
+
+
+# --- 票 shenbi-core-optimization/13：生产 ## 详情 格式记录级写审计 ---
+
+_CH118 = Path("tests/fixtures/snapshots/chapter-118/truth/pending_hooks.md")
+
+
+def _ch118_text() -> str:
+    return _CH118.read_text(encoding="utf-8")
+
+
+def _flip_lifecycle_state(text: str, old: str, new: str) -> str:
+    """把 MH01 详情小节的 lifecycle_state 改掉，并同步派生镜像（总览 MH04 除外）。"""
+    flipped = text.replace(
+        "- lifecycle_state: RESOLVED\n- plant_chapter: 4",
+        f"- lifecycle_state: {new}\n- plant_chapter: 4",
+        1,
+    )
+    assert flipped != text, "详情 lifecycle_state 替换未命中"
+    # sync_pool_overview_rows 的合并层会同步派生镜像：总览 MH01 行同步。
+    flipped = flipped.replace(
+        "| MH01（灵印与「后来者」） | RESOLVED | 4 |",
+        f"| MH01（灵印与「后来者」） | {new} | 4 |",
+        1,
+    )
+    assert flipped != text, "总览镜像行替换未命中"
+    return flipped
+
+
+def _flip_last_reinforced(text: str) -> str:
+    flipped = text.replace(
+        "- last_reinforced: 第 118 章\n- 证据:", "- last_reinforced: 第 117 章\n- 证据:", 1
+    )
+    assert flipped != text, "last_reinforced 替换未命中"
+    return flipped
+
+
+def test_resolve_may_change_lifecycle_state_in_detail_format() -> None:
+    """shenbi-foreshadowing-resolve 改 lifecycle_state（归一键 state）→ 零违例。"""
+    text = _ch118_text()
+    post = _flip_lifecycle_state(text, "RESOLVED", "TRIGGERED")
+    res = audit_writes(
+        "shenbi-foreshadowing-resolve",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
+def test_state_settling_cannot_change_lifecycle_state_in_detail_format() -> None:
+    """shenbi-state-settling 改 lifecycle_state → 报 state 越权。"""
+    text = _ch118_text()
+    post = _flip_lifecycle_state(text, "RESOLVED", "TRIGGERED")
+    res = audit_writes(
+        "shenbi-state-settling",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert any("state" in v and "越权" in v for v in res.violations)
+
+
+def test_state_settling_may_change_last_reinforced_in_detail_format() -> None:
+    """shenbi-state-settling 改 last_reinforced → 零违例。"""
+    text = _ch118_text()
+    post = _flip_last_reinforced(text)
+    res = audit_writes(
+        "shenbi-state-settling",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()

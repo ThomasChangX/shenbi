@@ -1,8 +1,11 @@
 """Canonical hook lifecycle state enum (fixes D22).
 
-The foreshadowing lifecycle has **6 canonical values** (phase-0:
+The foreshadowing lifecycle has **7 canonical values** (phase-0:
 shenbi-foreshadowing-lifecycle/SKILL.md): PLANTED → RELEVANT → TRIGGERED →
-RESOLVED, with ARCHIVED/EXPIRED as terminal exits. Skills also emit
+RESOLVED, with ARCHIVED/EXPIRED as terminal exits and PARTIAL as the
+partial-payoff landing state production truth files carry for hooks whose
+payoff only partly landed (e.g. chapter-118 CP-005/CP-007; read_extractors
+treats PARTIAL as a volume-boundary resolve candidate). Skills also emit
 non-canonical spellings (e.g. the bare ``TRIGGER`` form in the status
 table of shenbi-foreshadowing-lifecycle SKILL.md), so
 :func:`parse_hook_state` folds those + is case-insensitive.
@@ -18,12 +21,13 @@ from enum import StrEnum
 
 
 class HookState(StrEnum):
-    """The 6 canonical foreshadowing hook lifecycle states."""
+    """The 7 canonical foreshadowing hook lifecycle states."""
 
     PLANTED = "PLANTED"
     RELEVANT = "RELEVANT"
     TRIGGERED = "TRIGGERED"
     RESOLVED = "RESOLVED"
+    PARTIAL = "PARTIAL"  # 票 shenbi-core-optimization/13: production partial payoff
     ARCHIVED = "ARCHIVED"  # phase-0: lifecycle SKILL.md
     EXPIRED = "EXPIRED"  # phase-0: lifecycle SKILL.md
 

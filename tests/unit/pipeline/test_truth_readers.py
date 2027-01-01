@@ -145,3 +145,70 @@ def test_m3_cp_visible_to_pending_hooks_reader(tmp_path: Path) -> None:
     assert "CP-001" in ids
     assert "MH01" in ids
     assert not any(str(i).startswith("P-") for i in ids)
+
+
+# --- 票 shenbi-core-optimization/13：生产 ## 详情 权威面 → ## 总览 → 旧四表 ---
+
+
+def _project_with(prod_rel: str, tmp_path: Path) -> Any:
+    """把真实生产夹具放进 <proj>/truth/pending_hooks.md 布局。"""
+    import shutil
+
+    proj = tmp_path / "proj"
+    (proj / "truth").mkdir(parents=True)
+    shutil.copyfile(Path("tests/fixtures") / prod_rel, proj / "truth" / "pending_hooks.md")
+    return proj
+
+
+def test_production_detail_format_full_fields(tmp_path: Path) -> None:
+    """chapter-118 生产格式: 19 条 hook, state/plant/max/last_reinforced 全非 None
+    (含 CP-005/CP-007 = PARTIAL; 第 N 章 → int).
+    """
+    proj = _project_with("snapshots/chapter-118/truth/pending_hooks.md", tmp_path)
+    hooks = read_pending_hooks(proj)
+    assert len(hooks) == 19
+    by_id = {h["id"]: h for h in hooks}
+    assert by_id["CP5"]["state"] == "PARTIAL"
+    assert by_id["CP7"]["state"] == "PARTIAL"
+    assert by_id["MH1"]["state"] == "RESOLVED"
+    for h in hooks:
+        for key in ("state", "plant_chapter", "max_distance", "last_reinforced"):
+            assert h[key] is not None, f"{h['id']}.{key} is None"
+        assert isinstance(h["last_reinforced"], int)
+        assert isinstance(h["plant_chapter"], int)
+        assert isinstance(h["max_distance"], int)
+    assert by_id["MH1"]["last_reinforced"] == 118
+    assert by_id["CP5"]["content"] == "码头那顿换来的饭：第一笔码头上的人情"
+
+
+def test_overview_only_fallback_when_no_details(tmp_path: Path) -> None:
+    """无 ## 详情 时回退 ## 总览 派生镜像 (创世 probe13 形态也能读出状态)。"""
+    proj = tmp_path / "proj"
+    (proj / "truth").mkdir(parents=True)
+    (proj / "truth" / "pending_hooks.md").write_text(
+        "# 伏笔池\n\n"
+        "## 总览\n"
+        "| Hook ID（钩子名） | 当前生命周期 | 种植章 | 兑现章（卷） | 类型 |"
+        " 微妙度 | max_distance(14) | 升级曲线 |\n"
+        "|------|------|------|------|------|------|------|------|\n"
+        "| MH01（总览回退钩） | PLANTED | 3 | 20 | RULE | 0.5 | 12 | STAIRCASE |\n",
+        encoding="utf-8",
+    )
+    hooks = read_pending_hooks(proj)
+    assert len(hooks) == 1
+    h = hooks[0]
+    assert h["id"] == "MH1"
+    assert h["state"] == "PLANTED"
+    assert h["plant_chapter"] == 3
+    assert h["max_distance"] == 12
+    assert h["last_reinforced"] is None  # 8 列镜像无 last_reinforced 列
+    assert h["content"] == "总览回退钩"  # 首列括号段（钩子名）随镜像保留
+
+
+def test_legacy_four_tables_still_route(tmp_path: Path) -> None:
+    """无 ## 详情 且无 ## 总览 的旧四表生产文件 (ch56) 保持既有路由。"""
+    proj = _project_with("truth-pending_hooks-ch56.md", tmp_path)
+    hooks = read_pending_hooks(proj)
+    by_id = {h["id"]: h for h in hooks}
+    assert by_id["P0-4"]["state"] == "TRIGGERED"
+    assert by_id["P0-4"]["last_reinforced"] == 56
