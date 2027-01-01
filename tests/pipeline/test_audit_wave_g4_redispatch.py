@@ -4,11 +4,17 @@ A core audit whose report fails its gate owes exactly one re-dispatch for the
 chapter. The wave holds its cursor, the re-dispatch prompt carries the report's
 ``must_fix``, and the attempt is charged to the audit step's durable retry
 budget. A FAIL of that re-dispatch escalates through the serial step's path;
-after the escalation the audit is not dispatched again unless a reject with
-feedback re-arms it as a redo for one re-dispatch. A WARN on it accepts the
-report and settles the re-dispatch. PASS, WARN, the genre circle and the
-boundary circle keep their behaviour: a verdict other than PASS is disclosed
-and the cursor moves on.
+the escalation's resolution then branches three ways (spec #12): an approve
+accepts the failing report — the audit is marked accepted, the gate manifest
+and the wave's summary disclose the human acceptance, and the next entry moves
+the cursor past the wave, dispatching nothing over the accepted report whatever
+its products say; a reject re-arms the corrective redo (owed, fresh budget)
+with or without new feedback; a modify marks the audit edited so the edited
+report is judged where it stands, dispatched over no more. A serial step's
+escalation — no wave source — keeps its disposition unchanged. A WARN on the
+re-dispatch accepts the report and settles it. PASS, WARN, the genre circle
+and the boundary circle keep their behaviour: a verdict other than PASS is
+disclosed and the cursor moves on.
 """
 
 from __future__ import annotations
@@ -30,12 +36,17 @@ from shenbi.pipeline.audit_layer import chapter_output_paths
 from shenbi.pipeline.crash_recovery import reset_emergency_state
 from shenbi.pipeline.dispatch_helper import DispatchResult
 from shenbi.pipeline.machine import (
-    clear_checkpoint,
     is_at_checkpoint,
     load_state,
     save_state,
+    set_checkpoint,
 )
-from shenbi.pipeline.state import CheckpointType, PipelinePhase, PipelineState, ReviewDecision
+from shenbi.pipeline.state import (
+    AUDIT_WAVE_SOURCE,
+    CheckpointType,
+    PipelinePhase,
+    PipelineState,
+)
 
 LEADER = 7
 FOLLOWER = LEADER + 1
@@ -523,6 +534,8 @@ def test_second_fail_escalates_and_the_manifest_keeps_both_verdicts(
     assert second.checkpoint is CheckpointType.ESCALATION
     assert CRAFT in second.context
     assert "failed after 2 g4 attempts" in second.context
+    assert second.state.pending_checkpoint.source == AUDIT_WAVE_SOURCE
+    assert second.state.pending_checkpoint.failed_skills == [CRAFT]
     assert len(second.escalations.calls) == 1
     review = second.escalations.calls[0]
     assert review["failing_skill"] == CRAFT
@@ -533,40 +546,278 @@ def test_second_fail_escalates_and_the_manifest_keeps_both_verdicts(
     assert [verdict["status"] for verdict in verdicts] == ["FAIL", "FAIL"]
 
 
-def test_after_the_escalation_the_audit_is_never_dispatched_again(
+def test_approve_accepts_the_failing_report_and_moves_the_cursor_past_the_wave(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The escalation is approved and the report on disk is unchanged: the
-    next entry dispatches nothing, escalates again and keeps the cursor. A
-    rejection with feedback is a redo instead: the feedback lands in the
-    failed audit's key and the next entry re-dispatches it carrying that
-    feedback. Once the report passes the gate, the wave closes on the reports
-    on disk.
+    """Approving the wave's escalation takes the failing report as it stands
+    (spec #12): the audit is marked accepted and the gate manifest discloses
+    the human acceptance, while the corrective feedback in its key is not the
+    approve's to clear. The next entry dispatches nothing, discloses the
+    accepted FAIL once more, and the wave closes with the cursor past it and
+    the acceptance in its summary — no second escalation over the same
+    verdict.
     """
     project = _project(tmp_path)
     _land_core_circle(project, LEADER)
     first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
     second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail()]}))
-    assert second.wave.skills == [CRAFT]
+    assert second.checkpoint is CheckpointType.ESCALATION
+    assert second.state.pending_checkpoint.source == AUDIT_WAVE_SOURCE
 
-    clear_checkpoint(second.state, ReviewDecision.APPROVE)
-    third = _reenter(tmp_path, monkeypatch, previous=second, gate=_Gate({CRAFT: [_fail()]}))
+    approved = _review(project, second.state, "approve")
+
+    audit_results = approved.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_accepted") == [CRAFT]
+    assert "g4_redispatch_spent" not in audit_results
+    assert _CRAFT_ITEM in (approved.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+    manifest = json.loads((project / "pipeline-manifest.json").read_text(encoding="utf-8"))
+    entries = manifest["gates"]["chapter_loop"][str(LEADER)][CRAFT]["G4"]
+    entries = entries if isinstance(entries, list) else [entries]
+    disclosure = entries[-1]["result"]
+    assert disclosure["accepted"] is True
+    assert disclosure["note"] == "G4 FAIL 已由人接受"
+
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=approved, gate=_Gate({CRAFT: [_fail()]})
+    )
 
     assert third.wave.skills == []
-    assert third.reached is True
-    assert third.checkpoint is CheckpointType.ESCALATION
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+    assert CRAFT in third.state.chapter_loop.chapter_states[str(LEADER)].steps_done
+    summary = (project / "audits" / f"chapter-{LEADER}-review-summary.md").read_text(
+        encoding="utf-8"
+    )
+    assert "G4 FAIL 已由人接受" in summary
+    assert CRAFT in summary
+
+
+def test_reject_without_feedback_re_arms_the_corrective_redispatch_with_the_existing_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rejecting the wave's escalation without new feedback still re-arms the
+    corrective redo (spec #12): spent is cleared and the audit goes explicitly
+    back to owed, the retry budget starts fresh, and the corrective feedback
+    the first FAIL left in its key survives — the next entry re-dispatches
+    once carrying it.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    key = f"ch{LEADER}-{CRAFT}"
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail()]}))
+    assert second.checkpoint is CheckpointType.ESCALATION
+
+    rejected = _review(project, second.state, "reject")
+
+    audit_results = rejected.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_owed") == [CRAFT]
+    assert "g4_redispatch_spent" not in audit_results
+    assert rejected.chapter_loop.retry_budget_consumed == {}
+    assert _CRAFT_ITEM in (rejected.get_retry_feedback(key) or "")
+
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=rejected, gate=_Gate({CRAFT: [_PASS]})
+    )
+
+    assert third.wave.skills == [CRAFT]
+    assert _CRAFT_ITEM in third.wave.prompt(CRAFT)
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+    assert third.checkpoint is CheckpointType.NONE
+    # A first-attempt success charges nothing: the re-dispatch rode the fresh
+    # budget the reject handed it, and passing consumed none of it.
+    assert third.state.chapter_loop.retry_budget_consumed == {}
+
+
+def test_modify_hands_the_report_back_for_a_fresh_judgement_without_redispatching_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Modifying the wave's escalation marks the audit edited (spec #12): the
+    next entry dispatches nothing — the human-edited report is judged as it
+    stands, never overwritten by a re-dispatch — and a PASS settles the edit
+    (marker cleared) and closes the wave with the cursor past it. The marker
+    is the modify's own: the corrective feedback in the key survives untouched.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail()]}))
+    assert second.checkpoint is CheckpointType.ESCALATION
+
+    modified = _review(project, second.state, "modify")
+
+    audit_results = modified.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_edited") == [CRAFT]
+    assert _CRAFT_ITEM in (modified.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
+
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=modified, gate=_Gate({CRAFT: [_PASS]})
+    )
+
+    assert third.wave.skills == []
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+    settled = third.state.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert not any(k.startswith("g4_redispatch_") for k in settled)
+
+
+def test_modify_on_a_report_that_still_fails_owes_its_corrective_redispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The edited report fails the fresh gate judgement too: the FAIL is a
+    first verdict again (the edit's marker is spent by its own judgement), so
+    the audit owes its corrective re-dispatch — the cursor stays on the wave,
+    no escalation.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER)
+    first = _enter_wave(tmp_path, monkeypatch, gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)]}))
+    second = _reenter(tmp_path, monkeypatch, previous=first, gate=_Gate({CRAFT: [_fail()]}))
+    modified = _review(project, second.state, "modify")
+    audit_results = modified.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_edited") == [CRAFT]
+
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=modified, gate=_Gate({CRAFT: [_fail()]})
+    )
+
+    assert third.wave.skills == []
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index == FIRST_AUDIT
+    audit_results = third.state.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_owed") == [CRAFT]
+
+
+def test_approve_with_an_invalid_product_on_disk_still_never_redispatches_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real gate's production FAIL form — a craft report under the generic
+    gate's floor is no valid product, and the completion filter judges a
+    completed audit by its products. Not one the human accepted: the accepted
+    phase dispatches nothing, whatever its products say (spec #12). The
+    accepted report survives verbatim, the entry discloses the acceptance and
+    moves the cursor past the wave, and the summary names the acceptance.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER, gate_clean=True)
+    rel = chapter_output_paths(LEADER, CRAFT)[0]
+    (project / rel).write_text(SHORT_REPORT, encoding="utf-8")
+    reports = {CRAFT: SHORT_REPORT}
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True, reports=reports)
+    second = _reenter(tmp_path, monkeypatch, previous=first, real_gate=True, reports=reports)
+    assert second.checkpoint is CheckpointType.ESCALATION
+    assert second.state.pending_checkpoint.failed_skills == [CRAFT]
+
+    approved = _review(project, second.state, "approve")
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=approved, real_gate=True, reports=reports
+    )
+
+    assert third.wave.skills == []
+    assert (project / rel).read_text(encoding="utf-8") == SHORT_REPORT
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
+    summary = (project / "audits" / f"chapter-{LEADER}-review-summary.md").read_text(
+        encoding="utf-8"
+    )
+    assert "G4 FAIL 已由人接受" in summary
+    assert CRAFT in summary
+
+
+def test_modify_with_an_invalid_product_on_disk_judges_the_edit_without_redispatching_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real gate's production FAIL form under a modify: the human's edit is
+    itself under the generic gate's floor — no valid product, which the
+    completion filter used to answer with a re-dispatch that overwrote the
+    edit before any gate judgement. The edited phase holds the dispatch off
+    instead: the entry judges the edit where it stands, the edit survives
+    verbatim, and only the FAIL that judgement itself returned re-arms the
+    corrective redo — one re-dispatch carrying the edit's own must_fix rides
+    the next entry.
+    """
+    project = _project(tmp_path)
+    _land_core_circle(project, LEADER, gate_clean=True)
+    rel = chapter_output_paths(LEADER, CRAFT)[0]
+    (project / rel).write_text(SHORT_REPORT, encoding="utf-8")
+    reports = {CRAFT: SHORT_REPORT}
+    first = _enter_wave(tmp_path, monkeypatch, real_gate=True, reports=reports)
+    second = _reenter(tmp_path, monkeypatch, previous=first, real_gate=True, reports=reports)
+    assert second.checkpoint is CheckpointType.ESCALATION
+
+    modified = _review(project, second.state, "modify")
+    audit_results = modified.chapter_loop.chapter_states[str(LEADER)].audit_results
+    assert audit_results.get("g4_redispatch_edited") == [CRAFT]
+
+    edited = "略（人改）。\n"
+    (project / rel).write_text(edited, encoding="utf-8")
+    third = _enter_wave(
+        project, monkeypatch, chapter=LEADER, state=modified, real_gate=True, reports=reports
+    )
+
+    assert third.wave.skills == []
+    assert (project / rel).read_text(encoding="utf-8") == edited
+    assert [skill for skill, _files in third.gate.calls if skill == CRAFT] == [CRAFT]
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
     assert third.state.chapter_loop.step_index == FIRST_AUDIT
 
-    feedback = "人审反馈：craft 报告按重写后的节奏段补足。"
-    rejected = _reject_with_feedback(project, third.state, feedback)
-
-    assert feedback in (rejected.get_retry_feedback(f"ch{LEADER}-{CRAFT}") or "")
-    fourth = _enter_wave(project, monkeypatch, chapter=LEADER, state=rejected)
-
+    fourth = _reenter(tmp_path, monkeypatch, previous=third, real_gate=True, reports=reports)
     assert fourth.wave.skills == [CRAFT]
-    assert feedback in fourth.wave.prompt(CRAFT)
-    assert fourth.state.chapter_loop.step_index > LAST_AUDIT
-    assert fourth.checkpoint is CheckpointType.NONE
+    assert "too_short" in fourth.wave.prompt(CRAFT)
+
+
+def test_serial_escalation_disposition_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A serial step's ESCALATION — no wave source — resolves as before: no
+    accepted/owed marker is written for any audit, the manifest gains no
+    acceptance disclosure, and approve/reject keep resetting the step's
+    retry state (C33).
+    """
+    project = _project(tmp_path)
+    state = PipelineState.default(str(project))
+    state.phase = PipelinePhase.CHAPTER_LOOP
+    state.chapter_loop.current_chapter = LEADER
+    key = f"ch{LEADER}-{CRAFT}"
+    state.chapter_loop.retry_counts[key] = 2
+    state.chapter_loop.retry_budget_consumed[key] = 2
+    set_checkpoint(
+        state, CheckpointType.ESCALATION, chapter=LEADER, context="serial step failed after retries"
+    )
+    assert state.pending_checkpoint.source is None
+
+    approved = _review(project, state, "approve")
+
+    assert approved.pending_checkpoint.type is CheckpointType.NONE
+    assert approved.chapter_loop.retry_counts == {}
+    assert approved.chapter_loop.retry_budget_consumed == {}
+    assert not (project / "pipeline-manifest.json").exists()
+    assert not any(
+        k.startswith("g4_redispatch_")
+        for cs in approved.chapter_loop.chapter_states.values()
+        for k in cs.audit_results
+    )
+
+    set_checkpoint(
+        approved,
+        CheckpointType.ESCALATION,
+        chapter=LEADER,
+        context="serial step failed again",
+    )
+    rejected = _review(project, approved, "reject")
+
+    assert rejected.pending_checkpoint.type is CheckpointType.NONE
+    assert rejected.chapter_loop.retry_budget_consumed == {}
+    assert not any(
+        k.startswith("g4_redispatch_")
+        for cs in rejected.chapter_loop.chapter_states.values()
+        for k in cs.audit_results
+    )
 
 
 def test_a_failed_redispatch_dispatch_stays_on_the_dispatch_failure_path(
@@ -801,15 +1052,29 @@ def test_precheck_interrogates_the_reads_of_an_audit_that_owes_a_redispatch(
 # ---------------------------------------------------------------------------
 
 
-def _reject_with_feedback(project: Path, state: PipelineState, text: str) -> PipelineState:
-    """Save *state*, reject the pending checkpoint with *text*, reload the state."""
+def _review(
+    project: Path, state: PipelineState, decision: str, text: str | None = None
+) -> PipelineState:
+    """Save *state*, review the pending checkpoint with *decision*, reload.
+
+    *text* rides along as reviewer feedback through a file, the way the CLI
+    takes it.
+    """
     state.phase = PipelinePhase.CHAPTER_LOOP
     save_state(project, state)
-    feedback_file = project / "reject-feedback.txt"
-    feedback_file.write_text(text, encoding="utf-8")
-    result = review_checkpoint(project, "reject", feedback_path=str(feedback_file))
+    feedback_path: str | None = None
+    if text is not None:
+        feedback_file = project / "review-feedback.txt"
+        feedback_file.write_text(text, encoding="utf-8")
+        feedback_path = str(feedback_file)
+    result = review_checkpoint(project, decision, feedback_path=feedback_path)
     assert result.exit_code == 0, result.payload
     return load_state(project)
+
+
+def _reject_with_feedback(project: Path, state: PipelineState, text: str) -> PipelineState:
+    """Save *state*, reject the pending checkpoint with *text*, reload the state."""
+    return _review(project, state, "reject", text)
 
 
 def test_reject_feedback_routes_to_the_failed_audit_skill_and_reaches_its_prompt(
@@ -908,20 +1173,31 @@ def test_two_failed_audits_share_one_escalation_with_both_failure_details(
         f"ch{LEADER}-{CRAFT}": 1,
         f"ch{LEADER}-{SENSITIVITY}": 1,
     }
+    assert second.state.pending_checkpoint.source == AUDIT_WAVE_SOURCE
+    assert CRAFT in second.state.pending_checkpoint.failed_skills
+    assert SENSITIVITY in second.state.pending_checkpoint.failed_skills
     done = second.state.chapter_loop.chapter_states[str(LEADER)].steps_done
     assert CRAFT not in done
     assert SENSITIVITY not in done
 
-    clear_checkpoint(second.state, ReviewDecision.APPROVE)
-    third = _reenter(
-        tmp_path,
+    approved = _review(project, second.state, "approve")
+    accepted = approved.chapter_loop.chapter_states[str(LEADER)].audit_results.get(
+        "g4_redispatch_accepted"
+    )
+    assert CRAFT in (accepted or [])
+    assert SENSITIVITY in (accepted or [])
+
+    third = _enter_wave(
+        project,
         monkeypatch,
-        previous=second,
+        chapter=LEADER,
+        state=approved,
         gate=_Gate({CRAFT: [_fail(_CRAFT_ITEM)], SENSITIVITY: [_fail(_SENSITIVITY_ITEM)]}),
     )
     assert third.wave.skills == []
-    assert third.checkpoint is CheckpointType.ESCALATION
-    assert len(third.escalations.calls) == 1
+    assert third.escalations.calls == []
+    assert third.checkpoint is CheckpointType.NONE
+    assert third.state.chapter_loop.step_index > LAST_AUDIT
 
 
 def test_multi_audit_escalation_logs_each_audits_attempt_count(

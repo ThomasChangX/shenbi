@@ -90,6 +90,7 @@ from shenbi.contracts.severity import (
 )
 from shenbi.pipeline.dispatch_helper import classify_dispatch_failure
 from shenbi.pipeline.state import (
+    AUDIT_WAVE_SOURCE,
     ChapterLoopStateData,
     ChapterStatus,
     ChapterState,
@@ -473,12 +474,17 @@ def _audit_product_valid(path: Path) -> bool:
 
 # Where a core audit stands on the corrective re-dispatch its report owes after
 # failing G4 in the audit wave: ``owed`` until that re-dispatch is judged,
-# ``spent`` once it failed again and the wave escalated. The wave records the
-# phase, per chapter, under ``audit_results["g4_redispatch_<phase>"]`` as a
-# list of skill names (the shape ``cascade_skipped`` uses). Durable like the
-# rest of the chapter state; unlike the retry counters it survives an
+# ``spent`` once it failed again and the wave escalated, ``accepted`` once a
+# human approved that escalation and took the failing report as it stands
+# (spec #12 — the disposition's third exit; a re-judgement discloses the
+# accepted FAIL, holds nothing and moves the cursor past the wave), and
+# ``edited`` once a modify handed the report back — the human's edit is judged
+# where it stands, and no dispatch rides over it until that judgement. The wave
+# records the phase, per chapter, under ``audit_results["g4_redispatch_<phase>"]``
+# as a list of skill names (the shape ``cascade_skipped`` uses). Durable like
+# the rest of the chapter state; unlike the retry counters it survives an
 # escalation.
-_G4Redispatch = Literal["owed", "spent"]
+_G4Redispatch = Literal["owed", "spent", "accepted", "edited"]
 _G4_REDISPATCH_PHASES: tuple[_G4Redispatch, ...] = get_args(_G4Redispatch)
 
 
@@ -487,7 +493,11 @@ def _g4_redispatch_phase(state: PipelineState, chapter: int, skill: str) -> _G4R
 
     The one judgement of whether an audit owes a re-dispatch its products
     cannot show: the completion filter and the wave's read pre-check both ask
-    here.
+    here. Only ``owed`` keeps a task — the report on disk failed the gate and
+    owes its corrective re-dispatch. An ``accepted`` audit is dispatched no
+    more whatever its products say (its failing report was taken as it
+    stands, spec #12), and an ``edited`` one is held off dispatch for the
+    wave's judgement of the human's edit.
     """
     cs = state.chapter_loop.chapter_states.get(str(chapter))
     results = cs.audit_results if cs is not None else {}
@@ -538,7 +548,12 @@ def _filter_completed_audit_tasks(
 
     Given *state*, a core audit that owes its gate-corrective re-dispatch is
     kept whatever its products say: the report on disk is the one that failed
-    (``_g4_redispatch_phase``).
+    (``_g4_redispatch_phase``). One the human accepted is dropped whatever its
+    products say too — the failing report on disk was taken as it stands and
+    no dispatch replaces it (spec #12); the wave's G4 loop judges it and
+    discloses the accepted FAIL. One a modify marked edited is dropped as
+    well: the human's edit on disk is what the next G4 judgement reads, and
+    no dispatch overwrites it before that judgement.
     """
     from shenbi.pipeline.parallel_dispatch import task_path_context
 
@@ -549,9 +564,13 @@ def _filter_completed_audit_tasks(
             out.append(t)
             continue
         chapter = context.chapter
-        if state is not None and _g4_redispatch_phase(state, chapter, t.skill) == "owed":
-            out.append(t)  # the report on disk failed the gate: one corrective re-dispatch
-            continue
+        if state is not None:
+            phase = _g4_redispatch_phase(state, chapter, t.skill)
+            if phase == "owed":
+                out.append(t)  # the report on disk failed the gate: one corrective re-dispatch
+                continue
+            if phase in ("accepted", "edited"):
+                continue  # taken or edited by the human: judged where it stands, never replaced
         bundle = (
             wave_chapters if wave_chapters is not None else bundle_chapters(project_dir, chapter)
         )
@@ -2264,6 +2283,7 @@ def _escalate_step_failure(
     *,
     failed_skills: list[str] | None = None,
     failed_audits: list[tuple[ChapterStep, list[str]]] | None = None,
+    source: str | None = None,
 ) -> bool:
     """Dispatch escalation-review and raise the ESCALATION checkpoint.
 
@@ -2274,7 +2294,9 @@ def _escalate_step_failure(
     a reject's feedback reaches their retry-feedback keys. An audit wave
     passing *failed_audits* (more than one failed audit) dispatches one
     escalation review whose context names every skill and whose details carry
-    every skill's hard failures.
+    every skill's hard failures. *source* stamps the raiser — the wave passes
+    ``AUDIT_WAVE_SOURCE`` (spec #12) so the disposition branches three ways;
+    the serial step's raises leave it None.
     """
     from shenbi.pipeline.revision_router import dispatch_escalation
 
@@ -2347,6 +2369,7 @@ def _escalate_step_failure(
         artifact=f"audits/escalation-{chapter}-report.md",
         context=_checkpoint_context,
         failed_skills=_skills,
+        source=source,
     )
     return True
 
@@ -3491,6 +3514,18 @@ def _wave_close_for_n(
         invalid_reports=invalid_reports,
         dispatched_skills=dispatched_skills,
     )
+    # spec #12: a report whose G4 FAIL the human accepted rides the close's
+    # summary — the acceptance is disclosed where the chapter's audits are
+    # read, not only in the state's phase marker.
+    _accepted = sorted(
+        set(_get_chapter_state(state, n).audit_results.get("g4_redispatch_accepted") or [])
+    )
+    if _accepted:
+        consolidated += "\n".join(
+            ["", "## G4 FAIL 已由人接受", ""]
+            + [f"- {skill}：该章的 G4 判定为 FAIL，已由人接受，不再重派。" for skill in _accepted]
+            + [""]
+        )
     safe_write(project_dir / "audits" / f"chapter-{n}-review-summary.md", consolidated)
     blocking_re, _critical_re = build_consolidator_sensors()
 
@@ -4782,9 +4817,13 @@ def _run_audit_wave_step(
     # task stays undone and the cursor stays on the wave, so the next entry
     # re-dispatches it with that feedback, charged to the step's durable
     # retry budget. A FAIL of that re-dispatch escalates instead, and the
-    # audit is not dispatched again for the chapter unless a reject with
-    # feedback re-arms it as a redo (the next entry then re-dispatches it
-    # once with that feedback). A WARN on the report of that re-dispatch
+    # audit is not dispatched again for the chapter unless a reject re-arms
+    # it as a redo (the next entry then re-dispatches it once with the
+    # corrective feedback) or a modify marks it edited for a fresh judgement
+    # of the report as the human wrote it — judged, never dispatched over.
+    # An approve accepts the failing report: the next entry discloses the
+    # accepted FAIL, holds nothing, dispatches nothing and moves the cursor
+    # past the wave (spec #12). A WARN on the report of that re-dispatch
     # accepts the report and settles the re-dispatch.
     _g4_held: list[tuple[ChapterStep, list[str]]] = []
     _g4_escalations: list[tuple[ChapterStep, list[str]]] = []
@@ -4822,8 +4861,9 @@ def _run_audit_wave_step(
             # A WARN discloses the report and holds nothing. On the report of
             # the corrective re-dispatch it accepts that report: the re-dispatch
             # is settled, so a later entry judges the audit by its products and
-            # dispatches it no more.
-            if _g4_redispatch_phase(state, chapter, task.skill) == "owed":
+            # dispatches it no more. On the report a modify handed back the
+            # WARN is the edit's own verdict: settle the edit the same way.
+            if _g4_redispatch_phase(state, chapter, task.skill) in ("owed", "edited"):
                 _mark_g4_redispatch(state, chapter, task.skill, None)
             continue
         _must_fix = list(
@@ -4831,12 +4871,34 @@ def _run_audit_wave_step(
         )
         _hard = _classify_g4_failures(_must_fix)[0] or ["G4.generic_failure: (no must_fix details)"]
         _step = next(s for s in CHAPTER_STEPS if s.skill == task.skill)
-        if _g4_redispatch_phase(state, chapter, task.skill) is not None:
+        if _g4_redispatch_phase(state, chapter, task.skill) == "accepted":
+            # The human took this failing report as it stands by approving the
+            # wave's escalation (spec #12): disclose the accepted FAIL, hold
+            # nothing and re-arm nothing — the step is done and the wave's
+            # close names the acceptance in its summary. The cursor moves on
+            # instead of escalating the same verdict again.
+            log.warning(
+                "parallel_wave_g4_accepted",
+                chapter=chapter,
+                skill=task.skill,
+                must_fix=list(_hard),
+            )
+            continue
+        if _g4_redispatch_phase(state, chapter, task.skill) == "edited":
+            # A modify handed this audit back for a judgement of the human's
+            # edit (spec #12): the completion filter dispatched nothing over
+            # it, so this verdict is the edit's own. Judged, the marker's job
+            # is done — clear it and let the FAIL below stand as a first
+            # verdict, re-arming the corrective redo over the report this
+            # judgement just failed.
+            _mark_g4_redispatch(state, chapter, task.skill, None)
+        elif _g4_redispatch_phase(state, chapter, task.skill) is not None:
             # The corrective re-dispatch failed too — or its escalation is
             # resolved and the report on disk still fails: escalate instead
-            # of re-dispatching. A reject with feedback moves the audit back
-            # to owed, so the next entry re-dispatches it once with that
-            # feedback.
+            # of re-dispatching. A reject moves the audit back to owed, so
+            # the next entry re-dispatches it once with the corrective
+            # feedback; a modify marks it edited for a judgement of the
+            # human's edit.
             _mark_g4_redispatch(state, chapter, task.skill, "spent")
             _g4_escalations.append((_step, list(_hard)))
             continue
@@ -4918,6 +4980,7 @@ def _run_audit_wave_step(
             project_dir,
             state.increment_retry(chapter, _escalated_step.skill),
             failed_skills=[_escalated_step.skill],
+            source=AUDIT_WAVE_SOURCE,
         )
     if _g4_escalations:
         return _escalate_step_failure(
@@ -4927,6 +4990,7 @@ def _run_audit_wave_step(
             "g4",
             project_dir,
             failed_audits=_g4_escalations,
+            source=AUDIT_WAVE_SOURCE,
         )
 
     # A core audit that failed to dispatch or left an invalid product holds

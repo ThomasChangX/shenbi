@@ -28,6 +28,7 @@ from shenbi.pipeline.machine import (
 )
 from shenbi.pipeline.seed_parser import parse_seed
 from shenbi.pipeline.state import (
+    AUDIT_WAVE_SOURCE,
     CheckpointData,
     CheckpointType,
     ClosureState,
@@ -37,7 +38,7 @@ from shenbi.pipeline.state import (
     ReviewDecision,
 )
 from shenbi.safe_write import safe_write
-from shenbi.status import CommandStatus, gate_passed
+from shenbi.status import CommandStatus, GateStatus, gate_passed
 
 log = get_logger(__name__)
 
@@ -1452,6 +1453,18 @@ def apply_reject_redo(
         queue_re_dispatches(state, cp, feedback=feedback)
     elif cp.type == CheckpointType.ESCALATION:
         reset_retry_budget(state, cp)  # failing step re-runs with a fresh budget
+        if cp.source == AUDIT_WAVE_SOURCE and cp.failed_skills and cp.chapter is not None:
+            # spec #12: a reject of the audit wave's escalation re-arms the
+            # corrective redo even without new feedback — spent is cleared and
+            # the audit goes explicitly back to owed, so the next wave entry
+            # re-dispatches it once carrying the corrective feedback already
+            # in its retry-feedback key (clearing only to None would make the
+            # completion filter judge the still-failing products complete and
+            # idle the round away).
+            from shenbi.pipeline.chapter_loop import _mark_g4_redispatch  # pyright: ignore[reportPrivateUsage]
+
+            for failed_skill in cp.failed_skills:
+                _mark_g4_redispatch(state, cp.chapter, failed_skill, "owed")
     # BOOK_CLOSURE: handled by the existing transition below.
     return None
 
@@ -1764,6 +1777,51 @@ def review_checkpoint(
                                 )
                             ),
                         )
+
+            # spec #12: the audit wave's escalation resolves three ways, and
+            # its structured source + failed audits are what the disposition
+            # branches on. A serial step's escalation (source None) never
+            # enters this block — its disposition is unchanged.
+            if (
+                cp.type == CheckpointType.ESCALATION
+                and cp.source == AUDIT_WAVE_SOURCE
+                and cp.chapter is not None
+                and cp.failed_skills
+            ):
+                from shenbi.pipeline.chapter_loop import _mark_g4_redispatch  # pyright: ignore[reportPrivateUsage]
+
+                if decision == ReviewDecision.APPROVE:
+                    # The human took the failing report as it stands: the
+                    # audit moves to the accepted phase — the next wave entry
+                    # discloses the accepted FAIL, dispatches nothing and
+                    # moves the cursor past the wave instead of escalating
+                    # the same verdict again.
+                    from shenbi.gates.gate_manifest import record_gate_result
+
+                    for failed_skill in cp.failed_skills:
+                        _mark_g4_redispatch(state, cp.chapter, failed_skill, "accepted")
+                        record_gate_result(
+                            project_dir,
+                            "chapter_loop",
+                            cp.chapter,
+                            failed_skill,
+                            "G4",
+                            {
+                                "status": GateStatus.FAIL,
+                                "accepted": True,
+                                "note": "G4 FAIL 已由人接受",
+                            },
+                        )
+                elif decision == ReviewDecision.MODIFY:
+                    # The human edited the reports: mark the audits edited —
+                    # the next wave entry judges the report as the human wrote
+                    # it, from scratch, and the completion filter dispatches
+                    # nothing over it meanwhile, so the manual edit reaches
+                    # that judgement no matter what the product judge thinks
+                    # of it (spec #12; a bare clear let a re-dispatch replace
+                    # an edit the gate never saw).
+                    for failed_skill in cp.failed_skills:
+                        _mark_g4_redispatch(state, cp.chapter, failed_skill, "edited")
 
             # G4: On modify, queue re-dispatches for derived truth files
             # (spec section 9.2: truth-sync propagation after human edit).
