@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import sqlite3
 import threading
 import time
@@ -103,6 +104,44 @@ _MODEL_LOCK = threading.Lock()
 # "neg_until": time.monotonic() retry-suppression deadline}
 _model_state: dict[str, Any] = {"model": None, "neg_until": 0.0}
 _NEG_CACHE_TTL_S = 600.0
+# Offline-first construction (followups/14): the default reads the local HF
+# cache only, so an unreachable / packet-dropping huggingface.co degrades
+# into the negative cache in seconds instead of stalling on hub retries past
+# every caller's timeout budget. Downloading is opt-in and probe-gated.
+_ALLOW_DOWNLOAD_ENV = "SHENBI_EMBED_ALLOW_DOWNLOAD"
+_PROBE_TIMEOUT_S = 5.0
+
+
+def _download_allowed() -> bool:
+    """Return True iff ``SHENBI_EMBED_ALLOW_DOWNLOAD`` opts into downloads."""
+    return os.environ.get(_ALLOW_DOWNLOAD_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _probe_hf_hub(repo_id: str) -> bool:
+    """Probe HF Hub reachability with the short ``_PROBE_TIMEOUT_S`` timeout.
+
+    Returns True only when the hub answers within the probe timeout; every
+    failure (offline env, DNS failure, blackhole, slow hub, hub not
+    installed) returns False so the caller degrades fast instead of hanging
+    in download retries. This is the upper bound for the opt-in download
+    path; the construction itself then runs against an answering hub and
+    stays within the hub library's own per-request timeouts.
+    """
+    try:
+        hf = importlib.import_module("huggingface_hub")
+    except Exception:
+        return False
+    try:
+        hf.HfApi().model_info(repo_id, timeout=_PROBE_TIMEOUT_S)
+    except Exception:
+        return False
+    return True
+
+
+def _cache_construction_failure(error: Exception) -> None:
+    """Latch the negative cache for ``_NEG_CACHE_TTL_S`` and log once."""
+    _model_state["neg_until"] = time.monotonic() + _NEG_CACHE_TTL_S
+    log.warning("embed_model_unavailable_cached", error=str(error), ttl_s=_NEG_CACHE_TTL_S)
 
 
 def get_shared_model() -> Any | None:
@@ -115,6 +154,15 @@ def get_shared_model() -> Any | None:
     chapter loop does not re-pay it every assembly. ``None`` means
     unavailable-or-cached-fail. Construction points are sequential today
     (``_route_b`` / genesis); the lock is defensive.
+
+    Offline-first (followups/14): the default construction passes
+    ``local_files_only=True`` — the local HF cache is read but no network is
+    touched, so a blackholed huggingface.co degrades into the negative cache
+    in seconds instead of stalling past the pytest-timeout / chapter-loop
+    budgets. Set ``SHENBI_EMBED_ALLOW_DOWNLOAD=1`` to allow downloading on a
+    local-cache miss; that path is gated by a short hub probe
+    (``_PROBE_TIMEOUT_S``) and shares the same ``_NEG_CACHE_TTL_S``
+    suppression.
     """
     model = _model_state["model"]
     if model is not None:
@@ -129,11 +177,20 @@ def get_shared_model() -> Any | None:
             return None
         try:
             st = importlib.import_module("sentence_transformers")
-            model = st.SentenceTransformer("bge-large-zh")
         except Exception as e:
-            _model_state["neg_until"] = time.monotonic() + _NEG_CACHE_TTL_S
-            log.warning("embed_model_unavailable_cached", error=str(e), ttl_s=_NEG_CACHE_TTL_S)
+            _cache_construction_failure(e)
             return None
+        try:
+            model = st.SentenceTransformer("bge-large-zh", local_files_only=True)
+        except Exception as e:
+            if not _download_allowed() or not _probe_hf_hub("bge-large-zh"):
+                _cache_construction_failure(e)
+                return None
+            try:
+                model = st.SentenceTransformer("bge-large-zh", local_files_only=False)
+            except Exception as online_error:
+                _cache_construction_failure(online_error)
+                return None
         _model_state["model"] = model
     return model
 

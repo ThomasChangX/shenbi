@@ -5,6 +5,20 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Third test-environment guard, same shape as the two below: the suite must
+# never reach huggingface.co. Every un-stubbed truth_embed construction asks
+# SentenceTransformer("bge-large-zh") for HF Hub metadata — on a machine
+# where the hub is unreachable or silently drops packets those requests
+# retry with escalating timeouts, cross the pytest-timeout ceiling and kill
+# their xdist worker (2027-01-01 root cause of the "just check hangs at
+# truth_embed.get_shared_model"). Latch both offline switches BEFORE any
+# shenbi / huggingface_hub / transformers import: the Hub reads them exactly
+# once, at import. Tests that exercise the online route on purpose request
+# ``hf_online_permitted`` (below); runtime downloads stay opt-in via
+# SHENBI_EMBED_ALLOW_DOWNLOAD (truth_embed.get_shared_model).
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
 import pytest
 import structlog
 from hypothesis import settings
@@ -73,6 +87,27 @@ def ide_cli_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
     session-wide hide on teardown.
     """
     monkeypatch.setattr(sys.modules[__name__], "_IDE_CLI_VISIBLE", True)
+
+
+@pytest.fixture
+def hf_online_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a test reach huggingface.co for this test only.
+
+    Same shape as ``ide_cli_permitted``: the session starts Hub-offline (the
+    third guard above latches ``HF_HUB_OFFLINE`` / ``TRANSFORMERS_OFFLINE``
+    before any Hub import), and a test that exercises the online route on
+    purpose requests this fixture to flip both env vars back — including the
+    already-imported Hub constant, which is read from the environment only
+    once at import time. Teardown restores the offline guard.
+    """
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "0")
+    try:
+        from huggingface_hub import constants as hf_constants
+
+        monkeypatch.setattr(hf_constants, "HF_HUB_OFFLINE", False)
+    except ImportError:  # pragma: no cover - optional dependency not installed
+        pass
 
 
 def pytest_configure(config: pytest.Config) -> None:
