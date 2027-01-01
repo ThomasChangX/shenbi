@@ -16,6 +16,7 @@ dependencies = [
     # 注：sentence-transformers 与 numpy 移至 [project.optional-dependencies].embeddings
     #     避免 core install 拉入 torch/CUDA 等大型 ML 依赖
     "openai>=3.45.0",
+    "httpx>=0.27,<1.0",
     "tenacity>=9.2.1",
 ]
 [project.optional-dependencies]
