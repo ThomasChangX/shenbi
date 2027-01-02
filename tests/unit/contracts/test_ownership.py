@@ -52,6 +52,21 @@ def test_state_settling_record_field_rejects_new_record() -> None:
     assert any("新增" in i for i in v)
 
 
+def test_pending_hooks_rows_follow_skill_contracts() -> None:
+    """pending_hooks 两条 record_field 行 write_keys 与技能契约对齐（评审 F4）。
+
+    resolve 行含 last_reinforced：resolve SKILL.md 详情增量条款明文
+    「lifecycle_state / last_reinforced 单独成 bullet 即可」，模板示范两 bullet
+    同发；settling 行钉住既有矩阵口径（last_reinforced/subtlety/证据/notes）。
+    """
+    resolve = get_ownership("shenbi-foreshadowing-resolve", "truth/pending_hooks.md")
+    settling = get_ownership("shenbi-state-settling", "truth/pending_hooks.md")
+    assert resolve is not None
+    assert settling is not None
+    assert resolve.write_keys == {"state", "last_reinforced", "证据", "notes"}
+    assert settling.write_keys == {"last_reinforced", "subtlety", "证据", "notes"}
+
+
 def test_lifecycle_has_no_ownership_row_falls_to_file_level() -> None:
     """Spec #59 T3 (plan r2 I1): lifecycle creates AND updates records every
     chapter, which no single FileOwnership level expresses — no row means the

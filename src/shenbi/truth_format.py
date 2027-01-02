@@ -46,6 +46,31 @@ THREAD_ID_RE = re.compile(r"(?<![A-Za-z0-9-])([A-Za-z]+\d{1,3})(?![0-9A-Za-z])")
 #: scanners derive with ``re.compile(HOOK_HEADING_RE.pattern, re.MULTILINE)``.
 HOOK_HEADING_RE = re.compile(rf"^(#{{2,6}})\s+((?:{_ALL_FAMILIES_SRC}))")
 
+#: ``## 总览`` derived-mirror section heading (exact level-2, as written by
+#: the pending_hooks writer). Read-side single source (ticket 13 fix round):
+#: records.drift and pipeline.truth_readers share this constant. The
+#: truth_io write side keeps its inline copy while truth_io is frozen
+#: (ticket 13 禁改); it migrates here when the freeze lifts.
+OVERVIEW_HEADING_RE = re.compile(r"^##\s*总览\s*$", re.MULTILINE)
+
+
+def norm_header_cell(cell: str) -> str:
+    """Normalize a table header cell: cut at the first full/half-width
+    paren, strip whitespace, lowercase.
+
+    ``max_distance(14)`` -> ``max_distance``; ``Hook ID`` with a
+    paren-suffix keeps only the leading label. Same function body as the
+    truth_io write-side column-key normalizer — that copy stays put while
+    truth_io is frozen (ticket 13) and migrates to reference this function
+    when the freeze lifts.
+    """
+    h = cell.strip()
+    for cut in ("（", "("):
+        idx = h.find(cut)
+        if idx != -1:
+            h = h[:idx]
+    return h.strip().lower()
+
 
 def canon_hook_id(raw: str) -> str:
     """Canonical hook id: ``MH-001`` ≡ ``MH01`` ≡ ``mh1``.

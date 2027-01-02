@@ -6,6 +6,10 @@ markdown renders identically). Every table branch in _parse_tables starts at
 ``i + 2`` assuming the separator exists, so the FIRST data row (MH01) was
 eaten: 16 rows parsed to 15, truth-index 31/32, MH01 silently absent from
 every downstream reader. Fixture = the real probe13 output (G0.9).
+
+票 shenbi-core-optimization/13 起, 无 ``## 详情`` 的 ``## 总览`` 文件路由到
+派生镜像读取 (records.drift.parse_overview_mirror), 记录 ID 为规范形
+(truth_format.canon_hook_id: ``MH01`` ≡ ``MH1``).
 """
 
 from __future__ import annotations
@@ -28,9 +32,14 @@ def test_separatorless_genesis_table_keeps_first_row() -> None:
         )
         hooks = read_pending_hooks(root)
     ids = {h["id"] for h in hooks}
-    assert "MH01" in ids, "separatorless header must not eat the first data row"
+    assert "MH1" in ids, "separatorless header must not eat the first data row"
     # the full genesis pool (probe13) carries MH01..MH16
     assert len(ids) == 16
+    # 总览镜像回退给出状态与种植章（票 13：读侧不再整表失明）。
+    by_id = {h["id"]: h for h in hooks}
+    assert by_id["MH1"]["state"] == "PLANTED"
+    assert by_id["MH1"]["plant_chapter"] == 23
+    assert by_id["MH16"]["max_distance"] == 14
 
 
 def test_table_with_separator_still_parses() -> None:
@@ -52,4 +61,4 @@ def test_table_with_separator_still_parses() -> None:
         (root / "truth" / "pending_hooks.md").write_text(body, encoding="utf-8")
         hooks = read_pending_hooks(root)
     ids = {h["id"] for h in hooks}
-    assert ids == {"MH01", "MH02"}
+    assert ids == {"MH1", "MH2"}

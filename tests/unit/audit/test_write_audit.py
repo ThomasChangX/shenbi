@@ -120,3 +120,147 @@ def test_declared_patterns_derive_failure_warns(monkeypatch, tmp_path: Path) -> 
         for e in logs
         if e.get("log_level") == "warning"
     )
+
+
+# --- 票 shenbi-core-optimization/13：生产 ## 详情 格式记录级写审计 ---
+
+_CH118 = Path("tests/fixtures/snapshots/chapter-118/truth/pending_hooks.md")
+
+
+def _ch118_text() -> str:
+    return _CH118.read_text(encoding="utf-8")
+
+
+def _flip_lifecycle_state(text: str, old: str, new: str) -> str:
+    """把 MH01 详情小节的 lifecycle_state 改掉，并同步派生镜像（总览 MH04 除外）。"""
+    flipped = text.replace(
+        "- lifecycle_state: RESOLVED\n- plant_chapter: 4",
+        f"- lifecycle_state: {new}\n- plant_chapter: 4",
+        1,
+    )
+    assert flipped != text, "详情 lifecycle_state 替换未命中"
+    # sync_pool_overview_rows 的合并层会同步派生镜像：总览 MH01 行同步。
+    flipped = flipped.replace(
+        "| MH01（灵印与「后来者」） | RESOLVED | 4 |",
+        f"| MH01（灵印与「后来者」） | {new} | 4 |",
+        1,
+    )
+    assert flipped != text, "总览镜像行替换未命中"
+    return flipped
+
+
+def _flip_last_reinforced(text: str) -> str:
+    flipped = text.replace(
+        "- last_reinforced: 第 118 章\n- 证据:", "- last_reinforced: 第 117 章\n- 证据:", 1
+    )
+    assert flipped != text, "last_reinforced 替换未命中"
+    return flipped
+
+
+def test_resolve_may_change_lifecycle_state_in_detail_format() -> None:
+    """shenbi-foreshadowing-resolve 改 lifecycle_state（归一键 state）→ 零违例。"""
+    text = _ch118_text()
+    post = _flip_lifecycle_state(text, "RESOLVED", "TRIGGERED")
+    res = audit_writes(
+        "shenbi-foreshadowing-resolve",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
+def test_resolve_may_change_last_reinforced_in_detail_format() -> None:
+    """修复轮评审 F4：resolve 只改 last_reinforced（不发 lifecycle_state）→ 零违例。
+
+    resolve SKILL.md 详情增量条款明文「lifecycle_state / last_reinforced 单独成
+    bullet 即可」，模板示范两 bullet 同发；write_keys 缺位会把合法 bullet 判成
+    越权（派发降级 rc=2 write-audit GATE_FAIL，确定性零重试）。
+    """
+    text = _ch118_text()
+    post = _flip_last_reinforced(text)
+    res = audit_writes(
+        "shenbi-foreshadowing-resolve",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
+def test_state_settling_cannot_change_lifecycle_state_in_detail_format() -> None:
+    """shenbi-state-settling 改 lifecycle_state → 报 state 越权。"""
+    text = _ch118_text()
+    post = _flip_lifecycle_state(text, "RESOLVED", "TRIGGERED")
+    res = audit_writes(
+        "shenbi-state-settling",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert any("state" in v and "越权" in v for v in res.violations)
+
+
+def test_state_settling_may_change_last_reinforced_in_detail_format() -> None:
+    """shenbi-state-settling 改 last_reinforced → 零违例。"""
+    text = _ch118_text()
+    post = _flip_last_reinforced(text)
+    res = audit_writes(
+        "shenbi-state-settling",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
+def _restate_evidence_bullet(text: str) -> str:
+    """给 MH01 重述 证据 全史并追加本章条目（合并契约的合法增补形态）。"""
+    flipped = text.replace(
+        "- 证据: 第115章 defer：",
+        "- 证据: 第119章 settle：重述全史后追加本章条目。第115章 defer：",
+        1,
+    )
+    assert flipped != text, "证据 bullet 替换未命中"
+    return flipped
+
+
+def _restate_notes_bullet(text: str) -> str:
+    """给 MH01 重述 notes 全史并追加本章条目。"""
+    flipped = text.replace(
+        "- notes: 全书主脉钩；",
+        "- notes: 第119章 settle：重述全史后追加本章条目。全书主脉钩；",
+        1,
+    )
+    assert flipped != text, "notes bullet 替换未命中"
+    return flipped
+
+
+def test_state_settling_may_restate_evidence_and_notes_in_detail_format() -> None:
+    """修复轮评审 F1：settling 同改 last_reinforced + 证据/notes 累积 bullet → 零违例。
+
+    两技能契约明文允许增补累积字段（settling SKILL.md「累积型字段（证据/notes）
+    更新时必须重述完整历史」）；详情小节全字段进记录键后，累积字段必须落在
+    write_keys 内，否则合法写入被判越权（评审探针：改 证据 报 rc=2 GATE_FAIL）。
+    """
+    text = _ch118_text()
+    post = _restate_evidence_bullet(_restate_notes_bullet(_flip_last_reinforced(text)))
+    res = audit_writes(
+        "shenbi-state-settling",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
+def test_resolve_may_restate_evidence_bullet_in_detail_format() -> None:
+    """修复轮评审 F1：resolve 同改 lifecycle_state + 证据 累积 bullet → 零违例。"""
+    text = _ch118_text()
+    post = _restate_evidence_bullet(_flip_lifecycle_state(text, "RESOLVED", "TRIGGERED"))
+    res = audit_writes(
+        "shenbi-foreshadowing-resolve",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
