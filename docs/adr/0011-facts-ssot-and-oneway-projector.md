@@ -89,3 +89,15 @@ already sketched a `projection.py` contract with a read-only header note
   the same P2.5 rationale discipline as props.
 - The Stage 3 projector does not exist yet; until it lands, registry Markdown
   remains writer-maintained under the tightened declaration contract above.
+- **Producer reachability is staged too (review r-20270102-08 M2).** Stage 1
+  ships only the state-machine and validation surface for the four new op
+  values (`recover` / `destroy` / `adjust` / `register`) and identity
+  `entity_id` targeting; the settle skill's `facts_ops` emission contract
+  still enumerates the legacy op set, so these branches are
+  production-unreachable BY DESIGN until Stage 2/3 widen the skill contract.
+  The one Stage-1 production writer is identity seeding: init's
+  `seed_identity_from_cards` is a guaranteed no-op (cards are always absent
+  at init time), so `resume_pipeline` re-runs it on every resume — that is
+  the production entry point, and it never overwrites settle/backfill
+  products (missing-entity fill only, protagonist card under the
+  backfill-consistent `主角` key).

@@ -334,6 +334,11 @@ convention = "google"
 # spec #80: facts tests quote the live Chinese vocabulary (火纹骨哨/鉴录名数)
 # — fullwidth punctuation is the data, not drift (release_split test precedent).
 "tests/unit/facts/**" = ["RUF001", "RUF002", "RUF003"]
+# 07 号票: facts property tests (ticket acceptance 7) and the resume-time
+# identity seeding test (review r-20270102-08 M1 fix) — Chinese docstrings
+# use fullwidth punctuation, same category as tests/unit/facts/**.
+"tests/property/facts/**" = ["RUF001", "RUF002", "RUF003"]
+"tests/unit/pipeline/test_resume_identity_seed.py" = ["RUF001", "RUF002", "RUF003"]
 
 # spec #80: facts/ subpackage — Chinese docstrings use fullwidth
 # punctuation (RUF001-003), same minimal suppression as contracts/.

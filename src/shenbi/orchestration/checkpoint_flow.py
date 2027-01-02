@@ -1142,8 +1142,12 @@ def init_project(
             seed_facts_empty(project_dir)
 
             # 07 号票: seed identity facts from character cards (idempotent,
-            # missing-entity fill only) right after the empty seeding — cards
-            # absent at init time ⇒ no-op, later resume re-runs pick them up.
+            # missing-entity fill only) right after the empty seeding. Cards
+            # are ALWAYS absent at init time (characters/ is a fresh empty
+            # dir; genesis/import write them later), so this is a no-op here —
+            # kept for the ticket's literal "call after seed_empty" contract.
+            # The production entry is resume_pipeline, which re-runs it on
+            # every resume once the cards exist (review r-20270102-08 M1).
             from shenbi.facts.store import seed_identity_from_cards
 
             seed_identity_from_cards(project_dir)
@@ -1989,6 +1993,28 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
                         "status": CommandStatus.ERROR,
                         "message": "truth integrity check failed on resume",
                         "missing": _integrity_missing,
+                    },
+                    1,
+                )
+
+            # 07 号票修复轮（评审 r-20270102-08 M1）：identity 播种的生产入口。
+            # init 时 characters/ 是刚建好的空目录（角色卡由 genesis/import 在
+            # init 之后写出），init 内的播种必然 no-op——每次 resume（含
+            # genesis→章节循环的过渡轮）在这里幂等补播：缺席实体补齐，
+            # settle/backfill/旧版播种产物永不覆盖。
+            from shenbi.exceptions import TruthFileParseError
+            from shenbi.facts.store import seed_identity_from_cards
+
+            try:
+                seed_identity_from_cards(project_dir)
+            except TruthFileParseError as exc:
+                # 损坏的 facts 文件按 resume 既有口径结构化报错（与上面
+                # 不可读 pipeline-state.json 同形），不让 traceback 裸奔
+                return CommandResult(
+                    {
+                        "status": CommandStatus.ERROR,
+                        "message": "facts seeding on resume failed: facts file corrupt",
+                        "detail": str(exc),
                     },
                     1,
                 )

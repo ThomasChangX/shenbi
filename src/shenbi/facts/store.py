@@ -447,14 +447,23 @@ def seed_empty(project_dir: Path) -> None:
 
 _CARD_ROLES = ("protagonist", "major", "minor")
 
+# 主角实体的约定键（与 tools/facts_backfill.py 的 IDENTITY_KEY 同一约定，
+# 评审 r-20270102-08 M3）：主角卡不再按卡文件名 stem 自造平行主角实体。
+_PROTAGONIST_KEY = "主角"
+
 
 def seed_identity_from_cards(project_dir: Path) -> None:
     """角色卡 → identity 维幂等播种（07 号票：多实体初始化）。
 
-    ``characters/protagonist.md`` 与 ``characters/{major,minor}/*.md`` 的
-    frontmatter ``name``/``role`` 播种 identity facts（entity_id=文件名
-    stem）。只补缺席实体——已登记条目（settle 产物）永不覆盖；无新实体
+    ``characters/protagonist.md`` 播种为约定主角键「主角」，其余卡按
+    文件名 stem；frontmatter ``name`` 是叙事名。只补缺席实体，双重去重：
+    先按键（约定键/stem 已登记即跳），再按叙事名/别名对既有实体匹配
+    （settle、backfill 或旧版播种产物永不覆盖、永不重复建档）；无新实体
     不写盘；无角色卡 / 角色卡缺 ``name`` ⇒ 跳过（诚实缺名，不编实体）。
+
+    生产入口是 ``resume_pipeline``（每次 resume 幂等补播，评审 M1）：
+    init 时 ``characters/`` 是刚建好的空目录，init 内调用必然 no-op，
+    保留只为满足票面「seed_empty 后调用」的字面与极早场景。
     不迁移任何已写小说：已有 identity.json 原样保留缺席补齐语义。
     """
     import yaml
@@ -469,7 +478,7 @@ def seed_identity_from_cards(project_dir: Path) -> None:
         subdir = project_dir / "characters" / sub
         if subdir.is_dir():
             paths.extend(sorted(subdir.glob("*.md")))
-    cards: list[tuple[str, str, str]] = []
+    cards: list[tuple[str, str, str, bool]] = []
     for path in paths:
         try:
             text = path.read_text(encoding="utf-8")
@@ -493,7 +502,15 @@ def seed_identity_from_cards(project_dir: Path) -> None:
         if not name:
             continue
         role = str(fm.get("role") or "").strip()
-        cards.append((path.stem, name, role))
+        is_protagonist_card = path == proto
+        cards.append(
+            (
+                _PROTAGONIST_KEY if is_protagonist_card else path.stem,
+                name,
+                role,
+                is_protagonist_card,
+            )
+        )
     if not cards:
         return
     current = load_facts(project_dir, FactsDim.IDENTITY)
@@ -503,14 +520,18 @@ def seed_identity_from_cards(project_dir: Path) -> None:
         )
     facts = current.identities()
     added = False
-    for entity_id, name, role in cards:
+    for entity_id, name, role, is_protagonist_card in cards:
         if entity_id in facts:
+            continue
+        if any(fact.narration_name == name or name in fact.aliases for fact in facts.values()):
+            # 叙事名/别名已命中既有实体（settle 改名或 backfill 形）：
+            # 重复建档会让 identity() 的主角优先解析漂移，跳过
             continue
         facts[entity_id] = IdentityFact(
             narration_name=name,
             entity_id=entity_id,
             role=role if role in _CARD_ROLES else "",
-            is_protagonist=(entity_id == "protagonist" or role == "protagonist"),
+            is_protagonist=is_protagonist_card,
         )
         added = True
     if added:
