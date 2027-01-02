@@ -862,13 +862,14 @@ def g4_state_settling_check(
     ⑤ ss.undeclared_row_edit (07 号票): while a staged prop_registry /
       particle_ledger copy changed data rows and the sidecar declares no ops
       for that dim, a non-empty props/counters JSON → FAIL; JSON missing or
-      empty keeps the compat-period WARN. The identity dim stays at compat
-      WARN in Stage 1 (review r-20270102-08 round2 A): seeding fills
-      identity.json on every resume, so "facts non-empty" no longer
-      evidences an undeclared settle edit, and the Stage 1 identity op
-      vocabulary (rename/set_alias) cannot declare 登记/代词/禁用名 rows at
-      all — op-declarable 别名/旌名 rows keep their FAIL via ③
-      identity_row_match instead.
+      empty keeps the compat-period WARN. For identity (review
+      r-20270102-08 round3 E1: ticket AC6's name_registry.md clause), a
+      non-empty identity JSON + changed 别名/旌名 rows (op-declarable via
+      set_alias/rename) → FAIL too, alongside ③ identity_row_match;
+      登记/代词白名单/禁用名 rows have no Stage 1 op vocabulary (the
+      register producer is Stage 2/3) and keep the compat-period WARN
+      (round3 E2 gap, tightened via ticket 14), and a missing/empty
+      identity JSON keeps the WARN for every row kind.
     Corrupt/unreadable facts files surface as structured ss.* issues, never
     raw exceptions (round2 M-1).
     """
@@ -930,13 +931,13 @@ def g4_state_settling_check(
     # JSON 缺失或为空 ⇒ 保留兼容期 WARN（prop_registry 的 ① 章标记 WARN
     # 不变，此处只补暂存行变更面）。置于 props 链之前——① 的 WARN 让位
     # 判定要读本块命中标记。
-    # 评审 r-20270102-08 第 2 轮 A：identity 维例外——resume 播种（M1）后
-    # identity.json 生产恒非空，「facts 维非空」不再构成 settle 未声明
-    # identity op 的证据；Stage 1 identity op 词表（rename/set_alias）也
-    # 覆盖不了登记名/代词白名单/禁用名行（register 生产者属阶段 2/3，
-    # ADR-0011）——dim 级 FAIL 在生产形态上不可满足，identity 维退回兼容
-    # 期 WARN（与空 facts 同形）；可声明行（别名/旌名）的未声明改写由下方
-    # ③ identity_row_match 行级对账收口。
+    # identity 维判定按行类二分（评审 r-20270102-08 第 3 轮 E1/E2）：第 2
+    # 轮 A 的「identity 维恒 WARN」与验收 6 的 name_registry.md 子句冲突，
+    # 第 3 轮改为——别名/旌名行 Stage 1 词表（set_alias/rename）可声明 ⇒
+    # 其未声明改写照常 dim 级 FAIL（③ identity_row_match 行级对账互为补
+    # 充）；登记名/代词白名单/禁用名行无 op 词表（register 生产者属阶段
+    # 2/3，ADR-0011）⇒ 维持兼容期 WARN（收严归 14 号票）；JSON 缺失或为
+    # 空 ⇒ 照票面括注全行类保留兼容期 WARN。
     _staged_table_by_dim = {
         FactsDim.PROPS: "prop_registry.md",
         FactsDim.COUNTERS: "particle_ledger.md",
@@ -959,15 +960,41 @@ def g4_state_settling_check(
         if _staged_rows == _committed_rows:
             continue  # 数据行零变更（原样副本）
         if _dim is FactsDim.IDENTITY:
-            # 评审第 2 轮 A：播种后非空是常态、登记名等行无 op 词表——dim
-            # 级 FAIL 不可满足，恒 WARN（空 facts 与播种形共用同一口径）
-            warns.append(
-                "ss.facts_ops:identity 维未声明行改写暂处兼容期——sidecar 无"
-                " facts_ops.identity 而 name_registry.md 暂存副本改动了数据行"
-                "（Stage 1 identity op 词表不含登记名/代词白名单/禁用名行——"
-                "register 生产者属阶段 2/3，见 ADR-0011；别名/旌名行的未声明"
-                "改写由 identity_row_match 收口）"
+            _dim_file = facts_dir / f"{_dim.value}.json"
+            _dim_nonempty = False
+            if _dim_file.is_file():
+                try:
+                    _loaded = FactsFile.model_validate_json(_dim_file.read_text(encoding="utf-8"))
+                    _dim_nonempty = _loaded.dim is _dim and not _loaded.is_empty
+                except (OSError, ValueError):
+                    _dim_nonempty = False  # 损坏按缺席处理（结构化面另行报告）
+            _declarable, _inexpressible = _changed_name_registry_rows_by_kind(
+                _staged_rows, _committed_rows
             )
+            if not _dim_nonempty:
+                # 票面验收 6 括注：JSON 缺失或为空（未播种旧项目）⇒ 兼容
+                # 期 WARN，全行类一体
+                warns.append(
+                    "ss.facts_ops:identity 维未声明行改写暂处兼容期——sidecar 无"
+                    " facts_ops.identity 而 name_registry.md 暂存副本改动了数据行"
+                    "（identity JSON 缺失或为空；别名/旌名行的未声明改写由"
+                    " identity_row_match 收口）"
+                )
+                continue
+            if _declarable:
+                issues.append(
+                    "G4.ss.undeclared_row_edit:truth/facts/identity.json 非空而暂存"
+                    " name_registry.md 改动了别名/旌名数据行、sidecar facts_ops 无对应"
+                    " identity op——facts 为 canonical，声明 op 或还原数据行"
+                )
+            if _inexpressible:
+                warns.append(
+                    "ss.facts_ops:identity 维登记名/代词白名单/禁用名行未声明改写"
+                    "暂处兼容期——sidecar 无 facts_ops.identity 而该行类数据行被改"
+                    "（Stage 1 identity op 词表 rename/set_alias 不含该行类——"
+                    "register 生产者属阶段 2/3，见 ADR-0011；别名/旌名行的未声明"
+                    "改写已由 undeclared_row_edit / identity_row_match 收口）"
+                )
             continue
         _dim_file = facts_dir / f"{_dim.value}.json"
         _dim_nonempty = False
@@ -1245,6 +1272,36 @@ def _table_data_row_multiset(path: Path) -> dict[str, int] | None:
             continue  # 分隔行
         rows[s] = rows.get(s, 0) + 1
     return rows
+
+
+_IDENTITY_DECLARABLE_ROW_RE = re.compile(r"^\|\s*(?:别名|旌名)\s*\|")
+
+
+def _changed_name_registry_rows_by_kind(
+    staged: dict[str, int], committed: dict[str, int] | None
+) -> tuple[list[str], list[str]]:
+    """name_registry 暂存↔已提交数据行多重集对称差按行类二分（07 号票）。
+
+    返回（别名/旌名行, 其余行）：前者是 Stage 1 identity op 词表
+    （``set_alias``/``rename``）可声明行 ⇒ ``undeclared_row_edit`` dim 级
+    FAIL 面（评审 r-20270102-08 第 3 轮 E1）；后者（登记名/代词白名单/
+    禁用名）无 op 词表 ⇒ 兼容期 WARN（第 3 轮 E2 缺口，Stage 2/3 的
+    register 生产者收严，ADR-0011）。新增、修改、删除都算改动——与
+    ``_table_data_row_multiset`` 的多重集语义一致，对称差即「改动了数据行」。
+    ``committed`` 为 None（committed 副本不可读）按空基线处理——与
+    props/counters 的判定同形（不可读 ≠ 相等 ⇒ 全部暂存行视作改动）。
+    """
+    committed = committed or {}
+    declarable: list[str] = []
+    inexpressible: list[str] = []
+    for line in sorted(set(staged) | set(committed)):
+        if staged.get(line, 0) == committed.get(line, 0):
+            continue
+        if _IDENTITY_DECLARABLE_ROW_RE.match(line):
+            declarable.append(line)
+        else:
+            inexpressible.append(line)
+    return declarable, inexpressible
 
 
 def _registry_row_owner(project_dir: Path, prop: str, *, lookup: Path | None = None) -> str | None:

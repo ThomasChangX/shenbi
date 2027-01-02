@@ -68,10 +68,14 @@ already sketched a `projection.py` contract with a read-only header note
    (`G4.ss.undeclared_row_edit`) for the `props` and `counters` dimensions —
    the dims whose rows are fully op-declarable under the settle skill's
    Stage 1 contract — with a compat-period WARN while a dimension's JSON is
-   missing or empty. The `identity` dim stays at compat WARN (see
-   Consequences: its rows are mostly not op-declarable in Stage 1, and the
-   op-declarable 别名/旌名 rows keep their FAIL via
-   `G4.ss.identity_row_match`).
+   missing or empty. The `identity` dim's dim-level FAIL keys on row
+   declarability rather than dim presence (review r-20270102-08 round3 E1,
+   restoring ticket AC6's `name_registry.md` clause): changed 别名/旌名 rows
+   are op-declarable (`set_alias`/`rename`) and FAIL at dim level alongside
+   `G4.ss.identity_row_match`; 登记/代词白名单/禁用名 rows have no Stage 1
+   op vocabulary and keep the compat-period WARN (round3 E2 — see
+   Consequences); a missing/empty identity JSON keeps the WARN for every
+   row kind (AC6's parenthetical).
 5. **Vocabulary registration duty.** Every new or widened enum
    (`PropStatus`, `PropOp.RECOVER`/`DESTROY`, `CounterOp.ADJUST`,
    `IdentityOp.REGISTER`) is registered 1:1 in
@@ -112,16 +116,19 @@ already sketched a `projection.py` contract with a read-only header note
   the same `truth/facts/.facts` directory lock as the settle transaction
   (review round2 B), and corrupt/unreadable facts files surface as
   structured errors at both seed call sites (review round2 C).
-- **Gate alignment for seeded identity (review round2 A).** Seeding makes
-  `identity.json` non-empty from the first resume on, so the dim-level
-  `undeclared_row_edit` trigger ("facts dim non-empty") no longer evidences
-  an undeclared settle edit for identity — and Stage 1's identity op
-  vocabulary (`rename`/`set_alias`) cannot declare
-  登记/代词白名单/禁用名 rows at all (the `register` producer is staged to
-  2/3), which would make a dim-level identity FAIL unsatisfiable in
-  production. The dim-level FAIL therefore applies to `props`/`counters`
-  only; the identity dim keeps the compat-period WARN, and op-declarable
-  别名/旌名 rows keep their FAIL via `G4.ss.identity_row_match`
-  (bidirectional, independent of `identity_ops` presence). Stage 2/3, when
-  widening the skill contract with `register`, should revisit the identity
-  dim's WARN-to-FAIL transition.
+- **Gate alignment for seeded identity (review rounds 2–3).** Seeding makes
+  `identity.json` non-empty from the first resume on, so "facts dim
+  non-empty" alone no longer evidences an undeclared settle edit for
+  identity; the dim-level FAIL therefore keys on row declarability.
+  别名/旌名 rows are op-declarable in Stage 1 (`set_alias`/`rename`), so
+  their undeclared edits FAIL at dim level (`G4.ss.undeclared_row_edit`)
+  while `G4.ss.identity_row_match` keeps the bidirectional row-level
+  reconciliation (independent of `identity_ops` presence). 登记/代词白名单/
+  禁用名 rows have no Stage 1 op vocabulary — the `register` producer is
+  staged to Stage 2/3 — so no dim-level FAIL against them is satisfiable
+  today; their undeclared edits keep the compat-period WARN, a known
+  observability gap (review round3 E2) to be carried into Stage 2 (`14`)
+  as an acceptance item: when the skill contract widens with `register`,
+  the gate tightens those row kinds from WARN to FAIL. A missing/empty
+  identity JSON keeps the WARN for all row kinds meanwhile (AC6's
+  parenthetical).
