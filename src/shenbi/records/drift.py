@@ -21,6 +21,10 @@ import structlog
 
 from shenbi.records.parser import chapter_int, has_record_authority
 from shenbi.truth_format import HOOK_ID_RE, canon_hook_id
+from shenbi.truth_format import (
+    OVERVIEW_HEADING_RE as _OVERVIEW_HEADER_RE,
+    norm_header_cell as _norm_header_cell,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -38,10 +42,11 @@ _MD_HEADER_TO_KEY: dict[str, str] = {
 
 _ACTIVE_HEADER_RE = re.compile(r"^## 活跃伏笔\s*$", re.MULTILINE)
 
-# 生产格式：## 总览 8 列派生镜像（表头键与写侧 truth_io._pool_col_key 同一
-# 归一：去全/半角括号截断、小写）。当前生命周期列是 lifecycle_state 详情
-# 字段的镜像，归一为记录键 state；兑现章列归一为 resolve_chapter。
-_OVERVIEW_HEADER_RE = re.compile(r"^##\s*总览\s*$", re.MULTILINE)
+# 生产格式：## 总览 8 列派生镜像（节标题与表头归一单一来源在
+# shenbi.truth_format：OVERVIEW_HEADING_RE / norm_header_cell；表头键与写侧
+# truth_io 列键归一同一口径：去全/半角括号截断、小写）。当前生命周期列是
+# lifecycle_state 详情字段的镜像，归一为记录键 state；兑现章列归一为
+# resolve_chapter。
 _OVERVIEW_HEADER_TO_KEY: dict[str, str] = {
     "hook id": "id",
     "当前生命周期": "state",
@@ -56,16 +61,6 @@ _OVERVIEW_HEADER_TO_KEY: dict[str, str] = {
 # Public alias: records/writer.py derives the canonical table column set from
 # this map (R5/F637) — private-name access across modules is a lint error.
 MD_HEADER_TO_KEY: dict[str, str] = _MD_HEADER_TO_KEY
-
-
-def _norm_header_cell(cell: str) -> str:
-    """表头单元格归一：首个全/半角括号截断 + 去空白 + 小写。"""
-    h = cell.strip()
-    for cut in ("（", "("):
-        idx = h.find(cut)
-        if idx != -1:
-            h = h[:idx]
-    return h.strip().lower()
 
 
 def _canon_row_id(cell: str) -> str | None:

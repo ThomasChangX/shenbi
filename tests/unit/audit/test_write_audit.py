@@ -193,3 +193,56 @@ def test_state_settling_may_change_last_reinforced_in_detail_format() -> None:
     )
     assert res.violations == ()
     assert res.drift == ()
+
+
+def _restate_evidence_bullet(text: str) -> str:
+    """给 MH01 重述 证据 全史并追加本章条目（合并契约的合法增补形态）。"""
+    flipped = text.replace(
+        "- 证据: 第115章 defer：",
+        "- 证据: 第119章 settle：重述全史后追加本章条目。第115章 defer：",
+        1,
+    )
+    assert flipped != text, "证据 bullet 替换未命中"
+    return flipped
+
+
+def _restate_notes_bullet(text: str) -> str:
+    """给 MH01 重述 notes 全史并追加本章条目。"""
+    flipped = text.replace(
+        "- notes: 全书主脉钩；",
+        "- notes: 第119章 settle：重述全史后追加本章条目。全书主脉钩；",
+        1,
+    )
+    assert flipped != text, "notes bullet 替换未命中"
+    return flipped
+
+
+def test_state_settling_may_restate_evidence_and_notes_in_detail_format() -> None:
+    """修复轮评审 F1：settling 同改 last_reinforced + 证据/notes 累积 bullet → 零违例。
+
+    两技能契约明文允许增补累积字段（settling SKILL.md「累积型字段（证据/notes）
+    更新时必须重述完整历史」）；详情小节全字段进记录键后，累积字段必须落在
+    write_keys 内，否则合法写入被判越权（评审探针：改 证据 报 rc=2 GATE_FAIL）。
+    """
+    text = _ch118_text()
+    post = _restate_evidence_bullet(_restate_notes_bullet(_flip_last_reinforced(text)))
+    res = audit_writes(
+        "shenbi-state-settling",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
+def test_resolve_may_restate_evidence_bullet_in_detail_format() -> None:
+    """修复轮评审 F1：resolve 同改 lifecycle_state + 证据 累积 bullet → 零违例。"""
+    text = _ch118_text()
+    post = _restate_evidence_bullet(_flip_lifecycle_state(text, "RESOLVED", "TRIGGERED"))
+    res = audit_writes(
+        "shenbi-foreshadowing-resolve",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()

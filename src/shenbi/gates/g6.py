@@ -157,13 +157,19 @@ def gate_G6(
         for rec in hook_records:
             hid = str(rec["id"])
             state = rec.get("state")
+            resolved = state is not None and str(state).upper() == "RESOLVED"
             if state is None:
                 unknown_state += 1
-            elif state.upper() != "RESOLVED":
+            elif not resolved:
                 unresolved += 1
             maxd = rec.get("max_distance")
             planted = rec.get("plant_chapter")
-            if isinstance(maxd, int) and isinstance(planted, int):
+            # 距离上限判定只作用于未兑现钩子：已 RESOLVED 钩子的兑现章必然
+            # 远离种植章，按 max_ch - planted > max_distance 恒超限——生产
+            # 格式（票 13）把全部 hook 的种植章/上限喂进来后整表误报。技能
+            # 契约同口径（lifecycle Phase 1 规则 2：resolved hooks are not
+            # recalled；EXPIRE 规则只对未兑现钩子生效）。
+            if not resolved and isinstance(maxd, int) and isinstance(planted, int):
                 max_ch = max(nums) if nums else planted
                 if max_ch - planted > maxd:
                     exceeded.append(f"{hid}:planted={planted}:max_ch={max_ch}:maxd={maxd}")

@@ -76,13 +76,13 @@ _STATE_ARROW_RE = re.compile(r"(?:→|->)")
 
 _STATE_ENUM = {"PLANTED", "RELEVANT", "TRIGGERED", "RESOLVED", "PARTIAL"}
 
-#: ``## 总览`` 派生镜像节标题（精确两级；与 records.drift 同一形态）。
-_OVERVIEW_HEADER_RE = re.compile(r"^##\s*总览\s*$", re.MULTILINE)
-
 
 #: Table helpers — single source (spec #85 T3: byte-identical bodies
 #: migrated to truth_format; private aliases keep internal call sites).
+#: ``## 总览`` 节标题同样单一来源（票 13 修复轮：原本地副本并入
+#: OVERVIEW_HEADING_RE）。
 from shenbi.truth_format import (
+    OVERVIEW_HEADING_RE as _OVERVIEW_HEADER_RE,
     is_separator_row as _is_separator,
     split_table_cells as _cells,
 )

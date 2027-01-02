@@ -124,6 +124,36 @@ def _table_hooks_md(rows: list[tuple[str, str, int, int]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _production_hooks_md(rows: list[tuple[str, str, int, int]]) -> str:
+    """Build a production pending_hooks.md (票 13 详情权威面): rows of
+    (hook_id, state, plant_chapter, max_distance) rendered as the ``## 总览``
+    mirror + ``## 详情`` sections — the format G6.7 reads since ticket 13.
+    """
+    lines = [
+        "## 总览",
+        "",
+        "| Hook ID（钩子名） | 当前生命周期 | 种植章 | 兑现章（卷） | 类型 | 微妙度 |"
+        " max_distance(14) | 升级曲线 |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for hid, state, plant, maxd in rows:
+        lines.append(
+            f"| {hid}（测试钩） | {state} | {plant} |  | MYSTERY | 0.5 | {maxd} | STAIRCASE |"
+        )
+    lines += ["", "## 详情", ""]
+    for hid, state, plant, maxd in rows:
+        lines += [
+            f"### {hid}（测试钩）",
+            "",
+            "- type: MYSTERY",
+            f"- lifecycle_state: {state}",
+            f"- plant_chapter: {plant}",
+            f"- max_distance: {maxd}",
+            "",
+        ]
+    return "\n".join(lines) + "\n"
+
+
 def _make_chapter(parent: Path, num: int, body: str) -> Path:
     ch = parent / "chapters" / f"chapter-{num:03d}.md"
     ch.parent.mkdir(parents=True, exist_ok=True)
@@ -221,6 +251,48 @@ class TestG6ErrorPaths:
         truth.mkdir()
         (truth / "pending_hooks.md").write_text(
             _table_hooks_md([("P0-1", "RELEVANT", 1, 3)]),  # ch10 - ch1 = 9 > 3
+            encoding="utf-8",
+        )
+        result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
+        assert any("G6.7:max_distance_exceeded" in mf for mf in result["must_fix"])
+
+    def test_g67_resolved_hook_not_distance_checked(self, tmp_path: Path) -> None:
+        """Review F2 (ticket 13 fix round): a fulfilled (RESOLVED) hook is not
+        distance-checked.
+
+        The production format feeds every hook's plant_chapter/max_distance
+        into G6.7; a RESOLVED hook's payoff chapter is necessarily far from
+        its plant chapter, so the old check flagged the whole table. The
+        skill contract applies the distance verdict to unfulfilled hooks
+        only (resolved hooks are not recalled).
+        """
+        round_dir = tmp_path / "round"
+        round_dir.mkdir()
+        project_dir = tmp_path / "project"
+        _make_chapter(project_dir, 1, "正文内容。" * 400)
+        _make_chapter(project_dir, 10, "正文内容。" * 400)
+        truth = project_dir / "truth"
+        truth.mkdir()
+        (truth / "pending_hooks.md").write_text(
+            _production_hooks_md([("MH01", "RESOLVED", 1, 3)]),  # ch10 - ch1 = 9 > 3
+            encoding="utf-8",
+        )
+        result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
+        assert not any("G6.7:max_distance_exceeded" in mf for mf in result["must_fix"])
+
+    def test_g67_unfulfilled_hook_still_distance_checked(self, tmp_path: Path) -> None:
+        """The same geometry with a PARTIAL (half-fulfilled) hook still reports
+        exceeded — the exemption covers fulfilled hooks only.
+        """
+        round_dir = tmp_path / "round"
+        round_dir.mkdir()
+        project_dir = tmp_path / "project"
+        _make_chapter(project_dir, 1, "正文内容。" * 400)
+        _make_chapter(project_dir, 10, "正文内容。" * 400)
+        truth = project_dir / "truth"
+        truth.mkdir()
+        (truth / "pending_hooks.md").write_text(
+            _production_hooks_md([("MH01", "PARTIAL", 1, 3)]),  # ch10 - ch1 = 9 > 3
             encoding="utf-8",
         )
         result = _result_dict(gate_G6("long-form", str(round_dir), str(project_dir)))
