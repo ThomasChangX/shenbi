@@ -1,4 +1,4 @@
-"""settle 双写写侧——facts_ops 应用（spec #80 §1.1/§6 P1，T8）。
+"""settle 双写写侧——facts_ops 应用（spec #80 §1.1/§6 P1，T8 + 07 号票）。
 
 两阶段事务（audit-T8 C2）：先在内存中逐维 apply **全部** sidecar 的全部
 op，任一拒收/结构非法 ⇒ ``FactsOpRejectedError`` 上抛且**不写任何文件**
@@ -7,6 +7,11 @@ op，任一拒收/结构非法 ⇒ ``FactsOpRejectedError`` 上抛且**不写任
 幂等重放（audit-T8 I6 + round2 #1 多重集修正）：全指纹 + 批内序位判定，
 at-least-once 提交窗口重放不双计，同章合法重复指纹（二跳转移/同 delta
 双计）不误吞。
+
+07 号票：两阶段全程持**同一把目录锁** ``truth/facts/.facts``（原实现
+Stage 1 逐维持锁读后即释放、Stage 2 重新加锁落盘，两阶段之间存在
+lost-update 窗口）——读、校验、内存 apply 与原子写盘全程同域，任一维
+校验失败零写盘回滚。
 """
 
 from __future__ import annotations
@@ -34,10 +39,10 @@ from shenbi.facts.store import (
     apply_counter_op,
     apply_identity_op,
     apply_prop_op,
+    facts_dir_lock,
     replay_skip,
 )
 from shenbi.facts.store import _write_facts_unlocked  # pyright: ignore[reportPrivateUsage] — R3-C1 锁边界
-from shenbi.pipeline.truth_io import truth_file_flock
 
 
 def _reject(reason: str) -> NoReturn:
@@ -92,7 +97,18 @@ def _apply_counters(file: FactsFile, ops: list[dict[str, Any]]) -> FactsFile:
         seen[fp] += 1
         if replay_skip(file.ops_log, entry, COUNTER_REPLAY_KEYS, k):
             continue  # 跨提交幂等重放——跳过；同章同 delta 双计是两条合法 op
-        file = apply_counter_op(file, ev.name, ev.op.value, delta=ev.delta, chapter=ev.chapter)
+        file = apply_counter_op(
+            file,
+            ev.name,
+            ev.op.value,
+            delta=ev.delta,
+            chapter=ev.chapter,
+            source=ev.source,
+            note=ev.note,
+            min_value=ev.min_value,
+            max_value=ev.max_value,
+            unit=ev.unit,
+        )
     return file
 
 
@@ -104,6 +120,7 @@ def _apply_identity(file: FactsFile, ops: list[dict[str, Any]]) -> FactsFile:
         except ValidationError as exc:
             _reject(f"identity op 结构非法: {exc.error_count()} 处（{exc.errors()[0]['loc']}）")
         entry = {
+            "entity_id": ev.entity_id,
             "op": ev.op.value,
             "new_name": ev.new_name,
             "alias": ev.alias,
@@ -120,6 +137,7 @@ def _apply_identity(file: FactsFile, ops: list[dict[str, Any]]) -> FactsFile:
             new_name=ev.new_name,
             alias=ev.alias,
             from_ch=ev.from_ch,
+            entity_id=ev.entity_id,
         )
     return file
 
@@ -150,14 +168,16 @@ def apply_sidecar_ops(project_dir: Path, *sidecar_paths: Path) -> None:
         FactsDim.COUNTERS: _apply_counters,
         FactsDim.IDENTITY: _apply_identity,
     }
-    # 阶段 1：逐维持锁读现态 + 内存 apply——拒收在任何写之前上抛
-    # （audit-T8 round2 I-2 + round3 I-3(b)：损坏/不可读/非法 UTF-8 的既有
-    # facts 文件统一折算拒收——ValidationError 与 UnicodeDecodeError 都是
-    # ValueError 子类，裸上抛会炸穿三处 commit 点的既定路由协议）
+    # 阶段 1 + 阶段 2 全程持同一把目录锁（07 号票）：读、校验、内存 apply
+    # 与统一落盘同域，消除两阶段之间的 lost-update 窗口。拒收在任何写
+    # 之前上抛（audit-T8 round2 I-2 + round3 I-3(b)：损坏/不可读/非法
+    # UTF-8 的既有 facts 文件统一折算拒收——ValidationError 与
+    # UnicodeDecodeError 都是 ValueError 子类，裸上抛会炸穿三处 commit
+    # 点的既定路由协议）
     staged_writes: list[tuple[Path, FactsFile]] = []
-    for dim, ops in per_dim_ops.items():
-        path = project_dir / "truth" / "facts" / f"{dim.value}.json"
-        with truth_file_flock(path):
+    with facts_dir_lock(project_dir):
+        for dim, ops in per_dim_ops.items():
+            path = project_dir / "truth" / "facts" / f"{dim.value}.json"
             if path.is_file():
                 try:
                     current = FactsFile.model_validate_json(path.read_text(encoding="utf-8"))
@@ -178,8 +198,7 @@ def apply_sidecar_ops(project_dir: Path, *sidecar_paths: Path) -> None:
                     {"$schema": FACTS_SCHEMA, "dim": dim, "facts": {}}
                 )
             updated = appliers[dim](current, ops)
-        staged_writes.append((path, updated))
-    # 阶段 2：全部维度合法 ⇒ 统一落盘
-    for path, updated in staged_writes:
-        with truth_file_flock(path):
+            staged_writes.append((path, updated))
+        # 阶段 2：全部维度合法 ⇒ 统一落盘（仍在同一把目录锁内）
+        for path, updated in staged_writes:
             _write_facts_unlocked(path, updated)

@@ -586,3 +586,88 @@ def test_sidecar_top_level_non_dict_rejected(tmp_path: Path):
     p.write_text('["not", "an", "object"]', encoding="utf-8")
     with pytest.raises(FactsOpRejectedError, match="顶层必须是 JSON 对象"):
         apply_sidecar_ops(tmp_path, p)
+
+
+# ── 07 号票：单一目录锁（truth/facts/.facts）贯穿两阶段 ───────────────────
+
+
+def _hold_dir_lock_and_apply(tmp_path: Path, sidecar: Path, hold_seconds: float) -> float:
+    """后台线程先持目录锁，主线程跑 settle——返回 settle 被阻塞的时长。
+
+    flock 按 open file description 互斥（同进程两次 open 亦阻塞）：
+    settle 若与持锁者同域，必然等到锁释放才返回。
+    """
+    import threading
+    import time
+
+    from shenbi.pipeline.truth_io import truth_file_flock
+
+    started = threading.Event()
+
+    def holder() -> None:
+        with truth_file_flock(tmp_path / "truth" / "facts" / ".facts"):
+            started.set()
+            time.sleep(hold_seconds)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert started.wait(5)
+    t0 = time.monotonic()
+    apply_sidecar_ops(tmp_path, sidecar)
+    elapsed = time.monotonic() - t0
+    t.join()
+    return elapsed
+
+
+def test_settle_stage1_waits_for_directory_lock(tmp_path: Path):
+    # Stage 1（读+内存 apply）在目录锁域内：持锁期间 settle 不得推进
+    _seed_props(tmp_path)
+    sidecar = _sidecar(
+        tmp_path,
+        {"props": [{"op": "hold", "prop": "火纹骨哨", "to": "那罕", "chapter": 20}]},
+    )
+    elapsed = _hold_dir_lock_and_apply(tmp_path, sidecar, hold_seconds=0.5)
+    assert elapsed >= 0.3
+
+
+def test_settle_stage2_waits_for_directory_lock(tmp_path: Path):
+    # Stage 2（落盘）同域：锁释放前不得写盘（写发生在 elapsed 窗口之后）
+    _seed_props(tmp_path)
+    sidecar = _sidecar(
+        tmp_path,
+        {"props": [{"op": "lose", "prop": "火纹骨哨", "from": "那罕", "chapter": 21}]},
+    )
+    elapsed = _hold_dir_lock_and_apply(tmp_path, sidecar, hold_seconds=0.5)
+    assert elapsed >= 0.3
+    doc = json.loads((tmp_path / "truth" / "facts" / "props.json").read_text(encoding="utf-8"))
+    assert doc["facts"]["火纹骨哨"]["owner"] == ""
+
+
+def test_save_facts_shares_directory_lock_domain(tmp_path: Path):
+    # save_facts（独立调用方）与 settle 同锁域：持锁期间 save 阻塞
+    import threading
+    import time
+
+    from shenbi.facts.enums import FactsDim
+    from shenbi.facts.schemas import FactsFile
+    from shenbi.facts.store import save_facts
+    from shenbi.pipeline.truth_io import truth_file_flock
+
+    started = threading.Event()
+
+    def holder() -> None:
+        with truth_file_flock(tmp_path / "truth" / "facts" / ".facts"):
+            started.set()
+            time.sleep(0.5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    assert started.wait(5)
+    file = FactsFile.model_validate(
+        {"$schema": "shenbi-facts-v1", "dim": FactsDim.PROPS, "facts": {}}
+    )
+    t0 = time.monotonic()
+    save_facts(tmp_path, file)
+    elapsed = time.monotonic() - t0
+    t.join()
+    assert elapsed >= 0.3

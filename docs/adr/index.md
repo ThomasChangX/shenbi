@@ -12,3 +12,4 @@
 | 0008 | [validate-gate modularization](0008-validate-gate-modularization.md) | accepted |
 | 0009 | [dispatcher Python rewrite](0009-dispatcher-python-rewrite.md) | accepted |
 | 0010 | [canonical contracts and metrics](0010-canonical-contracts-and-metrics.md) | accepted |
+| 0011 | [facts ssot and one-way projector](0011-facts-ssot-and-oneway-projector.md) | accepted |

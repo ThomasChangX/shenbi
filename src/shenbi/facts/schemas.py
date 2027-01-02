@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shenbi.facts.enums import CounterOp, FactsDim, IdentityOp, PropOp
+from shenbi.facts.enums import CounterOp, FactsDim, IdentityOp, PropOp, PropStatus
 
 FACTS_SCHEMA = "shenbi-facts-v1"
 
@@ -24,18 +24,41 @@ class PropFact(StrictModel):
     entity: str
     owner: str
     events: list[str] = []
+    # 07 号票：向后兼容默认——旧 facts JSON 无 status 字段解析即 HELD
+    status: PropStatus = PropStatus.HELD
+
+
+class CounterLedgerEntry(StrictModel):
+    """结构化台账条目（07 号票，为 15 号票 particle_ledger 五列投影备齐数据源）。"""
+
+    chapter: int
+    delta: int
+    balance: int
+    source: str = ""
+    note: str = ""
 
 
 class CounterFact(StrictModel):
     name: str
     value: int
     history: list[str] = []
+    # 07 号票：可选上下界与单位（缺省 = 无界），entries 为结构化台账
+    min_value: int | None = None
+    max_value: int | None = None
+    unit: str = ""
+    entries: list[CounterLedgerEntry] = []
 
 
 class IdentityFact(StrictModel):
     narration_name: str
     from_ch: int = 1
     aliases: list[str] = []
+    # 07 号票：多实体扩展（entity_id 与 facts 字典键一致；缺省保持旧单实体形）
+    entity_id: str = ""
+    role: str = ""
+    category: str = ""
+    note: str = ""
+    is_protagonist: bool = False
 
 
 class PropTransferEvent(StrictModel):
@@ -52,6 +75,13 @@ class CounterEvent(StrictModel):
     op: CounterOp
     delta: int
     chapter: int
+    # 07 号票：对应 CounterFact 新字段的可选元数据（set 携带界/单位；
+    # increment/adjust 携带台账 source/note）
+    min_value: int | None = None
+    max_value: int | None = None
+    unit: str = ""
+    source: str = ""
+    note: str = ""
 
 
 class IdentityEvent(StrictModel):
@@ -59,6 +89,8 @@ class IdentityEvent(StrictModel):
     new_name: str | None = None
     alias: str | None = None
     from_ch: int = 0
+    # 07 号票：多实体目标（register 必填；rename/set_alias 缺省 = 主角优先）
+    entity_id: str | None = None
 
 
 _FACT_MODEL_BY_DIM: dict[str, type[PropFact | CounterFact | IdentityFact]] = {
@@ -110,19 +142,34 @@ class FactsFile(StrictModel):
             raise ValueError(f"counters() on dim={self.dim}")
         return cast(dict[str, CounterFact], self.facts)
 
-    def identity(self) -> IdentityFact | None:
-        """Identity 维单实体（主角）约定：取首个条目。"""
+    def identity(self, entity_id: str | None = None) -> IdentityFact | None:
+        """单实体访问（向后兼容）：``entity_id`` 指名取条目；缺省取主角
+        实体（``is_protagonist``）优先，否则首个条目（旧单实体约定）。
+        """
         if self.dim is not FactsDim.IDENTITY:
             raise ValueError(f"identity() on dim={self.dim}")
-        for value in self.facts.values():
-            return cast(IdentityFact, value)
+        facts = cast(dict[str, IdentityFact], self.facts)
+        if entity_id is not None:
+            return facts.get(entity_id)
+        for value in facts.values():
+            if value.is_protagonist:
+                return value
+        for value in facts.values():
+            return value
         return None
+
+    def identities(self) -> dict[str, IdentityFact]:
+        """Identity 维全字典访问（07 号票多实体）。"""
+        if self.dim is not FactsDim.IDENTITY:
+            raise ValueError(f"identities() on dim={self.dim}")
+        return cast(dict[str, IdentityFact], self.facts)
 
 
 __all__ = [
     "FACTS_SCHEMA",
     "CounterEvent",
     "CounterFact",
+    "CounterLedgerEntry",
     "CounterOp",
     "FactsDim",
     "FactsFile",
@@ -131,5 +178,6 @@ __all__ = [
     "IdentityOp",
     "PropFact",
     "PropOp",
+    "PropStatus",
     "PropTransferEvent",
 ]

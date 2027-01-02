@@ -1141,6 +1141,13 @@ def init_project(
 
             seed_facts_empty(project_dir)
 
+            # 07 号票: seed identity facts from character cards (idempotent,
+            # missing-entity fill only) right after the empty seeding — cards
+            # absent at init time ⇒ no-op, later resume re-runs pick them up.
+            from shenbi.facts.store import seed_identity_from_cards
+
+            seed_identity_from_cards(project_dir)
+
             # Session31 Q1: seed the universal style TARGET so the channel is never a
             # blank-page problem (write-if-absent; never clobbers a user edit).
             from shenbi.pipeline.style_seed import seed_style_directives

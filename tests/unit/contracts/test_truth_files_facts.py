@@ -32,14 +32,20 @@ def test_truth_files_registry_has_three_facts_dims() -> None:
         assert row["producer"] == "pipeline"
 
 
-def test_status_vocab_has_four_facts_domains() -> None:
+def test_status_vocab_has_five_facts_domains() -> None:
     rows = {r.domain: r for r in parse_registry()}
-    assert rows["PropOp"].values == frozenset({"transfer", "acquire", "hold", "lose"})
-    assert rows["CounterOp"].values == frozenset({"increment", "set"})
-    assert rows["IdentityOp"].values == frozenset({"rename", "set_alias"})
+    # 07 号票：PropOp +recover/destroy、CounterOp +adjust、IdentityOp +register、
+    # 新增 PropStatus 状态机域
+    assert rows["PropOp"].values == frozenset(
+        {"transfer", "acquire", "hold", "lose", "recover", "destroy"}
+    )
+    assert rows["CounterOp"].values == frozenset({"increment", "set", "adjust"})
+    assert rows["IdentityOp"].values == frozenset({"rename", "set_alias", "register"})
+    assert rows["PropStatus"].values == frozenset({"held", "lost", "recovered", "destroyed"})
     assert rows["FactsDim"].values == frozenset({"props", "counters", "identity"})
-    # 值集与 StrEnum 成员全等（plan 审查 R1-M12：四枚举全注册）
+    # 值集与 StrEnum 成员全等（plan 审查 R1-M12：枚举全注册）
     assert resolve_symbol_values("shenbi.facts.enums.PropOp") == rows["PropOp"].values
     assert resolve_symbol_values("shenbi.facts.enums.CounterOp") == rows["CounterOp"].values
     assert resolve_symbol_values("shenbi.facts.enums.IdentityOp") == rows["IdentityOp"].values
+    assert resolve_symbol_values("shenbi.facts.enums.PropStatus") == rows["PropStatus"].values
     assert resolve_symbol_values("shenbi.facts.enums.FactsDim") == rows["FactsDim"].values

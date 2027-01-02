@@ -432,7 +432,9 @@ def test_identity_union_rows_staged_plus_committed(tmp_path: Path):
                 "skill": "shenbi-state-settling",
                 "chapter": 20,
                 "produced_at": "2026-10-28T00:00:00Z",
-                "facts_ops": {},
+                # 07 号票起 staged name_registry 行变更必须声明对应维 op
+                # （undeclared_row_edit）——本夹具补声明 set_alias 萤
+                "facts_ops": {"identity": [{"op": "set_alias", "alias": "萤", "from_ch": 20}]},
             },
             ensure_ascii=False,
         ),
@@ -706,3 +708,193 @@ def test_sidecar_top_level_non_dict_structured_issue(tmp_path: Path):
     p.write_text('["not", "an", "object"]', encoding="utf-8")
     issues, _warns = g4_state_settling_check(tmp_path, p)
     assert any("顶层必须是 JSON 对象" in i for i in issues)
+
+
+# ── 07 号票：counters 维干跑校验（G4.ss.facts_ops） ──────────────────────
+
+
+def _seed_counters(tmp_path: Path, facts: dict[str, Any], ops_log: list[Any] | None = None) -> None:
+    d = tmp_path / "truth" / "facts"
+    d.mkdir(parents=True, exist_ok=True)
+    doc: dict[str, Any] = {
+        "$schema": "shenbi-facts-v1",
+        "dim": "counters",
+        "facts": facts,
+        "ops_log": ops_log or [],
+    }
+    (d / "counters.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+
+def _bounded_counter(**extra: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "name": "鉴录名数",
+        "value": 3,
+        "history": [],
+        "min_value": 0,
+        "max_value": 10,
+    }
+    base.update(extra)
+    return base
+
+
+def test_counters_adjust_simulate_legal_no_fail(tmp_path: Path):
+    _seed_counters(tmp_path, {"鉴录名数": _bounded_counter()})
+    sidecar = _sidecar(
+        tmp_path, {"counters": [{"name": "鉴录名数", "op": "adjust", "delta": -2, "chapter": 20}]}
+    )
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "ss.facts_ops:" in i]
+
+
+def test_counters_out_of_bounds_fails_with_rationale_demand(tmp_path: Path):
+    _seed_counters(tmp_path, {"鉴录名数": _bounded_counter()})
+    sidecar = _sidecar(
+        tmp_path, {"counters": [{"name": "鉴录名数", "op": "adjust", "delta": 20, "chapter": 20}]}
+    )
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("ss.facts_ops:非法 op" in i for i in issues)
+    assert any("rationale 缺失" in i for i in issues)
+
+
+def test_counters_corrupt_file_structured_fail(tmp_path: Path):
+    d = tmp_path / "truth" / "facts"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "counters.json").write_bytes(b"\xff\xfe\x00bad")
+    sidecar = _sidecar(
+        tmp_path, {"counters": [{"name": "鉴录名数", "op": "adjust", "delta": 1, "chapter": 20}]}
+    )
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("counters.json 损坏/不可读" in i for i in issues)
+
+
+def test_counters_dim_swapped_structured_fail(tmp_path: Path):
+    d = tmp_path / "truth" / "facts"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "counters.json").write_text(
+        json.dumps({"$schema": "shenbi-facts-v1", "dim": "props", "facts": {}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    sidecar = _sidecar(
+        tmp_path, {"counters": [{"name": "鉴录名数", "op": "adjust", "delta": 1, "chapter": 20}]}
+    )
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("counters.json 损坏/不可读" in i for i in issues)
+
+
+def test_counters_replayed_op_skipped(tmp_path: Path):
+    logged = {"name": "鉴录名数", "op": "adjust", "delta": -2, "chapter": 20}
+    _seed_counters(tmp_path, {"鉴录名数": _bounded_counter(value=1)}, ops_log=[logged])
+    sidecar = _sidecar(tmp_path, {"counters": [logged]})
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "ss.facts_ops:" in i]
+
+
+def test_counters_structurally_invalid_op_fails(tmp_path: Path):
+    _seed_counters(tmp_path, {"鉴录名数": _bounded_counter()})
+    sidecar = _sidecar(tmp_path, {"counters": [{"name": "鉴录名数", "自造键": 1}]})
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("ss.facts_ops:counters op 结构非法" in i for i in issues)
+
+
+# ── 07 号票：G4.ss.undeclared_row_edit——未声明行改写 ────────────────────
+
+
+def _staged_table(tmp_path: Path, name: str, rows: list[str]) -> None:
+    header = {
+        "prop_registry.md": "| 实体名 | 当前owner | 经手事件 |\n|---|---|---|\n",
+        "name_registry.md": "| 类别 | 名 | 备注 |\n|---|---|---|\n",
+        "particle_ledger.md": "| 章节 | 变动项 | 收支 | 来源／用途 | 余额或备注 |\n|---|---|---|---|---|\n",
+    }[name]
+    p = tmp_path / "chapters" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(header + "".join(r + "\n" for r in rows), encoding="utf-8")
+
+
+def test_undeclared_row_edit_props_fails(tmp_path: Path):
+    # facts 非空 + staging 改了数据行 + sidecar 无 props op ⇒ FAIL（不再 WARN）
+    _seed(tmp_path, {"火纹骨哨": {"entity": "火纹骨哨", "owner": "那罕", "events": []}})
+    _staged_table(tmp_path, "prop_registry.md", ["| 火纹骨哨 | 那罕 | 第 20 章交付 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("G4.ss.undeclared_row_edit" in i and "props" in i for i in issues)
+    assert not [w for w in warns if "兼容期" in w]
+
+
+def test_undeclared_row_edit_counters_fails(tmp_path: Path):
+    _seed_counters(tmp_path, {"鉴录名数": _bounded_counter(min_value=None, max_value=None)})
+    _staged_table(tmp_path, "particle_ledger.md", ["| 20 | 鉴录名数 | +1 | 第 20 章 | 4 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("G4.ss.undeclared_row_edit" in i and "counters" in i for i in issues)
+
+
+def test_undeclared_row_edit_identity_fails(tmp_path: Path):
+    _seed(tmp_path, {}, identity={"narration_name": "那罕", "from_ch": 3, "aliases": ["林烽"]})
+    _staged_table(tmp_path, "name_registry.md", ["| 别名 | 萤 | 第 20 章新别名 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert any("G4.ss.undeclared_row_edit" in i and "identity" in i for i in issues)
+
+
+def test_undeclared_row_edit_missing_json_keeps_compat_warn(tmp_path: Path):
+    # JSON 缺失 ⇒ 兼容期 WARN（不是 FAIL）
+    _staged_table(tmp_path, "particle_ledger.md", ["| 20 | 鉴录名数 | +1 | 第 20 章 | 4 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "undeclared_row_edit" in i]
+    assert any("兼容期" in w and "particle_ledger" in w for w in warns)
+
+
+def test_undeclared_row_edit_empty_json_keeps_compat_warn(tmp_path: Path):
+    # 空种子（facts={}）等价缺席 ⇒ 兼容期 WARN
+    d = tmp_path / "truth" / "facts"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "counters.json").write_text(
+        json.dumps(
+            {"$schema": "shenbi-facts-v1", "dim": "counters", "facts": {}}, ensure_ascii=False
+        ),
+        encoding="utf-8",
+    )
+    _staged_table(tmp_path, "particle_ledger.md", ["| 20 | 鉴录名数 | +1 | 第 20 章 | 4 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "undeclared_row_edit" in i]
+    assert any("兼容期" in w and "particle_ledger" in w for w in warns)
+
+
+def test_undeclared_row_edit_identical_staged_copy_no_fail(tmp_path: Path):
+    # staging 副本与 committed 数据行完全一致（本章没动表）⇒ 不触发
+    _seed(tmp_path, {"火纹骨哨": {"entity": "火纹骨哨", "owner": "那罕", "events": []}})
+    committed = tmp_path / "truth" / "prop_registry.md"
+    committed.parent.mkdir(exist_ok=True)
+    committed.write_text(
+        "| 实体名 | 当前owner | 经手事件 |\n|---|---|---|\n| 火纹骨哨 | 那罕 | 旧 |\n",
+        encoding="utf-8",
+    )
+    _staged_table(tmp_path, "prop_registry.md", ["| 火纹骨哨 | 那罕 | 旧 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "undeclared_row_edit" in i]
+
+
+def test_undeclared_row_edit_with_declared_ops_no_fail(tmp_path: Path):
+    # 有对应维 op ⇒ 行级对账归 prop_row_match，undeclared 不重复开火
+    _seed(tmp_path, {"火纹骨哨": {"entity": "火纹骨哨", "owner": "那罕", "events": []}})
+    _staged_table(tmp_path, "prop_registry.md", ["| 火纹骨哨 | 帖木哥 | 第 20 章交付 |"])
+    sidecar = _sidecar(
+        tmp_path,
+        {
+            "props": [
+                {
+                    "op": "transfer",
+                    "prop": "火纹骨哨",
+                    "from": "那罕",
+                    "to": "帖木哥",
+                    "evidence": "L218",
+                    "chapter": 20,
+                }
+            ]
+        },
+    )
+    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "undeclared_row_edit" in i]
