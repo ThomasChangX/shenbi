@@ -170,6 +170,24 @@ def test_resolve_may_change_lifecycle_state_in_detail_format() -> None:
     assert res.drift == ()
 
 
+def test_resolve_may_change_last_reinforced_in_detail_format() -> None:
+    """修复轮评审 F4：resolve 只改 last_reinforced（不发 lifecycle_state）→ 零违例。
+
+    resolve SKILL.md 详情增量条款明文「lifecycle_state / last_reinforced 单独成
+    bullet 即可」，模板示范两 bullet 同发；write_keys 缺位会把合法 bullet 判成
+    越权（派发降级 rc=2 write-audit GATE_FAIL，确定性零重试）。
+    """
+    text = _ch118_text()
+    post = _flip_last_reinforced(text)
+    res = audit_writes(
+        "shenbi-foreshadowing-resolve",
+        {"truth/pending_hooks.md": text},
+        {"truth/pending_hooks.md": post},
+    )
+    assert res.violations == ()
+    assert res.drift == ()
+
+
 def test_state_settling_cannot_change_lifecycle_state_in_detail_format() -> None:
     """shenbi-state-settling 改 lifecycle_state → 报 state 越权。"""
     text = _ch118_text()

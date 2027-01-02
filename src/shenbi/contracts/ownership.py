@@ -82,14 +82,19 @@ OWNERSHIP: dict[tuple[str, str], FileOwnership] = {
     ("shenbi-genre-config", "genre-config.json"): FileOwnership(
         level="field", write_keys=GENRE_KEYS
     ),
-    # pending_hooks.md 分工（state-settling SKILL.md 权威声明；track 服从）。
-    # 证据/notes 是两技能契约明文允许增补的累积 bullet（settling「累积型字段
-    # （证据/notes）更新时必须重述完整历史」条款与 resolve 详情增量「仅当本章
-    # 为该钩新增证据或注记时才写 证据/notes bullet」条款）；生产 ## 详情 格式
-    # 被解析成记录后，累积字段进记录键集——缺位会把合法写入判成越权
-    # （票 13 修复轮评审 F1：chapter-118 夹具上判 rc=2 GATE_FAIL）。
+    # pending_hooks.md 分工（分工骨架依 state-settling SKILL.md 权威声明，track
+    # 服从；resolve 行字段集另依 resolve 自己的 SKILL.md）。证据/notes 是两技能
+    # 契约明文允许增补的累积 bullet（settling「累积型字段（证据/notes）更新时
+    # 必须重述完整历史」条款与 resolve 详情增量「仅当本章为该钩新增证据或注记
+    # 时才写 证据/notes bullet」条款）；生产 ## 详情 格式被解析成记录后，累积
+    # 字段进记录键集——缺位会把合法写入判成越权（票 13 修复轮评审 F1）。
+    # resolve 行的 state/last_reinforced 依 resolve SKILL.md 详情增量条款
+    # 「lifecycle_state / last_reinforced 单独成 bullet 即可」与模板「既有钩只发
+    # colon bullet（lifecycle_state/last_reinforced/证据/notes）」——resolve 的
+    # 兑现 bullet 缺位同样判越权（票 13 修复轮评审 F4）。
     ("shenbi-foreshadowing-resolve", "truth/pending_hooks.md"): FileOwnership(
-        level="record_field", write_keys=frozenset({"state", "证据", "notes"})
+        level="record_field",
+        write_keys=frozenset({"state", "last_reinforced", "证据", "notes"}),
     ),
     ("shenbi-state-settling", "truth/pending_hooks.md"): FileOwnership(
         level="record_field",
