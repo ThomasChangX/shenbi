@@ -7,10 +7,22 @@ shenbi-character-design 契约，spec §3 钉死的豁免面）。
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 
+import pytest
+
 from shenbi.facts.enums import FactsDim
-from shenbi.facts.store import load_facts, seed_empty, seed_identity_from_cards
+from shenbi.facts.schemas import FactsFile, IdentityFact
+from shenbi.facts.store import (
+    _write_facts_unlocked,
+    facts_dir_lock,
+    load_facts,
+    save_facts,
+    seed_empty,
+    seed_identity_from_cards,
+)
 from tools.facts_backfill import IDENTITY_KEY
 
 _CARD = """---
@@ -193,3 +205,52 @@ def test_seed_tolerates_untitled_cards(tmp_path: Path) -> None:
     file = load_facts(tmp_path, FactsDim.IDENTITY)
     assert file is not None
     assert file.is_empty
+
+
+def test_seed_rmw_survives_concurrent_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """评审 r-20270102-08 第 2 轮 B：播种的读改写全程持 facts 目录锁。
+
+    探针（P2 形）：包装 load_facts 在 identity 维读后让出 0.3s 窗口。红形
+    （读在锁外）：并发写者在窗口内整段持锁提交「旧实体→新名」，播种醒后
+    按陈旧读整档写回，并发提交被静默回退（lost-update 复现）；绿形（读在
+    锁内）：并发写被目录锁挡到播种完成之后，读到的就是播种后的现态——两
+    种可串行次序下断言都成立：播种实体与并发写者的改动同时存活。
+    """
+    _write_card(tmp_path, "protagonist.md", "那罕", "protagonist")
+    seed_empty(tmp_path)
+    existing = load_facts(tmp_path, FactsDim.IDENTITY)
+    assert existing is not None
+    existing.identities()["旧实体"] = IdentityFact(narration_name="旧名", entity_id="旧实体")
+    save_facts(tmp_path, existing)
+
+    original_load = load_facts
+    read_done = threading.Event()
+
+    def slow_load(project_dir: Path, dim: FactsDim) -> FactsFile | None:
+        result = original_load(project_dir, dim)
+        if dim is FactsDim.IDENTITY:
+            read_done.set()
+            time.sleep(0.3)  # 播种读后窗口：红形下并发写整段落进窗口
+        return result
+
+    monkeypatch.setattr("shenbi.facts.store.load_facts", slow_load)
+
+    seeder = threading.Thread(target=seed_identity_from_cards, args=(tmp_path,))
+    seeder.start()
+    assert read_done.wait(timeout=5.0), "播种未在 5s 内完成 identity 维读取"
+    # 并发写者：独立写面按验收 5 纪律整段持锁读改写（与 settle 两阶段同域锁）
+    with facts_dir_lock(tmp_path):
+        current = original_load(tmp_path, FactsDim.IDENTITY)
+        assert current is not None
+        current.identities()["旧实体"].narration_name = "新名"
+        _write_facts_unlocked(tmp_path / "truth" / "facts" / "identity.json", current)
+    seeder.join(timeout=10.0)
+    assert not seeder.is_alive(), "播种线程未在 10s 内收束"
+
+    file = load_facts(tmp_path, FactsDim.IDENTITY)
+    assert file is not None
+    facts = file.identities()
+    assert IDENTITY_KEY in facts  # 播种实体在场
+    assert facts["旧实体"].narration_name == "新名"  # 并发写者提交未被覆盖

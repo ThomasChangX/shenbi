@@ -63,10 +63,15 @@ already sketched a `projection.py` contract with a read-only header note
    being rewritten. Only in-repo tracked fixtures may be updated.
 4. **Dual-write enforcement tightens before projection exists.** Until the
    Stage 3 projector lands, facts stay canonical and the Markdown registries
-   are the projection surface by convention: G4 now FAILs on registry data-row
-   changes whose sidecar declares no corresponding `facts_ops`
-   (`G4.ss.undeclared_row_edit`), with a compat-period WARN while a dimension's
-   JSON is missing or empty.
+   are the projection surface by convention: G4 now FAILs on registry
+   data-row changes whose sidecar declares no corresponding `facts_ops`
+   (`G4.ss.undeclared_row_edit`) for the `props` and `counters` dimensions —
+   the dims whose rows are fully op-declarable under the settle skill's
+   Stage 1 contract — with a compat-period WARN while a dimension's JSON is
+   missing or empty. The `identity` dim stays at compat WARN (see
+   Consequences: its rows are mostly not op-declarable in Stage 1, and the
+   op-declarable 别名/旌名 rows keep their FAIL via
+   `G4.ss.identity_row_match`).
 5. **Vocabulary registration duty.** Every new or widened enum
    (`PropStatus`, `PropOp.RECOVER`/`DESTROY`, `CounterOp.ADJUST`,
    `IdentityOp.REGISTER`) is registered 1:1 in
@@ -96,8 +101,27 @@ already sketched a `projection.py` contract with a read-only header note
   still enumerates the legacy op set, so these branches are
   production-unreachable BY DESIGN until Stage 2/3 widen the skill contract.
   The one Stage-1 production writer is identity seeding: init's
-  `seed_identity_from_cards` is a guaranteed no-op (cards are always absent
-  at init time), so `resume_pipeline` re-runs it on every resume — that is
+  `seed_identity_from_cards` is normally a no-op (genesis/import write the
+  cards after init; the exception — a target dir that already carries
+  character cards without a pipeline-state.json, which init only excludes
+  via an existing state file — gets real seeding, which is harmless and
+  idempotent), so `resume_pipeline` re-runs it on every resume — that is
   the production entry point, and it never overwrites settle/backfill
   products (missing-entity fill only, protagonist card under the
-  backfill-consistent `主角` key).
+  backfill-consistent `主角` key). Its read-modify-write runs wholly under
+  the same `truth/facts/.facts` directory lock as the settle transaction
+  (review round2 B), and corrupt/unreadable facts files surface as
+  structured errors at both seed call sites (review round2 C).
+- **Gate alignment for seeded identity (review round2 A).** Seeding makes
+  `identity.json` non-empty from the first resume on, so the dim-level
+  `undeclared_row_edit` trigger ("facts dim non-empty") no longer evidences
+  an undeclared settle edit for identity — and Stage 1's identity op
+  vocabulary (`rename`/`set_alias`) cannot declare
+  登记/代词白名单/禁用名 rows at all (the `register` producer is staged to
+  2/3), which would make a dim-level identity FAIL unsatisfiable in
+  production. The dim-level FAIL therefore applies to `props`/`counters`
+  only; the identity dim keeps the compat-period WARN, and op-declarable
+  别名/旌名 rows keep their FAIL via `G4.ss.identity_row_match`
+  (bidirectional, independent of `identity_ops` presence). Stage 2/3, when
+  widening the skill contract with `register`, should revisit the identity
+  dim's WARN-to-FAIL transition.

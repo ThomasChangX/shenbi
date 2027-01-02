@@ -859,11 +859,16 @@ def g4_state_settling_check(
     ④c counters dry-run (07 号票): same chained simulation for counters ops
       (apply_counter_op + COUNTER_REPLAY_KEYS); illegal/out-of-bounds/
       corrupt → G4.ss.facts_ops FAIL, rejected ops force a P2.5 rationale
-    ⑤ ss.undeclared_row_edit (07 号票): facts/<dim>.json non-empty while a
-      staged prop_registry / name_registry / particle_ledger copy changed
-      data rows and the sidecar declares no ops for that dim → FAIL; JSON
-      missing or empty keeps the compat-period WARN (prop_registry's ①
-      chapter-marker WARN unchanged)
+    ⑤ ss.undeclared_row_edit (07 号票): while a staged prop_registry /
+      particle_ledger copy changed data rows and the sidecar declares no ops
+      for that dim, a non-empty props/counters JSON → FAIL; JSON missing or
+      empty keeps the compat-period WARN. The identity dim stays at compat
+      WARN in Stage 1 (review r-20270102-08 round2 A): seeding fills
+      identity.json on every resume, so "facts non-empty" no longer
+      evidences an undeclared settle edit, and the Stage 1 identity op
+      vocabulary (rename/set_alias) cannot declare 登记/代词/禁用名 rows at
+      all — op-declarable 别名/旌名 rows keep their FAIL via ③
+      identity_row_match instead.
     Corrupt/unreadable facts files surface as structured ss.* issues, never
     raw exceptions (round2 M-1).
     """
@@ -925,6 +930,13 @@ def g4_state_settling_check(
     # JSON 缺失或为空 ⇒ 保留兼容期 WARN（prop_registry 的 ① 章标记 WARN
     # 不变，此处只补暂存行变更面）。置于 props 链之前——① 的 WARN 让位
     # 判定要读本块命中标记。
+    # 评审 r-20270102-08 第 2 轮 A：identity 维例外——resume 播种（M1）后
+    # identity.json 生产恒非空，「facts 维非空」不再构成 settle 未声明
+    # identity op 的证据；Stage 1 identity op 词表（rename/set_alias）也
+    # 覆盖不了登记名/代词白名单/禁用名行（register 生产者属阶段 2/3，
+    # ADR-0011）——dim 级 FAIL 在生产形态上不可满足，identity 维退回兼容
+    # 期 WARN（与空 facts 同形）；可声明行（别名/旌名）的未声明改写由下方
+    # ③ identity_row_match 行级对账收口。
     _staged_table_by_dim = {
         FactsDim.PROPS: "prop_registry.md",
         FactsDim.COUNTERS: "particle_ledger.md",
@@ -946,6 +958,17 @@ def g4_state_settling_check(
         )
         if _staged_rows == _committed_rows:
             continue  # 数据行零变更（原样副本）
+        if _dim is FactsDim.IDENTITY:
+            # 评审第 2 轮 A：播种后非空是常态、登记名等行无 op 词表——dim
+            # 级 FAIL 不可满足，恒 WARN（空 facts 与播种形共用同一口径）
+            warns.append(
+                "ss.facts_ops:identity 维未声明行改写暂处兼容期——sidecar 无"
+                " facts_ops.identity 而 name_registry.md 暂存副本改动了数据行"
+                "（Stage 1 identity op 词表不含登记名/代词白名单/禁用名行——"
+                "register 生产者属阶段 2/3，见 ADR-0011；别名/旌名行的未声明"
+                "改写由 identity_row_match 收口）"
+            )
+            continue
         _dim_file = facts_dir / f"{_dim.value}.json"
         _dim_nonempty = False
         if _dim_file.is_file():

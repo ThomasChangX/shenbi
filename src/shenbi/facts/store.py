@@ -461,9 +461,12 @@ def seed_identity_from_cards(project_dir: Path) -> None:
     （settle、backfill 或旧版播种产物永不覆盖、永不重复建档）；无新实体
     不写盘；无角色卡 / 角色卡缺 ``name`` ⇒ 跳过（诚实缺名，不编实体）。
 
-    生产入口是 ``resume_pipeline``（每次 resume 幂等补播，评审 M1）：
-    init 时 ``characters/`` 是刚建好的空目录，init 内调用必然 no-op，
-    保留只为满足票面「seed_empty 后调用」的字面与极早场景。
+    生产入口是 ``resume_pipeline``（每次 resume 幂等补播，评审 M1）：init 时
+    ``characters/`` 通常刚建好为空（genesis/import 在 init 之后写卡），init
+    内调用因此通常 no-op——例外是目标目录已有角色卡而无 pipeline-state.json
+    （init 只对已存在 state 文件早退），此时 init 内播种真的补建档（无害、
+    幂等；评审第 2 轮 D），init 内调用保留只为满足票面「seed_empty 后调用」
+    的字面与该例外形态。
     不迁移任何已写小说：已有 identity.json 原样保留缺席补齐语义。
     """
     import yaml
@@ -513,26 +516,33 @@ def seed_identity_from_cards(project_dir: Path) -> None:
         )
     if not cards:
         return
-    current = load_facts(project_dir, FactsDim.IDENTITY)
-    if current is None:
-        current = FactsFile.model_validate(
-            {"$schema": FACTS_SCHEMA, "dim": FactsDim.IDENTITY, "facts": {}}
-        )
-    facts = current.identities()
-    added = False
-    for entity_id, name, role, is_protagonist_card in cards:
-        if entity_id in facts:
-            continue
-        if any(fact.narration_name == name or name in fact.aliases for fact in facts.values()):
-            # 叙事名/别名已命中既有实体（settle 改名或 backfill 形）：
-            # 重复建档会让 identity() 的主角优先解析漂移，跳过
-            continue
-        facts[entity_id] = IdentityFact(
-            narration_name=name,
-            entity_id=entity_id,
-            role=role if role in _CARD_ROLES else "",
-            is_protagonist=is_protagonist_card,
-        )
-        added = True
-    if added:
-        save_facts(project_dir, current)
+    # 评审 r-20270102-08 第 2 轮 B：读改写全程持目录锁（与 settle 两阶段事务
+    # 同域）——读在锁外时，读与写之间提交的独立写者（facts 层公开 save_facts
+    # 面，tools/facts_backfill.py 即一例）会被本次整档写静默覆盖，验收标准 5
+    # 建立的 lost-update 不变量在播种写路径上重新出现。公开 save_facts 自带
+    # 锁，同进程 flock 跨 fd 无重入语义——外层持锁再进即自锁死锁，落盘走
+    # 无锁内层 _write_facts_unlocked。
+    with facts_dir_lock(project_dir):
+        current = load_facts(project_dir, FactsDim.IDENTITY)
+        if current is None:
+            current = FactsFile.model_validate(
+                {"$schema": FACTS_SCHEMA, "dim": FactsDim.IDENTITY, "facts": {}}
+            )
+        facts = current.identities()
+        added = False
+        for entity_id, name, role, is_protagonist_card in cards:
+            if entity_id in facts:
+                continue
+            if any(fact.narration_name == name or name in fact.aliases for fact in facts.values()):
+                # 叙事名/别名已命中既有实体（settle 改名或 backfill 形）：
+                # 重复建档会让 identity() 的主角优先解析漂移，跳过
+                continue
+            facts[entity_id] = IdentityFact(
+                narration_name=name,
+                entity_id=entity_id,
+                role=role if role in _CARD_ROLES else "",
+                is_protagonist=is_protagonist_card,
+            )
+            added = True
+        if added:
+            _write_facts_unlocked(_facts_path(project_dir, FactsDim.IDENTITY), current)

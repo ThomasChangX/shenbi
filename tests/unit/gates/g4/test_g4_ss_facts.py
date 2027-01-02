@@ -828,12 +828,31 @@ def test_undeclared_row_edit_counters_fails(tmp_path: Path):
     assert any("G4.ss.undeclared_row_edit" in i and "counters" in i for i in issues)
 
 
-def test_undeclared_row_edit_identity_fails(tmp_path: Path):
+def test_undeclared_row_edit_identity_alias_row_fails_via_row_match(tmp_path: Path):
+    # 评审 r-20270102-08 第 2 轮 A：resume 播种（M1）后 identity.json 生产恒
+    # 非空，dim 级 undeclared_row_edit 对 identity 维退回兼容期 WARN（修复前
+    # 同形态撞 dim 级 FAIL）；可声明行（别名/旌名）的未声明改写仍收口，只是
+    # 归 ③ identity_row_match 行级对账（双向、不以 identity_ops 为门）
     _seed(tmp_path, {}, identity={"narration_name": "那罕", "from_ch": 3, "aliases": ["林烽"]})
     _staged_table(tmp_path, "name_registry.md", ["| 别名 | 萤 | 第 20 章新别名 |"])
     sidecar = _sidecar(tmp_path, None)
-    issues, _warns = g4_state_settling_check(tmp_path, sidecar)
-    assert any("G4.ss.undeclared_row_edit" in i and "identity" in i for i in issues)
+    issues, warns = g4_state_settling_check(tmp_path, sidecar)
+    assert not [i for i in issues if "undeclared_row_edit" in i]
+    assert any("G4.ss.identity_row_match" in i and "萤" in i for i in issues)
+    assert any("兼容期" in w and "facts_ops.identity" in w for w in warns)
+
+
+def test_undeclared_row_edit_identity_seeded_form_keeps_warn(tmp_path: Path):
+    # 评审第 2 轮 A 的生产形态（P1 探针）：播种把 identity.json 填非空，普通
+    # 章只写登记名行（Stage 1 identity op 词表不含登记名/代词白名单/禁用名
+    # 行——register 生产者属阶段 2/3）⇒ dim 级 FAIL 不可满足，退回兼容期
+    # WARN；登记名行不入 ③ 的别名行集，故全无 FAIL
+    _seed(tmp_path, {}, identity={"narration_name": "那罕", "from_ch": 3, "aliases": []})
+    _staged_table(tmp_path, "name_registry.md", ["| 登记名 | 那罕 | 第 20 章定名 |"])
+    sidecar = _sidecar(tmp_path, None)
+    issues, warns = g4_state_settling_check(tmp_path, sidecar)
+    assert issues == []
+    assert any("兼容期" in w and "facts_ops.identity" in w for w in warns)
 
 
 def test_undeclared_row_edit_missing_json_keeps_compat_warn(tmp_path: Path):
