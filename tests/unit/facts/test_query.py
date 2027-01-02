@@ -7,6 +7,7 @@ from pathlib import Path
 from shenbi.facts.cli import main
 from shenbi.facts.enums import FactsDim
 from shenbi.facts.query import current_state, planning_view
+from shenbi.facts.schemas import PropTransferEvent
 from shenbi.facts.store import save_facts, seed_empty
 
 
@@ -36,7 +37,79 @@ def _identity_file():
 
 def test_current_state_props_compact(props_file):
     view = current_state(props_file, FactsDim.PROPS)
-    assert view == {"火纹骨哨": {"owner": "那罕"}}  # 不含 events 历史
+    assert view == {"火纹骨哨": {"owner": "那罕", "status": "held"}}  # 不含 events 历史
+
+
+def test_current_state_props_carries_status(props_file):
+    from shenbi.facts.store import apply_prop_op
+
+    lost = apply_prop_op(
+        props_file,
+        PropTransferEvent.model_validate(
+            {"op": "lose", "prop": "火纹骨哨", "from": "那罕", "chapter": 21}
+        ),
+    )
+    view = current_state(lost, FactsDim.PROPS)
+    assert view["火纹骨哨"]["status"] == "lost"
+
+
+def test_current_state_identity_multi_entity(tmp_path: Path):
+    from shenbi.facts.schemas import FactsFile
+
+    multi = FactsFile.model_validate(
+        {
+            "$schema": "shenbi-facts-v1",
+            "dim": "identity",
+            "facts": {
+                "主角": {
+                    "narration_name": "那罕",
+                    "from_ch": 3,
+                    "aliases": ["林烽"],
+                    "entity_id": "主角",
+                    "is_protagonist": True,
+                },
+                "major-timur": {
+                    "narration_name": "帖木哥",
+                    "entity_id": "major-timur",
+                    "role": "major",
+                },
+            },
+        }
+    )
+    view = current_state(multi, FactsDim.IDENTITY)
+    assert set(view) == {"主角", "major-timur"}
+    assert view["主角"]["narration_name"] == "那罕"
+    assert view["主角"]["is_protagonist"] is True
+    assert view["major-timur"]["narration_name"] == "帖木哥"
+
+
+def test_planning_view_identity_multi_entity(tmp_path: Path):
+    from shenbi.facts.schemas import FactsFile
+
+    multi = FactsFile.model_validate(
+        {
+            "$schema": "shenbi-facts-v1",
+            "dim": "identity",
+            "facts": {
+                "主角": {
+                    "narration_name": "那罕",
+                    "from_ch": 3,
+                    "aliases": ["林烽"],
+                    "entity_id": "主角",
+                    "is_protagonist": True,
+                },
+                "major-timur": {
+                    "narration_name": "帖木哥",
+                    "entity_id": "major-timur",
+                    "role": "major",
+                },
+            },
+        }
+    )
+    save_facts(tmp_path, multi)
+    text = planning_view(tmp_path, FactsDim.IDENTITY)
+    assert "那罕" in text and "帖木哥" in text
+    assert "主角" in text
 
 
 def test_current_state_counters():

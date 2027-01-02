@@ -17,23 +17,34 @@ from shenbi.facts.store import load_facts
 def current_state(file: FactsFile, dim: FactsDim, *, chapter: int | None = None) -> dict[str, Any]:
     """现态紧凑视图。
 
-    props→``{entity: {owner}}``；counters→``{name: {value}}``；
-    identity→平视图 ``{narration_name, from_ch, aliases}``（非嵌套——
-    单实体约定）。
+    props→``{entity: {owner, status}}``（07 号票补 status）；counters→
+    ``{name: {value}}``；identity→单实体时平视图 ``{narration_name,
+    from_ch, aliases}``（向后兼容），多实体时按实体键嵌套（07 号票）。
     ``chapter``：P1 相关性语义占位（全量返回；子集过滤=P2 实装，
     spec rev5 R4-M5 分期差注记）。
     """
     if dim is FactsDim.PROPS:
-        return {k: {"owner": v.owner} for k, v in file.props().items()}
+        return {k: {"owner": v.owner, "status": v.status.value} for k, v in file.props().items()}
     if dim is FactsDim.COUNTERS:
         return {k: {"value": v.value} for k, v in file.counters().items()}
-    fact = file.identity()
-    if fact is None:
+    facts = file.identities()
+    if not facts:
         return {}
+    if len(facts) == 1:
+        fact = next(iter(facts.values()))
+        return {
+            "narration_name": fact.narration_name,
+            "from_ch": fact.from_ch,
+            "aliases": list(fact.aliases),
+        }
     return {
-        "narration_name": fact.narration_name,
-        "from_ch": fact.from_ch,
-        "aliases": list(fact.aliases),
+        key: {
+            "narration_name": fact.narration_name,
+            "from_ch": fact.from_ch,
+            "aliases": list(fact.aliases),
+            "is_protagonist": fact.is_protagonist,
+        }
+        for key, fact in facts.items()
     }
 
 
@@ -43,7 +54,15 @@ def planning_view(project_dir: Path, dim: FactsDim) -> str:
     if file is None or file.is_empty:
         return ""
     view = current_state(file, dim)
-    if dim is FactsDim.IDENTITY:
+    lines: list[str]
+    if dim is FactsDim.IDENTITY and file.identities() and len(file.identities()) > 1:
+        lines = []
+        for key, entity in view.items():
+            mark = "（主角）" if entity.get("is_protagonist") else ""
+            lines.append(f"{key}{mark}: {entity['narration_name']}（自 ch{entity['from_ch']}）")
+            if entity["aliases"]:
+                lines.append(f"  别名（叙述段禁用）: {'、'.join(entity['aliases'])}")
+    elif dim is FactsDim.IDENTITY:
         lines = [
             f"叙事名: {view['narration_name']}（自 ch{view['from_ch']}）",
             f"别名（叙述段禁用）: {'、'.join(view['aliases']) or '无'}",

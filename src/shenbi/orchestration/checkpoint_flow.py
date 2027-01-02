@@ -1141,6 +1141,35 @@ def init_project(
 
             seed_facts_empty(project_dir)
 
+            # 07 号票: seed identity facts from character cards (idempotent,
+            # missing-entity fill only) right after the empty seeding. Cards
+            # are normally absent at init time (genesis/import write them
+            # later), so this is a no-op here in the ordinary flow — the
+            # exception is a target dir that already carries character cards
+            # without a pipeline-state.json (init only early-returns on an
+            # existing state file), where seeding really fills those entities
+            # (harmless, idempotent — review round2 D). Kept for the ticket's
+            # literal "call after seed_empty" contract and that exception
+            # form. The production entry is resume_pipeline, which re-runs it
+            # on every resume once the cards exist (review r-20270102-08 M1).
+            from shenbi.exceptions import TruthFileParseError
+            from shenbi.facts.store import seed_identity_from_cards
+
+            try:
+                seed_identity_from_cards(project_dir)
+            except (OSError, ValueError, TruthFileParseError) as exc:
+                # 评审第 2 轮 C：与 resume 同一捕获口径——目标目录带着残留/
+                # 手工放入的损坏 facts 文件进来时（D 条例外形态可达），结构化
+                # 报错而非裸 traceback
+                return CommandResult(
+                    {
+                        "status": CommandStatus.ERROR,
+                        "message": "facts seeding failed: facts file corrupt or unreadable",
+                        "detail": str(exc),
+                    },
+                    1,
+                )
+
             # Session31 Q1: seed the universal style TARGET so the channel is never a
             # blank-page problem (write-if-absent; never clobbers a user edit).
             from shenbi.pipeline.style_seed import seed_style_directives
@@ -1982,6 +2011,33 @@ def resume_pipeline(project_dir: Path) -> CommandResult:
                         "status": CommandStatus.ERROR,
                         "message": "truth integrity check failed on resume",
                         "missing": _integrity_missing,
+                    },
+                    1,
+                )
+
+            # 07 号票修复轮（评审 r-20270102-08 M1）：identity 播种的生产入口。
+            # init 内的播种通常 no-op（characters/ 通常刚建好为空，角色卡由
+            # genesis/import 在 init 之后写出；例外是目标目录已有角色卡而无
+            # pipeline-state.json——评审第 2 轮 D）——每次 resume（含
+            # genesis→章节循环的过渡轮）在这里幂等补播：缺席实体补齐，
+            # settle/backfill/旧版播种产物永不覆盖。
+            from shenbi.exceptions import TruthFileParseError
+            from shenbi.facts.store import seed_identity_from_cards
+
+            try:
+                seed_identity_from_cards(project_dir)
+            except (OSError, ValueError, TruthFileParseError) as exc:
+                # 损坏/不可读（非法 JSON、非 UTF-8、读不动）的 facts 文件按
+                # resume 既有口径结构化报错（与上面不可读 pipeline-state.json
+                # 同形），不让 traceback 裸奔。评审第 2 轮 C：捕获面放宽到与
+                # G4 读 facts 同一口径（(OSError, ValueError)——覆盖
+                # UnicodeDecodeError 与 OSError）；TruthFileParseError 是
+                # ShenbiError 族，与两者无继承交集，须单列。
+                return CommandResult(
+                    {
+                        "status": CommandStatus.ERROR,
+                        "message": "facts seeding on resume failed: facts file corrupt or unreadable",
+                        "detail": str(exc),
                     },
                     1,
                 )

@@ -103,10 +103,16 @@ def test_apply_seeds_three_dims(tmp_path: Path) -> None:
     counters = json.loads((root / "truth" / "facts" / "counters.json").read_text("utf-8"))
     assert counters["facts"]["鉴录名数"]["value"] == 4  # ch9 正典：3+1
     identity = json.loads((root / "truth" / "facts" / "identity.json").read_text("utf-8"))
+    # 07 号票起 IdentityFact 序列化携带多实体可选字段（缺省值）
     assert identity["facts"]["主角"] == {
         "narration_name": "那罕",
         "from_ch": 3,
         "aliases": ["林烽"],
+        "entity_id": "",
+        "role": "",
+        "category": "",
+        "note": "",
+        "is_protagonist": False,
     }
 
 

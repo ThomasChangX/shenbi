@@ -856,6 +856,20 @@ def g4_state_settling_check(
       against current facts; rejection-form ops FAIL (and require a sidecar
       rationale, P2.5); cross-commit fingerprint replays are skipped (same
       keys + multiset rule as the write side — audit-T8 round2 #1)
+    ④c counters dry-run (07 号票): same chained simulation for counters ops
+      (apply_counter_op + COUNTER_REPLAY_KEYS); illegal/out-of-bounds/
+      corrupt → G4.ss.facts_ops FAIL, rejected ops force a P2.5 rationale
+    ⑤ ss.undeclared_row_edit (07 号票): while a staged prop_registry /
+      particle_ledger copy changed data rows and the sidecar declares no ops
+      for that dim, a non-empty props/counters JSON → FAIL; JSON missing or
+      empty keeps the compat-period WARN. For identity (review
+      r-20270102-08 round3 E1: ticket AC6's name_registry.md clause), a
+      non-empty identity JSON + changed 别名/旌名 rows (op-declarable via
+      set_alias/rename) → FAIL too, alongside ③ identity_row_match;
+      登记/代词白名单/禁用名 rows have no Stage 1 op vocabulary (the
+      register producer is Stage 2/3) and keep the compat-period WARN
+      (round3 E2 gap, tightened via ticket 14), and a missing/empty
+      identity JSON keeps the WARN for every row kind.
     Corrupt/unreadable facts files surface as structured ss.* issues, never
     raw exceptions (round2 M-1).
     """
@@ -864,8 +878,10 @@ def g4_state_settling_check(
     facts_dir = Path(project_dir) / "truth" / "facts"
     props_file = facts_dir / "props.json"
     identity_file = facts_dir / "identity.json"
+    counters_file = facts_dir / "counters.json"
     has_props = props_file.is_file()
     has_identity = identity_file.is_file()
+    has_counters = counters_file.is_file()
     if sidecar_path is None or not sidecar_path.is_file():
         return issues, warns
     import json as _json
@@ -889,10 +905,17 @@ def g4_state_settling_check(
 
     from shenbi.exceptions import FactsOpRejectedError
     from shenbi.facts.enums import FactsDim
-    from shenbi.facts.schemas import FactsFile, IdentityEvent, PropTransferEvent
+    from shenbi.facts.schemas import (
+        CounterEvent,
+        FactsFile,
+        IdentityEvent,
+        PropTransferEvent,
+    )
     from shenbi.facts.store import (
+        COUNTER_REPLAY_KEYS,
         IDENTITY_REPLAY_KEYS,
         PROP_REPLAY_KEYS,
+        apply_counter_op,
         apply_identity_op,
         apply_prop_op,
         replay_skip,
@@ -902,6 +925,99 @@ def g4_state_settling_check(
     _staged_name_reg = sidecar_path.parent / "name_registry.md"
     chapter = doc.get("chapter")
     rationale = facts_ops.get("rationale")
+
+    # ⑤ undeclared_row_edit（07 号票）：facts/<dim>.json 非空而暂存的
+    # registry 表改动了数据行、sidecar facts_ops 无对应维 op ⇒ FAIL；
+    # JSON 缺失或为空 ⇒ 保留兼容期 WARN（prop_registry 的 ① 章标记 WARN
+    # 不变，此处只补暂存行变更面）。置于 props 链之前——① 的 WARN 让位
+    # 判定要读本块命中标记。
+    # identity 维判定按行类二分（评审 r-20270102-08 第 3 轮 E1/E2）：第 2
+    # 轮 A 的「identity 维恒 WARN」与验收 6 的 name_registry.md 子句冲突，
+    # 第 3 轮改为——别名/旌名行 Stage 1 词表（set_alias/rename）可声明 ⇒
+    # 其未声明改写照常 dim 级 FAIL（③ identity_row_match 行级对账互为补
+    # 充）；登记名/代词白名单/禁用名行无 op 词表（register 生产者属阶段
+    # 2/3，ADR-0011）⇒ 维持兼容期 WARN（收严归 14 号票）；JSON 缺失或为
+    # 空 ⇒ 照票面括注全行类保留兼容期 WARN。
+    _staged_table_by_dim = {
+        FactsDim.PROPS: "prop_registry.md",
+        FactsDim.COUNTERS: "particle_ledger.md",
+        FactsDim.IDENTITY: "name_registry.md",
+    }
+    _props_undeclared_fail = False
+    for _dim in (FactsDim.PROPS, FactsDim.COUNTERS, FactsDim.IDENTITY):
+        if facts_ops.get(_dim.value):
+            continue  # 有对应维 op ⇒ 行级对账归 prop_row_match / identity_row_match
+        _staged_table = sidecar_path.parent / _staged_table_by_dim[_dim]
+        if not _staged_table.is_file():
+            continue  # settle 未触该表
+        _staged_rows = _table_data_row_multiset(_staged_table)
+        if _staged_rows is None:
+            continue  # 损坏/不可读按无行变更处理（同 round4 M-1 诚实信号）
+        _committed_table = Path(project_dir) / "truth" / _staged_table_by_dim[_dim]
+        _committed_rows = (
+            _table_data_row_multiset(_committed_table) if _committed_table.is_file() else {}
+        )
+        if _staged_rows == _committed_rows:
+            continue  # 数据行零变更（原样副本）
+        if _dim is FactsDim.IDENTITY:
+            _dim_file = facts_dir / f"{_dim.value}.json"
+            _dim_nonempty = False
+            if _dim_file.is_file():
+                try:
+                    _loaded = FactsFile.model_validate_json(_dim_file.read_text(encoding="utf-8"))
+                    _dim_nonempty = _loaded.dim is _dim and not _loaded.is_empty
+                except (OSError, ValueError):
+                    _dim_nonempty = False  # 损坏按缺席处理（结构化面另行报告）
+            _declarable, _inexpressible = _changed_name_registry_rows_by_kind(
+                _staged_rows, _committed_rows
+            )
+            if not _dim_nonempty:
+                # 票面验收 6 括注：JSON 缺失或为空（未播种旧项目）⇒ 兼容
+                # 期 WARN，全行类一体
+                warns.append(
+                    "ss.facts_ops:identity 维未声明行改写暂处兼容期——sidecar 无"
+                    " facts_ops.identity 而 name_registry.md 暂存副本改动了数据行"
+                    "（identity JSON 缺失或为空；别名/旌名行的未声明改写由"
+                    " identity_row_match 收口）"
+                )
+                continue
+            if _declarable:
+                issues.append(
+                    "G4.ss.undeclared_row_edit:truth/facts/identity.json 非空而暂存"
+                    " name_registry.md 改动了别名/旌名数据行、sidecar facts_ops 无对应"
+                    " identity op——facts 为 canonical，声明 op 或还原数据行"
+                )
+            if _inexpressible:
+                warns.append(
+                    "ss.facts_ops:identity 维登记名/代词白名单/禁用名行未声明改写"
+                    "暂处兼容期——sidecar 无 facts_ops.identity 而该行类数据行被改"
+                    "（Stage 1 identity op 词表 rename/set_alias 不含该行类——"
+                    "register 生产者属阶段 2/3，见 ADR-0011；别名/旌名行的未声明"
+                    "改写已由 undeclared_row_edit / identity_row_match 收口）"
+                )
+            continue
+        _dim_file = facts_dir / f"{_dim.value}.json"
+        _dim_nonempty = False
+        if _dim_file.is_file():
+            try:
+                _loaded = FactsFile.model_validate_json(_dim_file.read_text(encoding="utf-8"))
+                _dim_nonempty = _loaded.dim is _dim and not _loaded.is_empty
+            except (OSError, ValueError):
+                _dim_nonempty = False  # 损坏按缺席处理（结构化面另行报告）
+        if _dim_nonempty:
+            issues.append(
+                f"G4.ss.undeclared_row_edit:truth/facts/{_dim.value}.json 非空而暂存"
+                f" {_staged_table_by_dim[_dim]} 改动了数据行、sidecar facts_ops 无对应"
+                f" {_dim.value} op——facts 为 canonical，声明 op 或还原数据行"
+            )
+            if _dim is FactsDim.PROPS:
+                _props_undeclared_fail = True
+        else:
+            warns.append(
+                f"ss.facts_ops:旧 settle 兼容期——sidecar 无 facts_ops.{_dim.value} 而"
+                f" {_staged_table_by_dim[_dim]} 暂存副本改动了数据行（facts JSON 缺失或为空；"
+                f"sidecar 补 facts_ops 后本 WARN 消失）"
+            )
 
     # ②+④ props op↔row reconciliation（链式模拟，audit-T8 M7 + round2 #1）。
     # 维文件缺席 ⇒ 不模拟（兼容期选择，audit-T8 round3 M-2：pipeline-init
@@ -967,7 +1083,7 @@ def g4_state_settling_check(
                         f"≠ registry 行 owner「{_row_owner}」"
                         "——facts 为 canonical，修正 registry 行（修复者: settling）"
                     )
-    elif not prop_ops and isinstance(chapter, int):
+    elif not prop_ops and isinstance(chapter, int) and not _props_undeclared_fail:
         # ① compat period: registry shows a this-chapter row change while the
         # sidecar declares no ops — WARN, not FAIL (audit-T8 I3)
         _reg = (
@@ -985,6 +1101,66 @@ def g4_state_settling_check(
                 f"ss.facts_ops:旧 settle 兼容期——sidecar 无 facts_ops 而 prop_registry "
                 f"含第{chapter}章行变更；双写未断言（sidecar 补 facts_ops 后本 WARN 消失）"
             )
+
+    # ④c counters 干跑校验（07 号票）：链式模拟每条 counters op 对现态，
+    # 非法/越界/损坏发 G4.ss.facts_ops FAIL，被拒 op 强制 P2.5 理由；跨提交
+    # 指纹重放跳过（与写侧同键集）。维文件缺席 ⇒ 不模拟（同 props 兼容期
+    # 选择）；行改写而无 op 的缺口由下方 undeclared_row_edit 收口。
+    counter_ops = facts_ops.get("counters") or []
+    if has_counters and counter_ops:
+        try:
+            current_cn = FactsFile.model_validate_json(counters_file.read_text(encoding="utf-8"))
+            if current_cn.dim is not FactsDim.COUNTERS:
+                raise ValueError(f"维度错位 dim={current_cn.dim.value}（槽位期望 counters）")
+        except (OSError, ValueError) as _exc:
+            issues.append(
+                "G4.ss.facts_ops:truth/facts/counters.json 损坏/不可读/维度错位"
+                f"（{_exc}）——G4 无法模拟，先修复 facts 文件本体"
+            )
+        else:
+            seen_cn: _Counter[tuple[_Any, ...]] = _Counter()
+            for raw in counter_ops:
+                try:
+                    cev = CounterEvent.model_validate(raw)
+                except ValidationError as exc:
+                    issues.append(
+                        f"G4.ss.facts_ops:counters op 结构非法（{exc.error_count()} 处）"
+                        "——修正 sidecar 的 op 形态"
+                    )
+                    continue
+                entry_cn = {
+                    "name": cev.name,
+                    "op": cev.op.value,
+                    "delta": cev.delta,
+                    "chapter": cev.chapter,
+                }
+                fp_cn = tuple(entry_cn.get(k) for k in COUNTER_REPLAY_KEYS)
+                k_cn = seen_cn[fp_cn]
+                seen_cn[fp_cn] += 1
+                if replay_skip(current_cn.ops_log, entry_cn, COUNTER_REPLAY_KEYS, k_cn):
+                    continue  # 跨提交指纹重放（写侧同键跳过）——不模拟不判非法
+                try:
+                    current_cn = apply_counter_op(
+                        current_cn,
+                        cev.name,
+                        cev.op.value,
+                        delta=cev.delta,
+                        chapter=cev.chapter,
+                        source=cev.source,
+                        note=cev.note,
+                        min_value=cev.min_value,
+                        max_value=cev.max_value,
+                        unit=cev.unit,
+                    )
+                except FactsOpRejectedError as exc:
+                    issues.append(
+                        f"G4.ss.facts_ops:非法 op（{exc.reason}）——该形态必须携带非空 rationale（P2.5）"
+                    )
+                    if not rationale:
+                        issues.append(
+                            "G4.ss.facts_ops:rationale 缺失（P2.5：非法形态 op 必须携带非空 rationale）"
+                        )
+                    continue
 
     # ③ identity reconciliation — bidirectional, ungated from identity_ops
     # (audit-T8 M8); runs whenever identity facts exist (facts canonical).
@@ -1018,6 +1194,7 @@ def g4_state_settling_check(
                     )
                     continue
                 _entry = {
+                    "entity_id": iev.entity_id,
                     "op": iev.op.value,
                     "new_name": iev.new_name,
                     "alias": iev.alias,
@@ -1035,6 +1212,7 @@ def g4_state_settling_check(
                         new_name=iev.new_name,
                         alias=iev.alias,
                         from_ch=iev.from_ch,
+                        entity_id=iev.entity_id,
                     )
                 except FactsOpRejectedError as exc:
                     issues.append(
@@ -1045,26 +1223,85 @@ def g4_state_settling_check(
                             "G4.ss.facts_ops:rationale 缺失（P2.5：非法形态 op 必须携带非空 rationale）"
                         )
                     continue
-            fact = facts_id.identity()
-            if fact is not None:
+            if facts_id.identities():
+                # 07 号票多实体：registry 行不带 entity_id ⇒ 对账集取全实体
+                # 并集（别名 ∪ narration_name；旌名行值=narration_name 合法形
+                # 态的放宽保留）。
                 _rows = _name_registry_alias_rows(project_dir, lookup=_staged_name_reg)
-                # 旌名行值=narration_name 是合法 registry 形态（旌名=册官给名即
-                # 当前叙事名；运行侧首触 2026-10-29 ch23 settle 重派实弹）——
-                # 前向允许集须并集 narration_name，否则 committed 旌名行把每个
-                # settle sidecar 判成恒 FAIL
-                _allowed = set(fact.aliases) | {fact.narration_name}
+                _allowed: set[str] = set()
+                _declared: set[str] = set()
+                for _entity in facts_id.identities().values():
+                    _allowed |= set(_entity.aliases) | {_entity.narration_name}
+                    _declared |= set(_entity.aliases)
                 for extra in _rows - _allowed:
                     issues.append(
                         f"G4.ss.identity_row_match:name_registry 别名行「{extra}」"
                         "不在 facts 别名集——facts 为 canonical，重生成该行"
                         "（修复者: settling）"
                     )
-                for missing in set(fact.aliases) - _rows:
+                for missing in _declared - _rows:
                     issues.append(
                         f"G4.ss.identity_row_match:facts 别名「{missing}」"
                         "无 name_registry 别名/旌名行——补行（修复者: settling）"
                     )
     return issues, warns
+
+
+def _table_data_row_multiset(path: Path) -> dict[str, int] | None:
+    """Markdown 表数据行的多重集（07 号票 undeclared_row_edit 基准）。
+
+    只收 ``|`` 行；分隔行判定走 ``shenbi.truth_format.is_separator_row``
+    （单元格级 ``:?-{3,}:?`` 契约——整行宽松正则会把 ``| - | - |`` 这类
+    短横杠占位数据行误吞）。返回 None = 文件不可读（按无行变更处理，同
+    audit-T8 round4 M-1 诚实信号）；空 dict = 文件无数据行。用多重集而非
+    序列——settle 允许 upsert/追加，行内容或条数变化即「改动了数据行」。
+    """
+    from shenbi.truth_format import is_separator_row, split_table_cells
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    rows: dict[str, int] = {}
+    for line in text.splitlines():
+        s = line.strip()
+        if not s.startswith("|"):
+            continue
+        cells = split_table_cells(s)
+        if cells is not None and is_separator_row(cells):
+            continue  # 分隔行
+        rows[s] = rows.get(s, 0) + 1
+    return rows
+
+
+_IDENTITY_DECLARABLE_ROW_RE = re.compile(r"^\|\s*(?:别名|旌名)\s*\|")
+
+
+def _changed_name_registry_rows_by_kind(
+    staged: dict[str, int], committed: dict[str, int] | None
+) -> tuple[list[str], list[str]]:
+    """name_registry 暂存↔已提交数据行多重集对称差按行类二分（07 号票）。
+
+    返回（别名/旌名行, 其余行）：前者是 Stage 1 identity op 词表
+    （``set_alias``/``rename``）可声明行 ⇒ ``undeclared_row_edit`` dim 级
+    FAIL 面（评审 r-20270102-08 第 3 轮 E1）；后者（登记名/代词白名单/
+    禁用名）无 op 词表 ⇒ 兼容期 WARN（第 3 轮 E2 缺口，Stage 2/3 的
+    register 生产者收严，ADR-0011）。新增、修改、删除都算改动——与
+    ``_table_data_row_multiset`` 的多重集语义一致，对称差即「改动了数据行」。
+    ``committed`` 为 None（committed 副本不可读）按空基线处理——与
+    props/counters 的判定同形（不可读 ≠ 相等 ⇒ 全部暂存行视作改动）。
+    """
+    committed = committed or {}
+    declarable: list[str] = []
+    inexpressible: list[str] = []
+    for line in sorted(set(staged) | set(committed)):
+        if staged.get(line, 0) == committed.get(line, 0):
+            continue
+        if _IDENTITY_DECLARABLE_ROW_RE.match(line):
+            declarable.append(line)
+        else:
+            inexpressible.append(line)
+    return declarable, inexpressible
 
 
 def _registry_row_owner(project_dir: Path, prop: str, *, lookup: Path | None = None) -> str | None:

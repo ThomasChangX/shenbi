@@ -59,9 +59,10 @@
 | ChapterStatus | shenbi.pipeline.state.ChapterStatus | pending\|in-progress\|complete\|settling_failed | chapter_loop.py、error_handler.py | cli.py status 列表（T907：from_dict 容错归一旧值 completed→complete） |
 | CheckpointType | shenbi.pipeline.state.CheckpointType | none\|genesis-complete\|chapter-memo\|state-settle\|escalation\|per-chapter\|volume-boundary\|book-closure | state 机 | pending_checkpoint |
 | ReviewDecision | shenbi.pipeline.state.ReviewDecision | approve\|modify\|reject | pipeline/cli.py review 命令 | checkpoint_history（命令域，T909 与 ApprovalDecision 分立） |
-| PropOp | shenbi.facts.enums.PropOp | transfer\|acquire\|hold\|lose | state-settling facts_ops.props 声明 | settle_ops 写侧应用；G4.ss simulate（spec #80 F16；无 copy op——副本走 `实体·副本` 键命名） |
-| CounterOp | shenbi.facts.enums.CounterOp | increment\|set | state-settling facts_ops.counters 声明 | settle_ops 写侧应用（spec #80 F17；set 仅种子期 chapter=0，increment 正向单调） |
-| IdentityOp | shenbi.facts.enums.IdentityOp | rename\|set_alias | state-settling facts_ops.identity 声明 | settle_ops 写侧应用；G4.ss simulate（spec #80；`alias` 不是合法值） |
+| PropOp | shenbi.facts.enums.PropOp | transfer\|acquire\|hold\|lose\|recover\|destroy | state-settling facts_ops.props 声明 | settle_ops 写侧应用；G4.ss simulate（spec #80 F16 + 07 号票状态机：LOST 经 recover 进 RECOVERED，DESTROYED 终态拒收一切 op，RECOVERED 经 transfer 回 HELD；无 copy op——副本走 `实体·副本` 键命名） |
+| PropStatus | shenbi.facts.enums.PropStatus | held\|lost\|recovered\|destroyed | PropFact.status 事实状态机（07 号票；旧 facts 无该字段解析默认 held） | apply_prop_op 状态机；query 现态投影；G4.ss simulate |
+| CounterOp | shenbi.facts.enums.CounterOp | increment\|set\|adjust | state-settling facts_ops.counters 声明 | settle_ops 写侧应用（spec #80 F17 + 07 号票：set 仅种子期 chapter=0 可携界/单位，increment 保持正向单调 delta>=1，adjust 带符号整数受 min/max 界约束） |
+| IdentityOp | shenbi.facts.enums.IdentityOp | rename\|set_alias\|register | state-settling facts_ops.identity 声明 | settle_ops 写侧应用；G4.ss simulate（spec #80 + 07 号票多实体：`alias` 不是合法值；register 播种新实体须 entity_id 且不得重复；rename/set_alias 缺省作用主角实体） |
 | FactsDim | shenbi.facts.enums.FactsDim | props\|counters\|identity | pipeline facts store 维度键（truth/facts/<value>.json 槽位） | settle_ops 槽位断言；G4.ss；查询面（spec #80 T1） |
 | ArcPayoffVerdict | shenbi.contracts.enums.ArcPayoffVerdict | 放行\|阻断\|暂缓 | review-arc-payoff 技能 md | gates/g4/review_arc_payoff.py |
 | BridgeStatus | shenbi.contracts.enums.BridgeStatus | PENDING\|ACTIVATED\|DEFERRED | truth/bridge_tracker.md | state-settling / 模板 |
